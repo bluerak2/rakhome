@@ -1,6 +1,7 @@
 // ⑤ 집 · 소모품 케어 — 잔량/주기 소모품 · 가전(모델 교체·렌탈 연동·로봇 루틴) · 패브릭 · 청소·게코 · 장보기
 import {
   esc, fmtWon, fmtQty, todayKST, prettyDate, ddayInfo, ddayChip, uid, textOrNull, numOrNull, addDays, monthOf, diffDays,
+  memberName, ownerName,
 } from './util.js';
 import { getCareSummary, getNextRobotRun, nextDueFrom, monthlyAmount } from './engine.js';
 import { openSheet, closeSheet, toast, confirmSheet } from './ui.js';
@@ -46,7 +47,6 @@ function tasksFromTemplate(list, source, startDate = null) {
 }
 const SRC_LABEL = { official: '모델 확인 주기', standard: '일반 표준 주기', custom: '수정된 주기' };
 const SRC_TONE = { official: 'ok', standard: 'muted', custom: 'accent' };
-const OWNER_LABEL = { me: '본인', wife: '아내', shared: '공동' };
 
 // ── 완료 처리 ───────────────────────────────
 function completeApplianceTask(state, applianceId, taskId) {
@@ -125,7 +125,7 @@ function renderStock(state) {
           <div class="item-title">${esc(c.name)} ${low ? '<span class="badge tone-danger">잔량 부족</span>' : ''}${c.needs_check ? ' <span class="check-need">확인 필요</span>' : ''}</div>
           <div class="item-sub">${c.reorder_threshold != null ? `재구매 임계치 ${esc(fmtQty(c.reorder_threshold, c.unit))}` : '<span class="chip-unknown">임계치 미입력</span>'}${c.unit_price_memo ? ' · ' + esc(c.unit_price_memo) : ''}</div>
         </div>
-        <div class="right"><div class="qty-big">${c.current_qty != null ? esc(fmtQty(c.current_qty, c.unit)) : '<span class="chip-unknown">미입력</span>'}</div><div class="tiny muted">현재 잔량</div></div>
+        <div class="right"><div class="qty-big">${c.current_qty != null ? esc(fmtQty(c.current_qty, c.unit)) : '<span class="chip-unknown">미입력</span>'}</div></div>
       </div>
       <div class="item-line">${est ? (est.ok ? `예상 소진 ${esc(est.date)} <span class="dday tone-${ddayInfo(est.date, today).tone}">${esc(ddayInfo(est.date, today).label)}</span>` : esc(est.note)) : ''}</div>
       <div class="stock-controls">
@@ -153,10 +153,10 @@ function renderStock(state) {
     </div>`;
   };
   return `<div class="stack">
-    <div class="row between"><span class="small muted">−1 사용으로 임계치 이하가 되면 장보기에 자동 추가</span><button class="btn primary sq" type="button" data-act="cons-add" data-type="stock">+ 소모품 추가</button></div>
+    <div class="row" style="justify-content:flex-end"><button class="btn primary sq" type="button" data-act="cons-add" data-type="stock">+ 소모품 추가</button></div>
     ${stocks.length ? `<div class="grid2">${stocks.map(stockCard).join('')}</div>` : '<div class="empty">잔량형 소모품이 없어요 · + 소모품 추가</div>'}
     <div class="section-head"><h3 class="section-title" style="font-size:14px">주기형 교체 소모품</h3><button class="btn ghost sq" type="button" data-act="cons-add" data-type="cycle">+ 추가</button></div>
-    ${cycles.length ? `<div class="grid2">${cycles.map(cycleCard).join('')}</div>` : '<div class="empty">주기형 소모품이 없어요</div>'}
+    ${cycles.length ? `<div class="grid2">${cycles.map(cycleCard).join('')}</div>` : ''}
   </div>`;
 }
 
@@ -223,7 +223,7 @@ function renderFabric(state) {
       <div class="item-head">
         <div class="grow">
           <div class="item-title">${esc(c.name)}</div>
-          <div class="item-sub">${c.cycle_days ? `${c.cycle_days}일마다` : '주기 미입력'}${c.assignee ? ' · ' + esc(OWNER_LABEL[c.assignee] || '공동') : ''} · 마지막 ${c.last_replaced_on ? esc(c.last_replaced_on) : '미입력'}</div>
+          <div class="item-sub">${c.cycle_days ? `${c.cycle_days}일마다` : '주기 미입력'}${c.assignee ? ' · ' + esc(ownerName(state, c.assignee)) : ''} · 마지막 ${c.last_replaced_on ? esc(c.last_replaced_on) : '미입력'}</div>
           ${c.season_note ? `<div class="item-line">${esc(c.season_note)}</div>` : ''}
         </div>
         <div class="right">${c.next_due_on ? ddayChip(c.next_due_on, today) : '<span class="chip-unknown">완료일 미입력</span>'}</div>
@@ -256,7 +256,7 @@ function renderClean(state) {
         const info = hc.next_due_on ? ddayInfo(hc.next_due_on, today) : null;
         return `<div class="task-row">
           <div class="task-main"><div class="task-name">${esc(hc.name)}</div>
-            <div class="task-meta">${hc.cycle_days}일마다 · 마지막 ${hc.last_done_on ? esc(hc.last_done_on) : '미입력'}${hc.assignee ? ' · ' + esc(OWNER_LABEL[hc.assignee] || '공동') : ''}</div></div>
+            <div class="task-meta">${hc.cycle_days}일마다 · 마지막 ${hc.last_done_on ? esc(hc.last_done_on) : '미입력'}${hc.assignee ? ' · ' + esc(ownerName(state, hc.assignee)) : ''}</div></div>
           <div class="task-actions">${hc.next_due_on ? `<span class="dday tone-${info.tone}">${esc(info.label)}</span>` : '<span class="chip-unknown">완료일 미입력</span>'}
             <button type="button" class="btn ghost sq" data-act="hc-edit" data-id="${esc(hc.id)}" aria-label="편집">✏️</button>
             <button type="button" class="btn soft sq" data-act="hc-done" data-id="${esc(hc.id)}">청소 완료</button></div>
@@ -294,7 +294,7 @@ function renderShopping(state) {
     <button type="button" class="btn icon ghost" data-act="shop-del" data-id="${esc(s.id)}" aria-label="삭제">🗑️</button>
   </div>`).join('');
   return `<div class="stack">
-    <div class="row between"><span class="small muted">임계치 도달·냉장고 폐기 시 자동 추가 · 부부 공유</span><button class="btn primary sq" type="button" data-act="shop-add">+ 장보기 추가</button></div>
+    <div class="row" style="justify-content:flex-end"><button class="btn primary sq" type="button" data-act="shop-add">+ 장보기 추가</button></div>
     ${rows ? `<div class="card tight">${rows}</div>` : '<div class="empty">장보기 목록이 비어 있어요</div>'}
   </div>`;
 }
@@ -308,9 +308,9 @@ export function render(state) {
   const lowCount = state.consumables.filter(c => c.care_type === 'stock' && c.current_qty != null && c.reorder_threshold != null && c.current_qty <= c.reorder_threshold).length;
   const immin = cs.dueSoon.filter(u => !(u.type === 'care' && u.dday && u.dday.days > 7)).length;
   return `<div class="stack">
-    <div class="page-head"><h2 class="page-title">집 · 소모품 케어</h2><div class="page-sub">잔량 부족 ${lowCount} · 임박 ${immin} · 오늘 청소 ${cs.todayCare.length}</div></div>
-    <div class="chip-row" role="tablist">${chip('stock', '소모품·잔량')}${chip('appliance', '가전 케어')}${chip('fabric', '침구·패브릭')}${chip('clean', '청소·게코')}${chip('shopping', '장보기')}${chip('health', '건강검진')}${chip('cycle', '생리·주기')}</div>
-    <div class="care-recap">이번 달 함께 완료한 케어 ${cs.monthDone}건</div>
+    <div class="page-head"><h2 class="page-title">케어</h2><div class="page-sub">부족 ${lowCount} · 임박 ${immin} · 오늘 ${cs.todayCare.length}</div></div>
+    <div class="chip-row" role="tablist">${chip('stock', '소모품')}${chip('appliance', '가전')}${chip('fabric', '패브릭')}${chip('clean', '청소')}${chip('shopping', '장보기')}${chip('health', '건강검진')}${chip('cycle', '주기')}</div>
+    <div class="care-recap">이번 달 완료 ${cs.monthDone}</div>
     ${body}
   </div>`;
 }
@@ -329,7 +329,7 @@ function openConsumableSheet(state, ctx, id = null, presetType = 'stock') {
       <div class="field"><label for="cs-th">재구매 임계치</label><input class="input" id="cs-th" inputmode="decimal" value="${c && c.reorder_threshold != null ? c.reorder_threshold : ''}" placeholder="예: 2"></div>
       <div class="field"><label for="cs-cycle">주기(일)</label><input class="input" id="cs-cycle" inputmode="numeric" value="${c && c.cycle_days ? c.cycle_days : ''}" placeholder="예: 90"></div>
       <div class="field"><label for="cs-last">마지막 교체/세탁일</label><input class="input" id="cs-last" type="date" value="${esc(c && c.last_replaced_on ? c.last_replaced_on : '')}"></div>
-      <div class="field"><label for="cs-assignee">담당</label><select class="input" id="cs-assignee">${[['shared', '공동'], ['me', '본인'], ['wife', '아내']].map(([v, l]) => `<option value="${v}"${(c ? c.assignee : 'shared') === v ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
+      <div class="field"><label for="cs-assignee">담당</label><select class="input" id="cs-assignee">${[['shared', '공동'], ['me', memberName(state.profile, 'me')], ['wife', memberName(state.profile, 'wife')]].map(([v, l]) => `<option value="${v}"${(c ? c.assignee : 'shared') === v ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></div>
       <div class="field full"><label for="cs-price">단가 메모</label><input class="input" id="cs-price" value="${esc(c && c.unit_price_memo ? c.unit_price_memo : '')}" placeholder="예: 30롤 19,900원 · 쿠팡"></div>
       <div class="field full"><label for="cs-season">계절·상태 메모</label><input class="input" id="cs-season" value="${esc(c && c.season_note ? c.season_note : '')}" placeholder="예: 여름·땀 많을 때 단축"></div>
     </div>
@@ -661,7 +661,7 @@ function openHomeCareSheet(state, ctx, id = null, presetGroup = null) {
       <div class="field full"><label for="hcg-name">그룹 이름</label><input class="input" id="hcg-name" value="${esc(hc ? hc.group_name : (presetGroup || ''))}" placeholder="예: 크레스티드 게코 사육장 · 화장실"></div>
       <div class="field full"><label for="hcn-name">작업 이름</label><input class="input" id="hcn-name" value="${esc(hc ? hc.name : '')}" placeholder="예: 먹이·물그릇 교체/세척"></div>
       <div class="field"><label for="hcc-days">주기(일)</label><input class="input" id="hcc-days" inputmode="numeric" value="${hc ? hc.cycle_days : ''}" placeholder="예: 3"></div>
-      <div class="field"><label for="hca">담당</label><select class="input" id="hca">${[['shared', '공동'], ['me', '본인'], ['wife', '아내']].map(([v, l]) => `<option value="${v}"${(hc ? hc.assignee : 'shared') === v ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
+      <div class="field"><label for="hca">담당</label><select class="input" id="hca">${[['shared', '공동'], ['me', memberName(state.profile, 'me')], ['wife', memberName(state.profile, 'wife')]].map(([v, l]) => `<option value="${v}"${(hc ? hc.assignee : 'shared') === v ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></div>
       <div class="field"><label for="hcl">마지막 완료일(선택)</label><input class="input" id="hcl" type="date" value="${esc(hc && hc.last_done_on ? hc.last_done_on : '')}"></div>
     </div>
     <div class="field"><label for="hcm">메모</label><input class="input" id="hcm" value="${esc(hc && hc.memo ? hc.memo : '')}" placeholder="비워도 돼요"></div>
@@ -992,7 +992,7 @@ function openHealthProfileSheet(state, member) {
   const cp = (state.checkup_profiles && state.checkup_profiles[m]) || {};
   const tags = new Set(cp.health_tags || []);
   const html = `<div class="form-stack">
-    <div class="small muted">${m === 'me' ? '본인' : '아내'} 검진 대상 판단용 정보예요. 앱에만 저장되고 외부로 전송되지 않아요.</div>
+    <div class="tiny muted">앱에만 저장 · 외부 전송 없음</div>
     <div class="form-grid">
       <div class="field"><label for="hp-birth">생년월일</label><input class="input" id="hp-birth" type="date" value="${esc(cp.birth_date || (m === 'me' ? state.profile.me_birth_date : state.profile.wife_birth_date) || '')}"></div>
       <div class="field"><label for="hp-sex">성별</label><select class="input" id="hp-sex"><option value="male"${cp.sex === 'male' ? ' selected' : ''}>남성</option><option value="female"${cp.sex === 'female' ? ' selected' : ''}>여성</option></select></div>
@@ -1004,7 +1004,7 @@ function openHealthProfileSheet(state, member) {
     <div class="tiny muted">태그를 고르면 권장 추적 주기 메모(예: 6~12개월 추적 검사)가 카드에 표시돼요. 진료 점은 의료진과 상의하세요.</div>
   </div>`;
   openSheet({
-    title: `${m === 'me' ? '본인' : '아내'} 검진 프로필`, html, wide: true, foot: '<button class="btn ghost auto" type="button" data-cancel>취소</button><button class="btn primary" type="button" data-save>저장</button>',
+    title: `${memberName(state.profile, m)} 검진`, html, wide: true, foot: '<button class="btn ghost auto" type="button" data-cancel>취소</button><button class="btn primary" type="button" data-save>저장</button>',
     onMount(sheet) {
       const q = s => sheet.querySelector(s);
       q('#hp-tags').addEventListener('click', (e) => { const b = e.target.closest('[data-tag]'); if (!b) return; const tg = b.dataset.tag; if (tags.has(tg)) tags.delete(tg); else tags.add(tg); b.classList.toggle('active', tags.has(tg)); });
@@ -1028,7 +1028,7 @@ function openCheckupRecordSheet(state, member, recordId) {
   const fields = [['height', '키 (cm)', 'decimal'], ['weight', '체중 (kg)', 'decimal'], ['bmi', 'BMI', 'decimal'], ['waist', '허리둘레 (cm)', 'decimal'], ['sbp', '수축기 혈압', 'numeric'], ['dbp', '이완기 혈압', 'numeric'], ['fbs', '공복혈당', 'numeric'], ['tc', '총콜레스테롤', 'numeric'], ['hdl', 'HDL', 'numeric'], ['ldl', 'LDL', 'numeric'], ['tg', '중성지방', 'numeric'], ['ast', 'AST', 'numeric'], ['alt', 'ALT', 'numeric'], ['ggt', 'γ-GTP', 'numeric'], ['creatinine', '크레아티닌', 'decimal'], ['egfr', 'eGFR', 'numeric'], ['hemoglobin', '혈색소', 'decimal']];
   const html = `<div class="form-stack">
     <div class="form-grid">
-      <div class="field"><label for="cr-member">누구 검진</label><select class="input" id="cr-member"><option value="me"${mem === 'me' ? ' selected' : ''}>본인</option><option value="wife"${mem === 'wife' ? ' selected' : ''}>아내</option></select></div>
+      <div class="field"><label for="cr-member">대상</label><select class="input" id="cr-member"><option value="me"${mem === 'me' ? ' selected' : ''}>${esc(memberName(state.profile, 'me'))}</option><option value="wife"${mem === 'wife' ? ' selected' : ''}>${esc(memberName(state.profile, 'wife'))}</option></select></div>
       <div class="field"><label for="cr-date">검진일</label><input class="input" id="cr-date" type="date" value="${esc(rec ? rec.date : todayKST())}"></div>
       <div class="field"><label for="cr-overall">종합판정</label><input class="input" id="cr-overall" value="${esc(rec && rec.overall ? rec.overall : '')}" placeholder="정상A · 정상B · 질환의심"></div>
     </div>

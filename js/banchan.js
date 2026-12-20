@@ -1,5 +1,5 @@
 // 주간 반찬 플래너 — 공개 반찬 DB(data/banchan_ko.json) + 균형 추천 + 인분/일수 스케일링 + 초보자 상세 시트
-import { esc, fmtWon, todayKST, addDays, uid, parseDate, weekdayKR } from './util.js';
+import { esc, fmtWon, todayKST, addDays, uid, parseDate, weekdayKR, memberName } from './util.js';
 import { openSheet, closeSheet, toast } from './ui.js';
 
 let banchanData = null;
@@ -233,7 +233,7 @@ export async function openBanchanPlanner(state, ctx) {
     const mode = s.settings.banchan_heat || b.heat || 'induction';
     const factor = scaleFactor(b.persons, b.days);
     const dishCard = (d, i, assignee) => `<div class="card tight">
-      <div class="row between"><span class="bold small">${esc(d.name)}</span><span class="badge tone-${assignee === 'wife' ? 'wife' : assignee === 'me' ? 'me' : 'muted'}">${assignee === 'wife' ? '아내' : assignee === 'me' ? '본인' : '공동'}</span></div>
+      <div class="row between"><span class="bold small">${esc(d.name)}</span><span class="badge tone-${assignee === 'wife' ? 'wife' : assignee === 'me' ? 'me' : 'muted'}">${esc(memberName(s.profile, assignee))}</span></div>
       <div class="tiny muted mt4">${esc(d.category)} · ${esc(d.method)} · ${esc(d.difficulty)} · ${d.prep_min + d.cook_min}분 · 보관 ${d.storage.method} ${d.storage.days}일</div>
       <div class="row mt4" style="gap:6px"><button type="button" class="btn soft sq grow" data-bc-detail="${esc(d.id)}">레시피 상세</button><button type="button" class="btn ghost sq grow" data-bc-swap="${i}">다른 메뉴로 교체</button></div>
     </div>`;
@@ -259,7 +259,7 @@ export async function openBanchanPlanner(state, ctx) {
         <div class="row wrap mt8" style="gap:8px">
           <div class="field" style="max-width:130px"><label for="bc-persons">인원수</label><select class="input" id="bc-persons">${[1, 2, 3, 4, 5, 6].map(n => `<option value="${n}"${Number(b.persons) === n ? ' selected' : ''}>${n}인</option>`).join('')}</select></div>
           <div class="field" style="max-width:130px"><label for="bc-days">일수</label><select class="input" id="bc-days">${[3, 4, 5, 7, 10].map(n => `<option value="${n}"${Number(b.days) === n ? ' selected' : ''}>${n}일</option>`).join('')}</select></div>
-          <div class="grow small muted" style="align-self:flex-end;padding-bottom:10px">2인 4일 기준 분량 × <b>${factor.toFixed(2)}</b> 환산 · 4종(본인 2 / 아내 2) 분담</div>
+          <div class="grow small muted" style="align-self:flex-end;padding-bottom:10px">× <b>${factor.toFixed(2)}</b> 환산 · 4종(${esc(memberName(s.profile, 'me'))} 2 · ${esc(memberName(s.profile, 'wife'))} 2)</div>
         </div>
         <div class="row wrap mt8" style="gap:6px">
           <button type="button" class="btn primary sq" data-bc-recommend>이번 주 4종 추천</button>
@@ -374,7 +374,7 @@ export async function openBanchanPlanner(state, ctx) {
           // 이번 주 토요일(오늘이 토요일이면 오늘): 0=일 … 6=토
           const satDate = addDays(today, (6 - dow + 7) % 7);
           if (s.events.some(ev => ev.title === '반찬 만드는 날' && ev.date === satDate)) { toast('이미 이번 주 반찬 만드는 날이 등록되어 있어요'); return; }
-          s.events.push({ id: uid('ev'), title: '반찬 만드는 날', date: satDate, time: '10:00', owner: 'shared', kind: 'event', note: '주간 반찬 4종 조리 (본인 2 · 아내 2)', done: false });
+          s.events.push({ id: uid('ev'), title: '반찬 만드는 날', date: satDate, time: '10:00', owner: 'shared', kind: 'event', note: `주간 반찬 4종 조리 (${memberName(s.profile, 'me')} 2 · ${memberName(s.profile, 'wife')} 2)`, done: false });
           store().save('banchan-cal');
           toast(`${satDate} (토) 캘린더에 [반찬 만드는 날] 등록`);
           return;

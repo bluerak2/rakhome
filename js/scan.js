@@ -1,7 +1,7 @@
 // 전 탭 공통 📷 사진으로 추가 — Tesseract.js 온디맨드 로컬 OCR(CDN) + 텍스트 붙여넣기 폴백 + 확인·수정 시트
 // 향후 Gemini Vision 프록시(supabase/functions/vision-scan) 연동 슬롯: recognizeWithGeminiProxy()
 import {
-  esc, fmtWon, todayKST, currentMonthKST, uid, textOrNull, numOrNull, prettyDate, monthRange,
+  esc, fmtWon, todayKST, currentMonthKST, uid, textOrNull, numOrNull, prettyDate, monthRange, memberName,
 } from './util.js';
 import { openSheet, closeSheet, toast, confirmSheet } from './ui.js';
 import {
@@ -295,7 +295,7 @@ const MERCHANT_RULES = [
   [/KTX|코레일|SRT|기차|고속버스|시외버스/, 'KTX/기차/시외교통'],
   [/지하철|버스|티머니|교통카드/, '대중교통/버스/지하철'],
   [/약국|온누리|팜/, '약국/처방약'],
-  [/병원|의원|산부인과|치과|한의원|클리닉/, '병원 진료비(본인)'],
+  [/병원|의원|산부인과|치과|한의원|클리닉/, '병원 진료비'],
   [/다이소|생활용품|주방/, '주방/식기/잡화'],
   [/올리브영|화장품|스킨|미샤|이니스프리|토니모리/, '스킨케어/화장품'],
   [/미용실|헤어|바버|살롱/, '미용실/헤어'],
@@ -526,7 +526,7 @@ function confirmCheckup(parsed) {
   ];
   const html = `<div class="form-stack">
     <div class="form-grid">
-      <div class="field"><label for="ck-member">누구 검진인가요?</label><select class="input" id="ck-member"><option value="me">본인</option><option value="wife">아내</option></select></div>
+      <div class="field"><label for="ck-member">대상</label><select class="input" id="ck-member"><option value="me">${esc(memberName(store().state.profile, 'me'))}</option><option value="wife">${esc(memberName(store().state.profile, 'wife'))}</option></select></div>
       ${INPUT('ck-date', '검진일', parsed.date || todayKST(), { type: 'date', need: flags.includes('date') })}
       <div class="field"><label for="ck-overall">종합판정</label><input class="input" id="ck-overall" value="${esc(parsed.overall || '')}" placeholder="예: 정상A · 정상B · 질환의심"></div>
     </div>
@@ -566,7 +566,7 @@ function confirmPayslip(parsed) {
     <div class="form-grid">
       ${INPUT('ps-nhis', '건강보험료 (장기요양 제외)', parsed.health_insurance_fee != null ? parsed.health_insurance_fee : '', { inputmode: 'numeric', need: flags.includes('health_insurance_fee') })}
       ${INPUT('ps-net', '실수령액', parsed.net_pay != null ? parsed.net_pay : '', { inputmode: 'numeric', need: flags.includes('net_pay') })}
-      <div class="field"><label for="ps-member">누구 급여인가요?</label><select class="input" id="ps-member"><option value="me">본인</option><option value="wife">아내</option></select></div>
+      <div class="field"><label for="ps-member">대상</label><select class="input" id="ps-member"><option value="me">${esc(memberName(store().state.profile, 'me'))}</option><option value="wife">${esc(memberName(store().state.profile, 'wife'))}</option></select></div>
     </div>
     <div class="row" style="gap:6px"><button class="btn primary grow" type="button" data-save-nhis>건강보험료로 저장</button><button class="btn soft grow" type="button" data-save-pay>이번 달 급여로 저장</button></div>
   </div>`;
@@ -596,7 +596,7 @@ function confirmPayslip(parsed) {
         else items.unshift({ id: `${member}-pay`, kind: 'pay', label: '본 급여', amount: v });
         const total = items.reduce((a, x) => a + (Number(x.amount) || 0), 0);
         st.state.incomes[month] = { ...prevInc, [member]: total, [member + '_items']: items };
-        st.save('income-save'); closeSheet(true); toast(`${member === 'me' ? '본인' : '아내'} 이번 달 급여 ${fmtWon(v)} 저장 (다른 수입 항목과 합산)`);
+        st.save('income-save'); closeSheet(true); toast(`${memberName(st.state.profile, member)} 급여 ${fmtWon(v)} 저장`);
       });
     },
   });

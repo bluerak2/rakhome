@@ -2,7 +2,9 @@
 import {
   esc, fmtWon, fmtMan, fmtCellAmount, fmtSignedMan, todayKST, currentMonthKST, prettyDate, weekdayKR,
   monthRange, addMonths, monthOf, parseDate, diffDays, ddayInfo, fmtDateUTC, uid, numOrNull, textOrNull, fmtPct,
+  memberName, ownerName, processImageSquare,
 } from './util.js';
+import { renderPolaroid, exportPolaroidPng } from './polaroid.js';
 import {
   getTxSums, getMonthIncome, getLivingBudget, getActivePlan, getUpcoming, getNextRobotRun,
   catById, categoryLabel, ensureCategory, monthlyAmount,
@@ -29,8 +31,17 @@ let selGroup = null; // {type, group}
 let selGroupOpen = null;
 
 const OWNER_CLASS = { me: 'me', wife: 'wife', shared: 'shared' };
-const OWNER_LABEL = { me: '본인', wife: '아내', shared: '공동' };
-const FILTER_LABEL = { all: '전체', event: '일정', ledger: '가계부', plan: '구독·이체·케어' };
+const FILTER_LABEL = { all: '전체', event: '일정', ledger: '지출', plan: '예정' };
+
+// 날짜별 추억(폴라로이드 사진·일기)
+function memoriesByDay(state, month) {
+  const map = {};
+  for (const m of (state.memories || [])) {
+    if (monthOf(m.date) !== month) continue;
+    (map[m.date] = map[m.date] || []).push(m);
+  }
+  return map;
+}
 
 function catType(kind) { return kind === 'income' ? 'income' : kind === 'transfer' ? 'transfer' : 'expense'; }
 
@@ -113,7 +124,7 @@ function leaveCovering(state, date) {
 }
 
 function renderCalendarCell(state, date, inMonth, today, data) {
-  const { sums, evMap, planMap, filter, selected, leaveMap, cycleMap, showCycle } = data;
+  const { sums, evMap, planMap, filter, selected, leaveMap, cycleMap, showCycle, memMap } = data;
   const dnum = +date.slice(8, 10);
   const dt = parseDate(date);
   const dow = dt ? dt.getUTCDay() : 0;
@@ -126,6 +137,7 @@ function renderCalendarCell(state, date, inMonth, today, data) {
   const cyc = showCycle ? (cycleMap[date] || []) : [];
   const day = sums.byDay[date] || { exp: 0, inc: 0, count: 0 };
   const dots = [];
+  if (memMap && memMap[date] && memMap[date].length) dots.push('<span class="dot memory" aria-label="추억"></span>');
   if (cyc.some(c => c.type === 'intimacy')) dots.push('<span class="dot intimacy" aria-label="관계일"></span>');
   if (filter === 'all' || filter === 'plan') {
     if (plans.some(p => p.cls === 'plan')) dots.push('<span class="dot plan"></span>');
@@ -169,6 +181,7 @@ function renderDetail(state, date, sums) {
   const evs = state.events.filter(e => e.date === date).sort((a, b) => (a.time || '').localeCompare(b.time || ''));
   const leaves = leaveCovering(state, date);
   const txs = state.transactions.filter(t => t.entry_date === date).sort((a, b) => (b.created_at || '').localeCompare(a.created_at || ''));
+  const memories = (state.memories || []).filter(m => m.date === date);
   const cycState = state.cycles || { periods: [], pills: [], ovulations: [], luteal: 14, intercourse: [] };
   const cycleAn = computeCycleAnalysis({ periods: cycState.periods, pills: cycState.pills, ovulations: cycState.ovulations, luteal: cycState.luteal, today });
   const cycMap = state.settings.show_cycle_layer === false ? {} : cycleCalendarMap(cycleAn, cycState.intercourse || []);
@@ -179,26 +192,26 @@ function renderDetail(state, date, sums) {
   const cycleOnlyItems = cycItems.filter(c => c.type !== 'intimacy');
   const leaveHTML = leaves.map(l => {
     const endD = l.end_date ? diffDays(today, l.end_date) : null;
-    const ml = l.member === 'wife' ? '아내' : '본인';
+    const ml = memberName(state.profile, l.member);
     const kl = LEAVE_KIND_LABEL[l.kind] || '휴직';
     let note = '';
     if (l.end_date && l.end_date === date) note = endD != null ? ` · 복직 ${endD === 0 ? '오늘' : 'D-' + endD}${endD < 0 ? ' (종료됨)' : ''}` : '';
-    else if (l.start_date === date) note = ' · 휴직 시작일';
-    else note = ' · 휴직 기간';
-    return `<div class="entry-row"><span class="summary-ico">🏖️</span><div class="entry-main"><div class="entry-title">${esc(ml)} ${esc(kl)}</div><div class="entry-sub">${esc(l.start_date || '시작일 미확인')} ~ ${esc(l.end_date || '종료일 미확정')}${esc(note)}</div></div></div>`;
+    else if (l.start_date === date) note = ' · 시작';
+    else note = '';
+    return `<div class="entry-row"><span class="summary-ico">🏖️</span><div class="entry-main"><div class="entry-title">${esc(ml)} ${esc(kl)}</div><div class="entry-sub">${esc(l.start_date || '시작 미확인')} ~ ${esc(l.end_date || '종료 미확정')}${esc(note)}</div></div></div>`;
   }).join('');
-  const cycHTML = (cycleOnlyItems.length ? `<div class="entry-row"><span class="summary-ico">🌸</span><div class="entry-main"><div class="entry-title">${cycleOnlyItems.map(c => esc(cycLabel[c.type] || c.label)).filter((v, i, arr) => arr.indexOf(v) === i).join(' · ')}</div><div class="entry-sub">생리·주기 ${cycleAn.pill && cycleAn.pill.active ? '피임약 복용 기간' : '추정'} · 참고용</div></div></div>` : '') + (intimacyItems.length ? intimacyItems.map(c => `<div class="entry-row"><span class="summary-ico">💗</span><div class="entry-main"><div class="entry-title">관계일</div><div class="entry-sub">${esc(PROTC_LABEL[c.protection || 'unknown'] || '피임 미입력')}${c.memo ? ' · ' + esc(c.memo) : ''}</div></div></div>`).join('') : '');
+  const cycHTML = (cycleOnlyItems.length ? `<div class="entry-row"><span class="summary-ico">🌸</span><div class="entry-main"><div class="entry-title">${cycleOnlyItems.map(c => esc(cycLabel[c.type] || c.label)).filter((v, i, arr) => arr.indexOf(v) === i).join(' · ')}</div><div class="entry-sub">${cycleAn.pill && cycleAn.pill.active ? '피임약 복용 기간' : '추정'} · 참고용</div></div></div>` : '') + (intimacyItems.length ? intimacyItems.map(c => `<div class="entry-row"><span class="summary-ico">💗</span><div class="entry-main"><div class="entry-title">관계일</div><div class="entry-sub">${esc(PROTC_LABEL[c.protection || 'unknown'] || '피임 미입력')}${c.memo ? ' · ' + esc(c.memo) : ''}</div></div></div>`).join('') : '');
   const evHTML = evs.length ? evs.map(ev => {
     const ocls = OWNER_CLASS[ev.owner] || 'shared';
     return `<div class="entry-row">
       <button type="button" class="check-circle${ev.done ? ' done' : ''}" data-act="event-toggle" data-id="${esc(ev.id)}" aria-label="완료 확인">${ev.done ? '✓' : ''}</button>
       <div class="entry-main">
         <div class="entry-title" ${ev.done ? 'style="text-decoration:line-through;color:var(--muted)"' : ''}>${esc(ev.title)}</div>
-        <div class="entry-sub">${ev.time ? esc(ev.time) + ' · ' : ''}${ev.kind === 'todo' ? '할 일' : '일정'} · <span class="badge tone-${ocls}">${OWNER_LABEL[ev.owner] || '공동'}</span></div>
+        <div class="entry-sub">${ev.time ? esc(ev.time) + ' · ' : ''}${ev.kind === 'todo' ? '할 일' : '일정'} · <span class="badge tone-${ocls}">${esc(ownerName(state, ev.owner))}</span></div>
       </div>
       <button type="button" class="btn icon ghost" data-act="edit-event" data-id="${esc(ev.id)}" aria-label="일정 편집">✏️</button>
     </div>`;
-  }).join('') : `<div class="empty">이 날 일정이 없어요</div>`;
+  }).join('') : `<div class="empty">일정 없음</div>`;
   const txHTML = txs.length ? txs.map(t => {
     const cat = catById(state, t.category_id);
     const ocls = OWNER_CLASS[t.member] || 'shared';
@@ -207,23 +220,37 @@ function renderDetail(state, date, sums) {
       <span class="summary-ico" aria-hidden="true">${esc(cat ? (cat.icon || '🏷️') : '🏷️')}</span>
       <div class="entry-main">
         <div class="entry-title">${esc(cat ? cat.sub_name : '분류 미정')}${t.memo ? ' <span class="muted" style="font-weight:500">· ' + esc(t.memo) + '</span>' : ''}</div>
-        <div class="entry-sub">${esc(cat ? cat.group_name : '')} · <span class="badge tone-${ocls}">${OWNER_LABEL[t.member] || '공동'}</span>${t.payment_method ? ' · ' + esc(t.payment_method) : ''}${t.needs_check ? ' <span class="check-need">확인 필요</span>' : ''}</div>
+        <div class="entry-sub">${esc(cat ? cat.group_name : '')} · <span class="badge tone-${ocls}">${esc(ownerName(state, t.member))}</span>${t.payment_method ? ' · ' + esc(t.payment_method) : ''}${t.needs_check ? ' <span class="check-need">확인</span>' : ''}</div>
       </div>
       <span class="entry-amt ${t.kind === 'income' ? 'inc' : t.kind === 'transfer' ? 'trf' : ''}">${sign}${esc(fmtWon(t.amount))}</span>
     </button>`;
-  }).join('') : `<div class="empty">이 날 수입·지출 내역이 없어요</div>`;
+  }).join('') : `<div class="empty">내역 없음</div>`;
+  const memHTML = memories.length ? `<div class="mem-list mt8">${memories.map(m => `<div class="mem-card" data-memory-id="${esc(m.id)}">
+      <img src="${esc(m.photo)}" alt="">
+      <div class="grow" style="min-width:0">
+        <div class="small bold ellipsis">${esc(m.title || '추억')}</div>
+        ${m.note ? `<div class="tiny muted" style="overflow-wrap:anywhere">${esc(m.note)}</div>` : ''}
+        <div class="row mt4" style="gap:4px">
+          <button type="button" class="btn ghost sq" style="min-height:44px;padding:0 10px" data-act="memory-polaroid" data-id="${esc(m.id)}">PNG</button>
+          <button type="button" class="btn ghost sq" style="min-height:44px;padding:0 10px" data-act="memory-edit" data-id="${esc(m.id)}">수정</button>
+          <button type="button" class="btn ghost sq" style="min-height:44px;min-width:44px;padding:0" data-act="memory-del" data-id="${esc(m.id)}" aria-label="삭제">🗑</button>
+        </div>
+      </div>
+    </div>`).join('')}</div>` : '';
   return `<div class="card detail-panel">
     <div class="detail-head">
       <div class="detail-date">${esc(prettyDate(date))}</div>
-      <div class="row" style="gap:6px">
+      <div class="row" style="gap:4px">
+        <button class="btn icon ghost" type="button" data-act="memory-add" data-date="${date}" aria-label="추억 사진">📷</button>
         <button class="btn soft sq" type="button" data-act="add-event" data-date="${date}">+ 일정</button>
-        <button class="btn primary sq" type="button" data-act="add-tx" data-date="${date}">+ 지출/수입</button>
+        <button class="btn primary sq" type="button" data-act="add-tx" data-date="${date}">+ 지출</button>
       </div>
     </div>
-    <div class="mt8"><div class="small bold muted">일정 · 할 일 · 휴직</div>${leaveHTML}${evHTML}</div>
-    ${cycHTML ? `<hr class="divider"><div><div class="small bold muted">생리 · 주기</div>${cycHTML}</div>` : ''}
+    ${memHTML}
+    <div class="mt8"><div class="small bold muted">일정</div>${leaveHTML}${evHTML}</div>
+    ${cycHTML ? `<hr class="divider"><div><div class="small bold muted">주기</div>${cycHTML}</div>` : ''}
     <hr class="divider">
-    <div><div class="small bold muted">수입 · 지출</div>${txHTML}</div>
+    <div><div class="small bold muted">내역</div>${txHTML}</div>
   </div>`;
 }
 
@@ -246,7 +273,7 @@ function renderStats(state, month) {
   const segLabel = { expense: '실소비', transfer: '저축·투자·내부이체', income: '수입' };
   return `<div class="card">
     <div class="row between">
-      <div><div class="section-title">이번 달 통계</div><div class="section-sub">${esc(month.replace('-', '년 '))}월 · ${segLabel[statsSeg]} ${esc(fmtWon(total))}</div></div>
+      <div><div class="section-title">통계</div><div class="section-sub">${segLabel[statsSeg]} ${esc(fmtWon(total))}</div></div>
       <button class="btn ghost sq" type="button" data-act="toggle-stats">${statsOpen ? '접기' : '펼치기'}</button>
     </div>
     ${statsOpen ? `
@@ -262,7 +289,7 @@ function renderStats(state, month) {
           <span class="stat-amt">${esc(fmtWon(v.sum))}</span>
         </button>`).join('')}</div>` : `<div class="empty mt8">${segLabel[statsSeg]} 내역이 없어요</div>`}
       <hr class="divider">
-      <div class="row between"><span class="small muted">카테고리 추가·숨김·이름 변경</span><button class="btn ghost sq" type="button" data-act="manage-categories">카테고리 관리</button></div>
+      <div class="row between"><span class="small muted">카테고리</span><button class="btn ghost sq" type="button" data-act="manage-categories">관리</button></div>
     ` : ''}
   </div>`;
 }
@@ -354,7 +381,6 @@ export function render(state) {
   const sums = getTxSums(state, month);
   const inc = getMonthIncome(state, month);
   const livingBudget = getLivingBudget(state, month);
-  const plan = getActivePlan(state, month);
   const totalIn = sums.income + inc.total;
   const expense = sums.expense;
   const balance = totalIn - expense;
@@ -362,6 +388,7 @@ export function render(state) {
   const evMap = eventsByDay(state, month);
   const planMap = planItemsByDay(state, month);
   const leaveMap = leaveByDay(state, month);
+  const memMap = memoriesByDay(state, month);
   const showCycle = state.settings.show_cycle_layer !== false;
   const cycState = state.cycles || { periods: [], pills: [], ovulations: [], luteal: 14, intercourse: [] };
   const cycleAn = computeCycleAnalysis({ periods: cycState.periods, pills: cycState.pills, ovulations: cycState.ovulations, luteal: cycState.luteal, today });
@@ -370,11 +397,12 @@ export function render(state) {
   const [y, m] = month.split('-').map(Number);
   const first = `${month}-01`;
   const firstDow = parseDate(first).getUTCDay();
+  const weekStart = state.settings.week_start === 'mon' ? 'mon' : 'sun';
+  const startOffset = weekStart === 'mon' ? (firstDow + 6) % 7 : firstDow;
   const { days } = monthRange(month);
-  const prevMonthDays = new Date(Date.UTC(y, m - 1, 0)).getUTCDate();
   const cells = [];
-  for (let i = firstDow - 1; i >= 0; i--) {
-    const d = new Date(Date.UTC(y, m - 1, prevMonthDays - i));
+  for (let i = startOffset; i >= 1; i--) {
+    const d = new Date(Date.UTC(y, m - 1, 1 - i));
     cells.push({ date: fmtDateUTC(d), inMonth: false });
   }
   for (let d = 1; d <= days; d++) cells.push({ date: `${month}-${String(d).padStart(2, '0')}`, inMonth: true });
@@ -383,20 +411,22 @@ export function render(state) {
     const nm = addMonths(month, 1);
     cells.push({ date: `${nm}-${String(nextD++).padStart(2, '0')}`, inMonth: false });
   }
-  const data = { sums, evMap, planMap, filter, selected, leaveMap, cycleMap, showCycle };
+  const weekdays = weekStart === 'mon' ? ['월', '화', '수', '목', '금', '토', '일'] : ['일', '월', '화', '수', '목', '금', '토'];
+  const weekdaysHTML = weekdays.map(w => `<span class="${w === '일' ? 'sun' : w === '토' ? 'sat' : ''}">${w}</span>`).join('');
+  const data = { sums, evMap, planMap, filter, selected, leaveMap, cycleMap, showCycle, memMap };
   const grid = cells.map(c => renderCalendarCell(state, c.date, c.inMonth, today, data)).join('');
   const selDate = parseDate(selected) ? selected : today;
 
   return `<div class="stack">
-    <div class="page-head"><h2 class="page-title">캘린더 · 가계부</h2><div class="page-sub">${esc(month.replace('-', '년 '))}월</div></div>
+    <div class="page-head"><h2 class="page-title">달력</h2><div class="page-sub">${esc(month.replace('-', '년 '))}월</div></div>
     <div class="summary-bar" role="group" aria-label="이번 달 요약">
-      <div class="sb-cell"><div class="sb-label">입금</div><div class="sb-val">${esc(fmtWon(totalIn))}</div><div class="sb-sub">${inc.total ? '급여 입력' : ''}${inc.total && sums.income ? ' + ' : ''}${sums.income ? '가계부 수입' : ''}${!inc.total && !sums.income ? '수입 없음' : ''}</div></div>
-      <div class="sb-cell"><div class="sb-label">지출</div><div class="sb-val">${esc(fmtWon(expense))}</div><div class="sb-sub" style="${budgetPct > 100 ? 'color:var(--danger-text)' : ''}">생활비 예산의 ${budgetPct}%</div></div>
-      <div class="sb-cell"><div class="sb-label">잔액</div><div class="sb-val" style="${balance < 0 ? 'color:var(--danger-text)' : ''}">${esc(fmtWon(balance))}</div><div class="sb-sub">이체·저축 제외</div></div>
+      <div class="sb-cell"><div class="sb-label">입금</div><div class="sb-val">${esc(fmtWon(totalIn))}</div><div class="sb-sub">${inc.total ? '급여' : ''}${inc.total && sums.income ? '+' : ''}${sums.income ? '수입' : ''}${!inc.total && !sums.income ? '없음' : ''}</div></div>
+      <div class="sb-cell"><div class="sb-label">지출</div><div class="sb-val">${esc(fmtWon(expense))}</div><div class="sb-sub" style="${budgetPct > 100 ? 'color:var(--danger-text)' : ''}">예산 ${budgetPct}%</div></div>
+      <div class="sb-cell"><div class="sb-label">잔액</div><div class="sb-val" style="${balance < 0 ? 'color:var(--danger-text)' : ''}">${esc(fmtWon(balance))}</div><div class="sb-sub">${state.settings.week_start === 'mon' ? '월 시작' : '일 시작'}</div></div>
     </div>
     <div class="chip-row" role="tablist" aria-label="달력 필터">
       ${Object.entries(FILTER_LABEL).map(([k, v]) => `<button type="button" class="chip${filter === k ? ' active' : ''}" data-act="cal-filter" data-filter="${k}"${filter === k ? ' aria-pressed="true"' : ''}>${v}</button>`).join('')}
-      <button type="button" class="chip${showCycle ? ' active' : ''}" data-act="cal-cycle-layer" aria-pressed="${showCycle}">🌸 생리·주기 ${showCycle ? 'ON' : 'OFF'}</button>
+      <button type="button" class="chip${showCycle ? ' active' : ''}" data-act="cal-cycle-layer" aria-pressed="${showCycle}">🌸 주기 ${showCycle ? 'ON' : 'OFF'}</button>
     </div>
     <div class="cal-layout">
       <div class="cal-wrap card tight">
@@ -405,8 +435,8 @@ export function render(state) {
           <div class="cal-nav-title">${y}년 ${m}월 <button class="link-btn" type="button" data-act="cal-today" style="margin-left:6px">오늘</button></div>
           <button class="btn icon ghost" type="button" data-act="cal-next" aria-label="다음 달">▶</button>
         </div>
-        <div class="cal-weekdays"><span class="sun">일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span class="sat">토</span></div>
-        <div class="cal-grid" role="grid">${grid}</div>
+        <div class="cal-weekdays" data-week-start="${weekStart}">${weekdaysHTML}</div>
+        <div class="cal-grid" role="grid" data-week-start="${weekStart}">${grid}</div>
       </div>
       ${renderDetail(state, selDate, sums)}
     </div>
@@ -415,7 +445,7 @@ export function render(state) {
       <div class="stack">
         ${renderBillAnalysis(state, null)}
         <div class="card tight">
-          <div class="row between"><div><div class="bold small">📷 관리비 다중 캡처 자동 분석</div><div class="tiny muted">아파트아이 요약·상세 캡처를 최대 8장 올리면 중복 병합 후 가계부·예산·홈에 자동 연동</div></div><button class="btn soft sq" type="button" data-act="open-bill-scan">스캔</button></div>
+          <div class="row between"><span class="bold small">📷 관리비 스캔</span><button class="btn soft sq" type="button" data-act="open-bill-scan">스캔</button></div>
         </div>
       </div>
     </div>
@@ -428,23 +458,22 @@ function openEventSheet(state, ctx, date, eventId) {
   const d = ev ? ev.date : (date || todayKST());
   const title = ev ? '일정 편집' : '일정 추가';
   const html = `<div class="form-stack">
-    <div class="field"><label for="ev-mode">종류</label><select class="input" id="ev-mode"><option value="normal">일반 일정 · 할 일</option><option value="leave">🏖️ 휴직 기간</option></select></div>
+    <div class="field"><label for="ev-mode">종류</label><select class="input" id="ev-mode"><option value="normal">일정 · 할 일</option><option value="leave">🏖️ 휴직</option></select></div>
     <div id="ev-normal">
-      <div class="field"><label for="ev-title">제목</label><input class="input" id="ev-title" value="${esc(ev ? ev.title : '')}" placeholder="예: 산부인과 예약"></div>
+      <div class="field"><label for="ev-title">제목</label><input class="input" id="ev-title" value="${esc(ev ? ev.title : '')}" placeholder="제목"></div>
     </div>
     <div class="form-grid">
-      <div class="field"><label for="ev-date">날짜${ev ? '' : ' / 시작일'}</label><input class="input" id="ev-date" type="date" value="${esc(d)}"></div>
-      <div class="field" id="ev-time-f"><label for="ev-time">시간(선택)</label><input class="input" id="ev-time" type="time" value="${esc(ev && ev.time ? ev.time : '')}"></div>
-      <div class="field"><label for="ev-owner">담당</label><select class="input" id="ev-owner">${[['me', '본인'], ['wife', '아내'], ['shared', '공동']].map(([v, l]) => `<option value="${v}"${(ev ? ev.owner : 'shared') === v ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
+      <div class="field"><label for="ev-date">${ev ? '날짜' : '시작일'}</label><input class="input" id="ev-date" type="date" value="${esc(d)}"></div>
+      <div class="field" id="ev-time-f"><label for="ev-time">시간</label><input class="input" id="ev-time" type="time" value="${esc(ev && ev.time ? ev.time : '')}"></div>
+      <div class="field"><label for="ev-owner">담당</label><select class="input" id="ev-owner">${[['me', memberName(state.profile, 'me')], ['wife', memberName(state.profile, 'wife')], ['shared', '공동']].map(([v, l]) => `<option value="${v}"${(ev ? ev.owner : 'shared') === v ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></div>
       <div class="field" id="ev-kind-f"><label for="ev-kind">구분</label><select class="input" id="ev-kind">${[['event', '일정'], ['todo', '할 일']].map(([v, l]) => `<option value="${v}"${(ev ? ev.kind : 'event') === v ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
     </div>
     <div id="ev-leave-f" class="hidden">
       <div class="form-grid">
-        <div class="field"><label for="ev-leave-kind">휴직 종류</label><select class="input" id="ev-leave-kind">${Object.entries(LEAVE_KIND_LABEL).map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></div>
-        <div class="field"><label for="ev-leave-end">종료일(미확정이면 비움)</label><input class="input" id="ev-leave-end" type="date"></div>
-        <div class="field full"><label for="ev-note">예상 급여·비고 메모(선택)</label><input class="input" id="ev-note" placeholder="예: 종료일 미확정 · 명세서 확인 후 입력"></div>
+        <div class="field"><label for="ev-leave-kind">종류</label><select class="input" id="ev-leave-kind">${Object.entries(LEAVE_KIND_LABEL).map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></div>
+        <div class="field"><label for="ev-leave-end">종료일</label><input class="input" id="ev-leave-end" type="date"></div>
+        <div class="field full"><label for="ev-note">메모</label><input class="input" id="ev-note" placeholder="선택"></div>
       </div>
-      <div class="tiny muted mt4">휴직 기간은 캘린더 일정(기간 바·종료 D-day)·홈 요약·월급/자산·혜택 매칭의 근무 상태에 자동 반영돼요.</div>
     </div>
   </div>`;
   const foot = `${ev ? '<button class="btn danger auto" type="button" data-del>삭제</button>' : ''}<button class="btn ghost auto" type="button" data-cancel>취소</button><button class="btn primary" type="button" data-save>저장</button>`;
@@ -473,7 +502,7 @@ function openEventSheet(state, ctx, date, eventId) {
             store.state.leave_periods.push({ id: uid('lv'), member, kind: q('#ev-leave-kind').value, start_date: start, end_date: end, memo: textOrNull(q('#ev-note').value) });
             store.save('leave-add');
             closeSheet(true);
-            toast(`${member === 'wife' ? '아내' : '본인'} 휴직 기간을 등록했어요`);
+            toast(`${memberName(store.state.profile, member)} 휴직 기간을 등록했어요`);
           });
           return;
         }
@@ -531,7 +560,7 @@ export function openTxSheet(state, ctx, { date, txId = null, prefill = null } = 
     const alias = Object.entries(KEYWORD_ALIASES).find(([k]) => query.includes(k.toLowerCase()) || k.toLowerCase().includes(query));
     const all = state.categories.filter(c => c.type === t && c.is_active);
     const matched = all.filter(c => (c.sub_name + ' ' + c.group_name).toLowerCase().includes(query));
-    if (alias) { const a = all.find(c => c.sub_name === alias[1]); if (a && !matched.includes(a)) matched.unshift(a); }
+    if (alias) { const a = all.find(c => c.sub_name === alias[1]) || all.find(c => c.sub_name.includes(alias[1])); if (a && !matched.includes(a)) matched.unshift(a); }
     return matched.slice(0, 8);
   }
 
@@ -548,14 +577,14 @@ export function openTxSheet(state, ctx, { date, txId = null, prefill = null } = 
       if (!g) { g = { name: c.group_name, icon: c.icon || '🏷️', subs: [] }; groups.push(g); }
       g.subs.push(c);
     }
-    let html = `<div class="small muted" style="margin-bottom:6px">금액을 먼저 입력하고 소분류를 한 번 눌러 저장하세요.</div>`;
+    let html = '';
     if (d.category_id) html += `<div class="badge tone-accent" style="margin-bottom:6px">선택: ${esc(selCat ? `${selCat.group_name} · ${selCat.sub_name}` : '')}</div>`;
     if (search) {
-      html += `<div class="chip-row" style="margin-bottom:8px">${found.length ? found.map(c => `<button type="button" class="chip${d.category_id === c.id ? ' active' : ''}" data-pick="${c.id}">${esc(c.sub_name)}</button>`).join('') : '<span class="small muted">검색 결과 없음 — 다른 키워드나 아래 대분류에서 선택</span>'}</div>`;
+      html += `<div class="chip-row" style="margin-bottom:8px">${found.length ? found.map(c => `<button type="button" class="chip${d.category_id === c.id ? ' active' : ''}" data-pick="${c.id}">${esc(c.sub_name)}</button>`).join('') : '<span class="small muted">검색 결과 없음</span>'}</div>`;
     }
-    html += `<div class="small bold muted" style="margin:4px 0">최근·자주 쓰는 소분류</div>
+    html += `<div class="small bold muted" style="margin:4px 0">최근</div>
       <div class="chip-row" style="margin-bottom:8px">${pins.map(c => `<button type="button" class="chip${d.category_id === c.id ? ' active' : ''}" data-pick="${c.id}">${esc(c.sub_name)}</button>`).join('')}</div>`;
-    html += `<div class="small bold muted" style="margin:4px 0">${type === 'expense' ? '대분류 15개' : type === 'income' ? '수입 대분류 4개' : '저축·투자·내부이체'} <span class="tiny">(누르면 소분류 펼침)</span></div>
+    html += `<div class="small bold muted" style="margin:4px 0">대분류</div>
       <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px">${groups.map(g => `<button type="button" class="btn ghost" style="justify-content:flex-start;padding:0 8px;font-size:12.5px;min-height:44px;overflow:hidden;text-overflow:ellipsis;display:block;line-height:44px;white-space:nowrap" data-group="${esc(g.name)}">${esc(g.icon)} ${esc(g.name)}</button>`).join('')}</div>`;
     if (activeGroup) {
       const g = groups.find(x => x.name === activeGroup);
@@ -570,19 +599,19 @@ export function openTxSheet(state, ctx, { date, txId = null, prefill = null } = 
       <div class="seg" role="tablist" aria-label="종류">
         <button type="button" class="${d.kind === 'expense' ? 'active' : ''}" data-kind="expense">지출</button>
         <button type="button" class="${d.kind === 'income' ? 'active' : ''}" data-kind="income">수입</button>
-        <button type="button" class="${d.kind === 'transfer' ? 'active' : ''}" data-kind="transfer">이체·저축</button>
+        <button type="button" class="${d.kind === 'transfer' ? 'active' : ''}" data-kind="transfer">이체</button>
       </div>
       <div class="field"><label for="tx-amount">금액</label>
         <div class="input-wrap"><input class="input" id="tx-amount" inputmode="numeric" placeholder="0" value="${esc(d.amount)}" style="font-size:20px;font-weight:800"><span class="suffix">원</span></div>
       </div>
-      <div class="field"><label for="tx-search">키워드 검색 (예: 올리브영·산부인과·배민)</label><input class="input" id="tx-search" placeholder="가맹점·품목 키워드" value="${esc(search)}"></div>
+      <div class="field"><label for="tx-search">검색</label><input class="input" id="tx-search" placeholder="예: 올리브영·배민" value="${esc(search)}"></div>
       <div id="tx-cat-body">${catBodyHTML()}</div>
       <div class="form-grid">
         <div class="field"><label for="tx-date">날짜</label><input class="input" id="tx-date" type="date" value="${esc(d.date)}"></div>
-        <div class="field"><label for="tx-member">결제자</label><select class="input" id="tx-member">${[['me', '본인'], ['wife', '아내'], ['shared', '공동']].map(([v, l]) => `<option value="${v}"${d.member === v ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
-        <div class="field"><label for="tx-pay">결제 수단(선택)</label><input class="input" id="tx-pay" placeholder="예: 생활비 카드" value="${esc(d.payment_method)}"></div>
+        <div class="field"><label for="tx-member">결제</label><select class="input" id="tx-member">${[['me', memberName(state.profile, 'me')], ['wife', memberName(state.profile, 'wife')], ['shared', '공동']].map(([v, l]) => `<option value="${v}"${d.member === v ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></div>
+        <div class="field"><label for="tx-pay">결제 수단</label><input class="input" id="tx-pay" placeholder="선택" value="${esc(d.payment_method)}"></div>
         <div class="field"><label for="tx-scope">예산 포함</label><select class="input" id="tx-scope"><option value="living"${d.budget_scope === 'living' ? ' selected' : ''}>생활비 포함</option><option value="other"${d.budget_scope === 'other' ? ' selected' : ''}>별도</option></select></div>
-        <div class="field full"><label for="tx-memo">메모(선택)</label><input class="input" id="tx-memo" placeholder="비워도 돼요" value="${esc(d.memo)}"></div>
+        <div class="field full"><label for="tx-memo">메모</label><input class="input" id="tx-memo" placeholder="선택" value="${esc(d.memo)}"></div>
       </div>
       ${d.needs_check ? '<div class="check-need">확인 필요 — 사진 인식값을 확인해 주세요</div>' : ''}
     </div>`;
@@ -678,7 +707,7 @@ export function openBillDetailSheet(state, ctx, billId) {
       <div class="small muted mt4">납부 마감 ${esc(b.due_date || '미확인')}${b.payment_method ? ' · ' + esc(b.payment_method) : ''}${b.mom_diff != null ? ` · 전월 대비 ${b.mom_diff >= 0 ? '+' : '−'}${esc(fmtWon(Math.abs(b.mom_diff)))}` : ''}</div>
     </div>
     <div class="card tight">
-      <div class="small bold muted" style="margin-bottom:4px">상세 항목 (${items.length})</div>
+      <div class="small bold muted" style="margin-bottom:4px">항목 ${items.length}</div>
       ${items.map(it => `<div class="row between" style="padding:5px 0;border-bottom:1px solid var(--line);min-height:34px">
         <span class="small bold">${esc(it.name)}${it.usage != null ? `<span class="muted" style="font-weight:600"> ${esc(String(it.usage))}${esc(it.unit || '')}</span>` : ''}</span>
         <span class="row" style="gap:6px"><span class="small num bold">${esc(fmtWon(it.amount))}</span>${it.diff_prev != null && it.diff_prev !== 0 ? `<span class="tiny bold" style="color:${it.diff_prev > 0 ? 'var(--danger-text)' : 'var(--ok-text)'}">${it.diff_prev > 0 ? '▲' : '▼'}${esc(fmtMan(Math.abs(it.diff_prev)))}</span>` : ''}</span>
@@ -689,6 +718,105 @@ export function openBillDetailSheet(state, ctx, billId) {
   openSheet({ title: '관리비 상세', html, wide: true });
 }
 
+// ── 시트: 캘린더 추억(폴라로이드 사진 + 일기) ───────────────────────────────
+function openMemorySheet(state, ctx, date, memoryId = null) {
+  const mem = memoryId ? (state.memories || []).find(m => m.id === memoryId) : null;
+  const d = mem ? mem.date : (date || state.settings.selected_date || todayKST());
+  const nowHM = new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(11, 16);
+  let photoData = mem ? mem.photo : null;
+  const html = `<div class="form-stack">
+    <div id="mem-preview-wrap"></div>
+    <canvas id="mem-canvas" class="mem-canvas hidden" aria-label="폴라로이드 미리보기"></canvas>
+    <div class="row" style="gap:6px">
+      <button class="btn soft sq grow" type="button" id="mem-pick">사진 선택</button>
+      <button class="btn ghost sq" type="button" id="mem-export">PNG 저장</button>
+      <input type="file" id="mem-file" accept="image/*" class="hidden">
+    </div>
+    <div class="field"><label for="mem-title">캡션</label><input class="input" id="mem-title" value="${esc(mem ? (mem.title || '') : '')}" placeholder="한 줄 캡션" maxlength="40"></div>
+    <div class="field"><label for="mem-note">일기</label><textarea class="input" id="mem-note" rows="2" placeholder="짧은 메모" maxlength="120">${esc(mem ? (mem.note || '') : '')}</textarea><span class="hint">캡션 40자 · 일기 120자까지 PNG에 그대로 담겨요</span></div>
+    <div class="form-grid">
+      <div class="field"><label for="mem-date">날짜</label><input class="input" id="mem-date" type="date" value="${esc(d)}"></div>
+      <div class="field"><label for="mem-time">시간</label><input class="input" id="mem-time" type="time" value="${esc(mem ? (mem.taken_time || '') : nowHM)}"></div>
+    </div>
+    <label class="row small bold" style="gap:6px;min-height:44px"><input type="checkbox" id="mem-stamp" ${(!mem || mem.stamp !== false) ? 'checked' : ''} style="width:20px;height:20px"> 날짜·시간 스탬프</label>
+  </div>`;
+  const foot = `${mem ? '<button class="btn danger auto" type="button" data-del>삭제</button>' : ''}<button class="btn ghost auto" type="button" data-cancel>취소</button><button class="btn primary" type="button" data-save>저장</button>`;
+  openSheet({
+    title: mem ? '추억 편집' : '추억', html, foot, wide: true,
+    onMount(sheet) {
+      const q = s2 => sheet.querySelector(s2);
+      if (mem) q('#mem-pick').textContent = '사진 변경';
+      const form = () => ({ date: q('#mem-date').value || d, title: textOrNull(q('#mem-title').value), note: textOrNull(q('#mem-note').value), taken_time: textOrNull(q('#mem-time').value), stamp: q('#mem-stamp').checked, photo: photoData });
+      const draw = async () => {
+        const cv = q('#mem-canvas'); const wrap = q('#mem-preview-wrap');
+        if (!photoData) { cv.classList.add('hidden'); if (wrap) wrap.innerHTML = '<div class="empty">사진을 추가하면 폴라로이드로 보여요</div>'; return; }
+        try {
+          const f = form();
+          const c = await renderPolaroid(photoData, { title: f.title || '', note: f.note || '', date: f.date, time: f.taken_time || '', stamp: f.stamp });
+          cv.width = c.width; cv.height = c.height;
+          cv.getContext('2d').drawImage(c, 0, 0);
+          cv.classList.remove('hidden');
+          if (wrap) wrap.innerHTML = '';
+        } catch (e) { console.warn('[rakhome] polaroid', e); }
+      };
+      draw();
+      q('#mem-pick').addEventListener('click', () => q('#mem-file').click());
+      q('#mem-file').addEventListener('change', async (e) => {
+        const f = e.target.files && e.target.files[0];
+        if (!f) return;
+        if (!/^image\//.test(f.type || '')) { toast('이미지만 추가할 수 있어요'); return; }
+        try { photoData = await processImageSquare(f, 640, 0.78); q('#mem-pick').textContent = '사진 변경'; draw(); }
+        catch (err) { toast('사진을 처리하지 못했어요'); }
+      });
+      ['#mem-title', '#mem-note', '#mem-date', '#mem-time', '#mem-stamp'].forEach(sel => {
+        const el = q(sel); if (!el) return;
+        el.addEventListener('input', () => draw());
+        el.addEventListener('change', () => draw());
+      });
+      q('#mem-export').addEventListener('click', async () => {
+        if (!photoData) { toast('사진을 먼저 추가해 주세요'); return; }
+        try {
+          const info = await exportPolaroidPng({ ...form(), id: 'preview' });
+          window.__rakhome.lastPolaroid = info;
+          toast(`PNG 저장 · ${info.width}×${info.height}`);
+        } catch (err) { toast('PNG를 만들지 못했어요'); }
+      });
+      q('[data-cancel]').addEventListener('click', () => closeSheet(true));
+      q('[data-save]').addEventListener('click', () => {
+        if (!photoData) { toast('사진을 먼저 추가해 주세요'); return; }
+        const f = form();
+        const st = window.__rakhome.store;
+        st.state.memories = st.state.memories || [];
+        const snapshot = JSON.stringify(st.state.memories);
+        let newId = null;
+        if (mem) { const cur = st.state.memories.find(x => x.id === mem.id); if (cur) Object.assign(cur, f); }
+        else { newId = uid('mem'); st.state.memories.push({ id: newId, created_at: new Date(Date.now() + 9 * 3600e3).toISOString().replace('T', ' ').slice(0, 16), ...f }); }
+        const prevSel = st.state.settings.selected_date;
+        st.state.settings.selected_date = f.date;
+        const saved = st.save('memory');
+        if (saved === false) {
+          // 저장 실패(용량 초과 등) — 메모리 상태를 되돌리고 시트를 유지해 사용자가 알 수 있게 한다
+          st.state.memories = JSON.parse(snapshot);
+          st.state.settings.selected_date = prevSel;
+          st.emit('revert');
+          toast('저장 공간이 부족해요 — 사진을 줄이거나 추억을 정리해 주세요');
+          return;
+        }
+        closeSheet(true);
+        toast(mem ? '추억을 수정했어요' : '추억을 저장했어요');
+      });
+      const del = q('[data-del]');
+      if (del) del.addEventListener('click', () => {
+        closeSheet(true);
+        confirmSheet({
+          title: '추억 삭제', lines: [`<b>${esc(mem.title || mem.date)}</b> 삭제할까요?`], confirmText: '삭제', tone: 'danger',
+          onConfirm: () => { const st = window.__rakhome.store; st.state.memories = (st.state.memories || []).filter(x => x.id !== mem.id); st.save('memory-del'); toast('삭제했어요'); },
+        });
+      });
+    },
+  });
+}
+
 export const actions = {
   'cal-prev': (ds, el, e, ctx) => { import('./store.js').then(({ store }) => { store.state.settings.calendar_month = addMonths(store.state.settings.calendar_month || currentMonthKST(), -1); store.save('month'); }); },
   'cal-next': (ds, el, e, ctx) => { import('./store.js').then(({ store }) => { store.state.settings.calendar_month = addMonths(store.state.settings.calendar_month || currentMonthKST(), 1); store.save('month'); }); },
@@ -696,6 +824,16 @@ export const actions = {
   'cal-filter': (ds) => { import('./store.js').then(({ store }) => { store.state.settings.calendar_filter = ds.filter; store.save('filter'); }); },
   'cal-cycle-layer': () => { import('./store.js').then(({ store }) => { store.state.settings.show_cycle_layer = !(store.state.settings.show_cycle_layer !== false); store.save('cycle-layer'); }); },
   'cal-select': (ds) => { import('./store.js').then(({ store }) => { store.state.settings.selected_date = ds.date; if (monthOf(ds.date) !== store.state.settings.calendar_month) store.state.settings.calendar_month = monthOf(ds.date); store.save('select'); }); },
+  'memory-add': (ds, el, e, ctx) => openMemorySheet(import_store().state, ctx, ds.date, null),
+  'memory-edit': (ds, el, e, ctx) => openMemorySheet(import_store().state, ctx, null, ds.id),
+  'memory-polaroid': (ds) => {
+    const st = import_store().store; const m = (st.state.memories || []).find(x => x.id === ds.id); if (!m) return;
+    exportPolaroidPng(m).then(info => { window.__rakhome.lastPolaroid = info; toast(`PNG 저장 · ${info.width}×${info.height}`); }).catch(() => toast('PNG를 만들지 못했어요'));
+  },
+  'memory-del': (ds) => {
+    const st = import_store().store; const m = (st.state.memories || []).find(x => x.id === ds.id); if (!m) return;
+    confirmSheet({ title: '추억 삭제', lines: [`<b>${esc(m.title || m.date)}</b> 삭제할까요?`], confirmText: '삭제', tone: 'danger', onConfirm: () => { st.state.memories = (st.state.memories || []).filter(x => x.id !== ds.id); st.save('memory-del'); toast('삭제했어요'); } });
+  },
   'add-event': (ds, el, e, ctx) => openEventSheet(import_store().state, ctx, ds.date, null),
   'edit-event': (ds, el, e, ctx) => openEventSheet(import_store().state, ctx, null, ds.id),
   'event-toggle': (ds) => { const st = import_store(); const ev = st.store.state.events.find(x => x.id === ds.id); if (ev) { ev.done = !ev.done; ev.done_at = ev.done ? new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 16) : null; st.store.save('event-toggle'); } },
@@ -729,7 +867,7 @@ function openSubListSheet(state, group, sub) {
     const c = catById(state, t.category_id);
     return c && c.group_name === group && c.sub_name === sub;
   }).sort((a, b) => b.entry_date.localeCompare(a.entry_date));
-  const html = txs.length ? txs.map(t => `<div class="entry-row"><div class="entry-main"><div class="entry-title">${esc(t.memo || sub)}</div><div class="entry-sub">${esc(t.entry_date)} · ${OWNER_LABEL[t.member] || '공동'}${t.payment_method ? ' · ' + esc(t.payment_method) : ''}</div></div><span class="entry-amt">${esc(fmtWon(t.amount))}</span></div>`).join('') : '<div class="empty">내역이 없어요</div>';
+  const html = txs.length ? txs.map(t => `<div class="entry-row"><div class="entry-main"><div class="entry-title">${esc(t.memo || sub)}</div><div class="entry-sub">${esc(t.entry_date)} · ${esc(ownerName(state, t.member))}${t.payment_method ? ' · ' + esc(t.payment_method) : ''}</div></div><span class="entry-amt">${esc(fmtWon(t.amount))}</span></div>`).join('') : '<div class="empty">내역이 없어요</div>';
   openSheet({ title: `${sub} 내역`, html });
 }
 
@@ -742,7 +880,7 @@ function openCategoryManagerSheet(state) {
       if (!g) { g = { type: c.type, name: c.group_name, icon: c.icon, subs: [] }; groups.push(g); }
       g.subs.push(c);
     }
-    return `<div class="small muted" style="margin-bottom:8px">숨김 해제/숨김, 이름 변경, 소분류 추가. 숨긴 카테고리는 입력 추천에서 빠집니다.</div>
+    return `<div class="small muted" style="margin-bottom:8px">눌러서 숨김/표시 · 소분류 추가</div>
       <div class="form-grid" style="margin-bottom:10px">
         <div class="field"><label for="cm-type">구분</label><select class="input" id="cm-type"><option value="expense">지출</option><option value="income">수입</option><option value="transfer">이체·저축</option></select></div>
         <div class="field"><label for="cm-group">대분류</label><input class="input" id="cm-group" placeholder="예: 식비"></div>

@@ -1,5 +1,5 @@
 // 홈 화면 위젯 스냅샷 생성 — 추후 Android Capacitor APK 래핑 위젯 / iOS 단축어·Scriptable 대안용 JSON
-import { todayKST, addDays, ddayInfo, fmtWon, weekdayKR, prettyDate, diffDays } from './util.js';
+import { todayKST, addDays, ddayInfo, fmtWon, weekdayKR, prettyDate, diffDays, memberName } from './util.js';
 import { getHomeSummary, getUpcoming, getLeaveSummary, getCareSummary } from './engine.js';
 import { computeCycleAnalysis } from './cycle.js';
 import { LEAVE_KIND_LABEL } from './engine.js';
@@ -14,8 +14,8 @@ export function buildWidgetSnapshot(state) {
     const items = [];
     for (const e of state.events) if (e.date === ds && !e.done) items.push({ kind: 'event', title: e.title, time: e.time || null, owner: e.owner || 'shared' });
     for (const l of (state.leave_periods || [])) {
-      if (l.start_date === ds) items.push({ kind: 'leave', title: `${l.member === 'wife' ? '아내' : '본인'} ${LEAVE_KIND_LABEL[l.kind] || '휴직'} 시작` });
-      if (l.end_date === ds) items.push({ kind: 'leave', title: `${l.member === 'wife' ? '아내' : '본인'} ${LEAVE_KIND_LABEL[l.kind] || '휴직'} 종료` });
+      if (l.start_date === ds) items.push({ kind: 'leave', title: `${memberName(state.profile, l.member)} ${LEAVE_KIND_LABEL[l.kind] || '휴직'} 시작` });
+      if (l.end_date === ds) items.push({ kind: 'leave', title: `${memberName(state.profile, l.member)} ${LEAVE_KIND_LABEL[l.kind] || '휴직'} 종료` });
     }
     for (const u of ups) if (u.date === ds && ['bill', 'payment', 'maturity', 'cancel', 'expiry'].includes(u.type)) items.push({ kind: u.type, title: u.title });
     days.push({ date: ds, label: i === 0 ? '오늘' : i === 1 ? '내일' : weekdayKR(ds), items: items.slice(0, 3), more: Math.max(0, items.length - 3) });

@@ -17,6 +17,7 @@ export function freshState() {
       payday_remind_day: 1, notify_time: '08:00',
       pin_hash: null,
       calendar_filter: 'all', care_filter: 'stock', assets_segment: 'month', fridge_filter: 'all',
+      week_start: 'sun', // 달력 시작 요일: 'sun' | 'mon'
       calendar_month: currentMonthKST(), selected_date: todayKST(),
       supabase: { url: '', anon_key: '', connected: false },
       macro: null, // data/macro_ko.json 오버라이드(수동 수정)
@@ -80,6 +81,8 @@ export function freshState() {
     gifts: [],
     decisions: [],
     goals: [],
+    memories: [],   // 캘린더 추억: { id, date, title, note, photo, taken_time, stamp, created_at }
+    meal_notes: [], // 식단·칼로리 메모: { id, date, text, updated_at }
     notification_log: [],
   };
 }
@@ -111,7 +114,7 @@ export function normalizeState(raw) {
   for (const k of ['recurring', 'transactions', 'events', 'fridge', 'consumables', 'consumable_logs', 'appliances',
     'appliance_logs', 'robot_routines', 'home_care', 'home_care_logs', 'shopping', 'utility_bills',
     'allocation_plans', 'notes', 'reminders', 'gifts', 'decisions', 'goals', 'notification_log', 'category_favorites',
-    'checkups', 'leave_periods']) {
+    'checkups', 'leave_periods', 'memories', 'meal_notes']) {
     if (!Array.isArray(out[k])) out[k] = base[k];
   }
   if (!Array.isArray(out.categories) || out.categories.length === 0) out.categories = defaultCategories();
@@ -138,6 +141,9 @@ function saveLS(state) {
     return false;
   }
 }
+function notifySaveFailed() {
+  try { window.dispatchEvent(new CustomEvent('rakhome-save-failed')); } catch (e) {}
+}
 
 export const store = {
   state: freshState(),
@@ -156,8 +162,10 @@ export const store = {
   save(reason = 'save') {
     this.state.meta.updated_at = nowKST();
     this.state.settings.calendar_month = this.state.settings.calendar_month || currentMonthKST();
-    saveLS(this.state);
+    const ok = saveLS(this.state);
+    if (!ok) notifySaveFailed();
     this.emit(reason);
+    return ok;
   },
   set(fn, reason) { fn(this.state); this.save(reason); },
   replace(state, reason = 'replace') { this.state = normalizeState(state); this.save(reason); },
@@ -190,7 +198,7 @@ export const store = {
     if (mode === 'merge') {
       // 빈 항목만 채우는 병합: 기존 배열에 없는 항목 추가
       const cur = this.state;
-      for (const k of ['recurring', 'transactions', 'events', 'fridge', 'consumables', 'appliances', 'robot_routines', 'home_care', 'shopping', 'utility_bills', 'notes', 'reminders', 'gifts', 'decisions', 'goals']) {
+      for (const k of ['recurring', 'transactions', 'events', 'fridge', 'consumables', 'appliances', 'robot_routines', 'home_care', 'shopping', 'utility_bills', 'notes', 'reminders', 'gifts', 'decisions', 'goals', 'memories', 'meal_notes']) {
         if (Array.isArray(incoming[k]) && incoming[k].length) {
           const have = new Set(cur[k].map(x => x && x.id));
           for (const it of incoming[k]) if (!have.has(it.id)) cur[k].push(it);

@@ -1,5 +1,5 @@
 // 매일 영양제 — 공개 참고 DB(supplements_ko.json) · 부부 개별 복용 체크 · 중복 성분 주의 · 리필 알림
-import { esc, todayKST, addDays, uid, fmtWon } from './util.js';
+import { esc, todayKST, addDays, uid, fmtWon, memberName } from './util.js';
 import { openSheet, closeSheet, toast } from './ui.js';
 
 let sdb = null;
@@ -51,7 +51,7 @@ function tagLabel(t) { return TAG_KO[t] || t; }
 export function renderSupplementsCard(state, today) {
   const sup = ensure(state);
   const meTaken = sup.me.filter(x => takenToday(x, today)).length;
-  const summaryBadge = `본인 ${sup.me.length ? `${meTaken}/${sup.me.length} ✓` : '0종'} · 아내 ${sup.wife.length ? `${sup.wife.filter(x => takenToday(x, today)).length}/${sup.wife.length}` : '미등록'}`;
+  const summaryBadge = `${esc(memberName(state.profile, 'me'))} ${sup.me.length ? `${meTaken}/${sup.me.length} ✓` : '0'} · ${esc(memberName(state.profile, 'wife'))} ${sup.wife.length ? `${sup.wife.filter(x => takenToday(x, today)).length}/${sup.wife.length}` : '미등록'}`;
   if (!sdb) {
     return `<details class="card tight" id="supp-card"><summary class="bold small" style="cursor:pointer;min-height:44px;display:flex;align-items:center">💊 매일 영양제 <span class="badge tone-muted" style="margin-left:6px">불러오는 중…</span></summary></details>`;
   }
@@ -79,13 +79,13 @@ export function renderSupplementsCard(state, today) {
     return `<div class="mt8">
       <div class="row between"><span class="small bold">${label}</span><button type="button" class="btn soft sq" data-act="supp-add" data-member="${member}">+ 영양제 추가</button></div>
       ${warnHtml}
-      <div class="stack mt4">${rows || `<div class="tiny muted">${member === 'wife' ? '미등록 — 필요 시 추가' : '등록된 영양제가 없어요 — [+ 영양제 추가]로 과학적 근거가 있는 42종에서 골라 보세요'}</div>`}</div>
+      <div class="stack mt4">${rows || `<div class="tiny muted">${member === 'wife' ? '미등록' : '없음 · + 추가'}</div>`}</div>
     </div>`;
   };
   return `<details class="card tight" id="supp-card">
     <summary class="bold small" style="cursor:pointer;min-height:44px;display:flex;align-items:center;gap:6px">💊 매일 영양제 <span class="badge tone-muted">${esc(summaryBadge)}</span></summary>
     <div class="mt4"><div class="tiny muted">${esc(sdb.disclaimer || '')} 효능 1줄·근거 등급·복용 팁·상한섭취량 주의는 [+ 영양제 추가] 목록에서 확인할 수 있어요.</div>
-      ${memberBlock('me', '본인')}${memberBlock('wife', '아내')}
+      ${memberBlock('me', esc(memberName(state.profile, 'me')))}${memberBlock('wife', esc(memberName(state.profile, 'wife')))}
     </div>
   </details>`;
 }
@@ -127,7 +127,7 @@ export function openSupplementInfo(dbId) {
 
 export function openSupplementsPicker(state, member, ctx) {
   let filterCat = 'all'; let search = ''; let selected = null;
-  const label = member === 'wife' ? '아내' : '본인';
+  const label = memberName(state.profile, member);
   const paint = (sheet) => {
     const d = sdb || { items: [] };
     let list = d.items || [];

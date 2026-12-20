@@ -1,6 +1,6 @@
-// 락홈(RakHome) v1.0.0 — 앱 셸: 라우터(5탭)·테마/포인트·잠금·전역 액션
+// 락홈(RakHome) v1.1.0 — 앱 셸: 라우터(5탭)·테마/포인트·잠금·전역 액션
 import { store } from './store.js';
-import { APP_VERSION, todayKST, prettyDate, esc, sha256Hex, processImageSquare, processImageCover } from './util.js';
+import { APP_VERSION, todayKST, prettyDate, esc, sha256Hex, processImageSquare, processImageCover, memberName, memberInitial } from './util.js';
 import { openSheet, closeSheet, toast, confirmSheet } from './ui.js';
 import { setRuntimeMacro } from './engine.js';
 import { loadBundledBenefits } from './benefits.js';
@@ -15,7 +15,7 @@ import '../lib/supabase-adapter.js';
 
 const TABS = [
   { id: 'home', label: '홈', icon: '🏠', mod: Home },
-  { id: 'calendar', label: '캘린더', icon: '📅', mod: Calendar },
+  { id: 'calendar', label: '달력', icon: '📅', mod: Calendar },
   { id: 'assets', label: '자산', icon: '💰', mod: Assets },
   { id: 'fridge', label: '냉장고', icon: '🧊', mod: Fridge },
   { id: 'care', label: '케어', icon: '🧹', mod: Care },
@@ -71,9 +71,9 @@ export function refreshThemeFromSettings() { applyTheme(); renderTopbar(); }
 // ── 상단 바 ───────────────────────────────
 function avatarHTML(kind, profile, size = '') {
   const photo = kind === 'me' ? profile.me_photo : profile.wife_photo;
-  const initial = kind === 'me' ? (profile.display_name_me ? profile.display_name_me.slice(0, 1) : '청') : (profile.display_name_wife ? profile.display_name_wife.slice(0, 1) : '은');
-  if (photo) return `<span class="avatar ${size}" title="${kind === 'me' ? '본인' : '아내'}"><img src="${esc(photo)}" alt=""></span>`;
-  return `<span class="avatar ${size}" title="${kind === 'me' ? '본인' : '아내'}">${esc(initial)}</span>`;
+  const name = memberName(profile, kind);
+  if (photo) return `<span class="avatar ${size}" title="${esc(name)}"><img src="${esc(photo)}" alt=""></span>`;
+  return `<span class="avatar ${size}" title="${esc(name)}">${esc(memberInitial(profile, kind))}</span>`;
 }
 export function renderTopbar() {
   const el = document.getElementById('topbar');
@@ -90,7 +90,7 @@ export function renderTopbar() {
         <div class="brand-name">락홈</div>
         <div class="brand-date">${esc(prettyDate(todayKST()))}${s.meta.seed_loaded ? ' · 초기 시드 적용됨' : ''}</div>
       </div>
-      <div class="avatars"><button type="button" class="avatar-btn" data-act="photo-open" data-kind="me" aria-label="본인 사진 변경" title="본인 사진 변경">${avatarHTML('me', s.profile)}</button><button type="button" class="avatar-btn" data-act="photo-open" data-kind="wife" aria-label="아내 사진 변경" title="아내 사진 변경">${avatarHTML('wife', s.profile)}</button></div>
+      <div class="avatars"><button type="button" class="avatar-btn" data-act="photo-open" data-kind="me" aria-label="${esc(memberName(s.profile, 'me'))} 사진 변경" title="${esc(memberName(s.profile, 'me'))} 사진 변경">${avatarHTML('me', s.profile)}</button><button type="button" class="avatar-btn" data-act="photo-open" data-kind="wife" aria-label="${esc(memberName(s.profile, 'wife'))} 사진 변경" title="${esc(memberName(s.profile, 'wife'))} 사진 변경">${avatarHTML('wife', s.profile)}</button></div>
     </div>
     <div class="topbar-actions">
       <button class="icon-btn" type="button" data-act="theme-cycle" aria-label="테마 전환 (${esc(themeSet)})" title="테마: ${esc(themeSet)}">${themeIcon}</button>
@@ -122,9 +122,38 @@ function renderView() {
   });
   window.__rakhome = window.__rakhome || {};
   window.__rakhome.tab = currentTab;
+  requestAnimationFrame(updateFabGuard);
 }
+// 카메라 FAB가 저장 버튼·입력칸 등 다른 컨트롤 위에 겹치면 잠시 숨긴다(가림 0).
+function updateFabGuard() {
+  const fab = document.querySelector('.fab');
+  if (!fab) return;
+  if (document.querySelector('.sheet-backdrop') || document.querySelector('.lock-screen')) { fab.classList.add('tucked'); return; }
+  // transform(tucked)의 영향을 받지 않는 레이아웃 위치로 판정해야 숨김↔표시 진동이 없다
+  const w = fab.offsetWidth, h = fab.offsetHeight;
+  const r = { left: fab.offsetLeft, top: fab.offsetTop, right: fab.offsetLeft + w, bottom: fab.offsetTop + h, width: w, height: h };
+  if (!w || !h || r.bottom < 0 || r.top > window.innerHeight || r.right < 0 || r.left > window.innerWidth) { fab.classList.remove('tucked'); return; }
+  let hit = false;
+  const ctrls = document.querySelectorAll('#app button, #app a, #app input, #app select, #app textarea, #app [role="button"], #app [data-act]');
+  for (const el of ctrls) {
+    if (el === fab || fab.contains(el) || el.closest('.fab') || el.closest('.bottomnav') || el.closest('.topbar')) continue;
+    const b = el.getBoundingClientRect();
+    if (b.width === 0 || b.height === 0 || b.bottom < 0 || b.top > window.innerHeight) continue;
+    if (!(b.right <= r.left + 1 || b.left >= r.right - 1 || b.bottom <= r.top + 1 || b.top >= r.bottom - 1)) { hit = true; break; }
+  }
+  fab.classList.toggle('tucked', hit);
+}
+function runFabGuard() { const f = (window.__rakhome && window.__rakhome.updateFabGuard) || updateFabGuard; f(); }
+window.addEventListener('scroll', () => requestAnimationFrame(runFabGuard), { passive: true });
+window.addEventListener('resize', () => requestAnimationFrame(runFabGuard));
+// <details> 접힘 카드 토글처럼 DOM 높이가 바뀔 때도 FAB 가림을 다시 판정한다
+document.addEventListener('toggle', () => requestAnimationFrame(runFabGuard), true);
+// localStorage 용량 초과 등 저장 실패는 무음으로 넘기지 않는다
+window.addEventListener('rakhome-save-failed', () => { try { toast('저장 공간 부족 — 사진을 정리해 주세요'); } catch (e) {} });
 function switchTab(tab) {
   if (!TABS.find(t => t.id === tab)) return;
+  const prev = TABS.find(t => t.id === currentTab);
+  if (prev && prev.mod.resetTransient) { try { prev.mod.resetTransient(); } catch (e) {} }
   currentTab = tab;
   sessionStorage.setItem('rakhome_tab', tab);
   closeSheet(true);
@@ -134,22 +163,23 @@ function switchTab(tab) {
 
 // ── 사진 관리 (로컬 전용 · 외부 업로드 없음) ───────────────────────────────
 const PHOTO_KINDS = [
-  ['cover', '결혼사진 (홈 히어로 카드)', 'cover_photo', 720, 720, 0.82],
-  ['me', '본인 프로필 사진', 'me_photo', 256, 256, 0.82],
-  ['wife', '아내 프로필 사진', 'wife_photo', 256, 256, 0.82],
+  ['cover', '커버 사진', 'cover_photo', 720, 720, 0.82],
+  ['me', '프로필 사진 1', 'me_photo', 256, 256, 0.82],
+  ['wife', '프로필 사진 2', 'wife_photo', 256, 256, 0.82],
 ];
 function openPhotoSheet(kind = 'cover') {
   const prof = store.state.profile;
   const rows = PHOTO_KINDS.map(([k, label, field]) => {
     const cur = prof[field];
+    const nm = k === 'me' ? memberName(prof, 'me') : k === 'wife' ? memberName(prof, 'wife') : label;
+    const rowLabel = k === 'cover' ? label : `${nm} 사진`;
     return `<div class="card tight" data-photo-row="${k}">
       <div class="row" style="gap:10px">
         <span class="photo-preview ${k === 'cover' ? 'wide' : ''}">${cur ? `<img src="${esc(cur)}" alt="">` : '<span class="tiny muted">사진 없음</span>'}</span>
         <div class="grow" style="min-width:0">
-          <div class="small bold">${esc(label)}</div>
-          <div class="tiny muted">${cur ? '현재 사진이 기기에 저장되어 있어요' : '아직 등록된 사진이 없어요'}</div>
+          <div class="small bold">${esc(rowLabel)}</div>
           <div class="row wrap mt4" style="gap:6px">
-            <button class="btn primary sq" type="button" data-act="photo-pick" data-kind="${k}">${cur ? '사진 변경' : '사진 첨부'}</button>
+            <button class="btn primary sq" type="button" data-act="photo-pick" data-kind="${k}">${cur ? '변경' : '첨부'}</button>
             ${cur ? `<button class="btn ghost sq" type="button" data-act="photo-reset" data-kind="${k}">초기화</button>` : ''}
           </div>
         </div>
@@ -158,7 +188,7 @@ function openPhotoSheet(kind = 'cover') {
     </div>`;
   }).join('');
   const html = `<div class="stack">
-    <div class="small muted">눌러서 사진을 첨부·변경·초기화할 수 있어요. 사진은 리사이즈·WebP 압축 후 <b>이 기기(로컬)</b>에만 저장되며 외부로 전송·업로드되지 않아요.</div>
+    <div class="tiny muted">기기에만 저장 · 외부 전송 없음</div>
     ${rows}
   </div>`;
   const sheet = openSheet({ title: '📷 부부 사진 관리', html, wide: true, id: 'photo-sheet' });
@@ -172,7 +202,7 @@ function openPhotoSheet(kind = 'cover') {
       store.state.profile[def[2]] = null;
       store.save('photo-reset');
       closeSheet(true);
-      toast(def[1] + ' 사진을 초기화했어요');
+      toast('사진을 초기화했어요');
     }
   });
   body.addEventListener('change', async (e) => {
@@ -188,7 +218,7 @@ function openPhotoSheet(kind = 'cover') {
       store.state.profile[def[2]] = dataUrl;
       store.save('photo');
       closeSheet(true);
-      toast(def[1] + ' 사진을 저장했어요 (기기에만 저장)');
+      toast('사진을 저장했어요 · 기기에만');
     } catch (err) {
       console.error('[rakhome] photo error', err);
       toast('사진을 처리하지 못했어요 — 다른 이미지로 시도해 주세요');
@@ -315,7 +345,7 @@ async function boot() {
 
   window.__rakhome = {
     version: APP_VERSION, store, tab: currentTab, applyTheme, refreshThemeFromSettings,
-    getState: () => store.state,
+    getState: () => store.state, updateFabGuard,
   };
 }
 boot().catch(e => { console.error('[rakhome] boot failed', e); });

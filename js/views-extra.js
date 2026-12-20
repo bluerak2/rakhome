@@ -1,7 +1,7 @@
 // 보조 서랍(집 관리 수첩·경조사·혜택·계절·만기·합의 보드·진료 메모·목표) · 설정 · 혜택 매칭 · 경제지표 · PIN
 import {
   esc, fmtWon, fmtMan, todayKST, currentMonthKST, prettyDate, ddayInfo, ddayChip, uid, textOrNull, numOrNull,
-  sha256Hex, downloadText, readFileText, processImageSquare, APP_VERSION,
+  sha256Hex, downloadText, readFileText, processImageSquare, APP_VERSION, memberName, memberInitial,
 } from './util.js';
 import { computeAllocation, getFixedSummary, applyAllocation, getMacro, regimeOf, REGIME_LABEL, STAGE_LABEL, WORK_LABEL, HOUSING_LABEL } from './engine.js';
 import { openSheet, closeSheet, toast, confirmSheet } from './ui.js';
@@ -506,21 +506,26 @@ export function openSettingsSheet(ctx) {
           <button type="button" class="${s.theme === 'system' ? 'active' : ''}" data-set-theme="system">🖥️ 시스템</button>
         </div>
         <div class="seg mt8" role="group" aria-label="포인트 색">
-          <button type="button" class="${s.accent !== 'emerald' ? 'active' : ''}" data-set-accent="coral">코랄 (기본)</button>
+          <button type="button" class="${s.accent !== 'emerald' ? 'active' : ''}" data-set-accent="coral">코랄</button>
           <button type="button" class="${s.accent === 'emerald' ? 'active' : ''}" data-set-accent="emerald">에메랄드</button>
+        </div>
+        <div class="small bold mt12" style="margin-bottom:6px">달력 시작</div>
+        <div class="seg" role="group" aria-label="달력 시작 요일">
+          <button type="button" class="${s.week_start !== 'mon' ? 'active' : ''}" data-set-week-start="sun">일요일</button>
+          <button type="button" class="${s.week_start === 'mon' ? 'active' : ''}" data-set-week-start="mon">월요일</button>
         </div>
       </div>
 
       <div class="card">
-        <div class="section-title" style="font-size:15px">프로필 사진 · 이름</div>
+        <div class="section-title" style="font-size:15px">이름 · 사진</div>
         <div class="row wrap mt8" style="gap:10px">
-          <div class="center"><div class="avatar lg">${p.me_photo ? `<img src="${esc(p.me_photo)}" alt="">` : '청'}</div><button class="btn ghost sq mt4" type="button" data-set-pick="me">본인 사진</button></div>
-          <div class="center"><div class="avatar lg">${p.wife_photo ? `<img src="${esc(p.wife_photo)}" alt="">` : '은'}</div><button class="btn ghost sq mt4" type="button" data-set-pick="wife">아내 사진</button></div>
-          <div class="grow"><div class="field"><label for="set-name-me">본인 표시 이름(선택)</label><input class="input" id="set-name-me" value="${esc(p.display_name_me || '')}" placeholder="비워 두면 기본 이니셜"></div>
-            <div class="field mt4"><label for="set-name-wife">아내 표시 이름(선택)</label><input class="input" id="set-name-wife" value="${esc(p.display_name_wife || '')}" placeholder="비워 두면 기본 이니셜"></div></div>
+          <div class="center"><div class="avatar lg">${p.me_photo ? `<img src="${esc(p.me_photo)}" alt="">` : esc(memberInitial(p, 'me'))}</div><button class="btn ghost sq mt4" type="button" data-set-pick="me">사진 1</button></div>
+          <div class="center"><div class="avatar lg">${p.wife_photo ? `<img src="${esc(p.wife_photo)}" alt="">` : esc(memberInitial(p, 'wife'))}</div><button class="btn ghost sq mt4" type="button" data-set-pick="wife">사진 2</button></div>
+          <div class="grow"><div class="field"><label for="set-name-me">이름 1</label><input class="input" id="set-name-me" value="${esc(p.display_name_me || '')}" placeholder="예: 이름"></div>
+            <div class="field mt4"><label for="set-name-wife">이름 2</label><input class="input" id="set-name-wife" value="${esc(p.display_name_wife || '')}" placeholder="예: 이름"></div></div>
         </div>
         <input type="file" id="set-file-me" accept="image/*" class="hidden"><input type="file" id="set-file-wife" accept="image/*" class="hidden"><input type="file" id="set-file-cover" accept="image/*" class="hidden">
-        <div class="row mt8"><button class="btn ghost sq" type="button" data-set-pick="cover">커버 사진 ${p.cover_photo ? '변경' : '추가'}</button>${p.cover_photo ? '<button class="btn ghost sq" type="button" data-set-clear="cover">커버 제거</button>' : ''}<span class="tiny muted">업로드 시 정사각 크롭·리사이즈·WebP 압축(위치정보 제거) 후 기기에만 저장</span></div>
+        <div class="row mt8"><button class="btn ghost sq" type="button" data-set-pick="cover">커버 사진 ${p.cover_photo ? '변경' : '추가'}</button>${p.cover_photo ? '<button class="btn ghost sq" type="button" data-set-clear="cover">제거</button>' : ''}<span class="tiny muted">기기에만 저장</span></div>
       </div>
 
       <div class="card">
@@ -528,10 +533,10 @@ export function openSettingsSheet(ctx) {
         <div class="form-grid mt8">
           <div class="field"><label for="set-stage">자녀 단계</label><select class="input" id="set-stage">${Object.entries(STAGE_LABEL).map(([v, l]) => `<option value="${v}"${sel(v, p.child_stage)}>${l}</option>`).join('')}</select></div>
           <div class="field"><label for="set-edd">출산예정일(임신 중일 때)</label><input class="input" id="set-edd" type="date" value="${esc(p.expected_due_date || '')}"></div>
-          <div class="field"><label for="set-me-birth">본인 생년월일</label><input class="input" id="set-me-birth" type="date" value="${esc(p.me_birth_date || '')}"></div>
-          <div class="field"><label for="set-wife-birth">아내 생년월일</label><input class="input" id="set-wife-birth" type="date" value="${esc(p.wife_birth_date || '')}"></div>
-          <div class="field"><label for="set-work-me">본인 근무 상태</label><select class="input" id="set-work-me">${Object.entries(WORK_LABEL).map(([v, l]) => `<option value="${v}"${sel(v, p.work_status_me)}>${l}</option>`).join('')}</select></div>
-          <div class="field"><label for="set-work-wife">아내 근무 상태</label><select class="input" id="set-work-wife">${Object.entries(WORK_LABEL).map(([v, l]) => `<option value="${v}"${sel(v, p.work_status_wife)}>${l}</option>`).join('')}</select></div>
+          <div class="field"><label for="set-me-birth">${esc(memberName(p, 'me'))} 생년월일</label><input class="input" id="set-me-birth" type="date" value="${esc(p.me_birth_date || '')}"></div>
+          <div class="field"><label for="set-wife-birth">${esc(memberName(p, 'wife'))} 생년월일</label><input class="input" id="set-wife-birth" type="date" value="${esc(p.wife_birth_date || '')}"></div>
+          <div class="field"><label for="set-work-me">${esc(memberName(p, 'me'))} 근무</label><select class="input" id="set-work-me">${Object.entries(WORK_LABEL).map(([v, l]) => `<option value="${v}"${sel(v, p.work_status_me)}>${l}</option>`).join('')}</select></div>
+          <div class="field"><label for="set-work-wife">${esc(memberName(p, 'wife'))} 근무</label><select class="input" id="set-work-wife">${Object.entries(WORK_LABEL).map(([v, l]) => `<option value="${v}"${sel(v, p.work_status_wife)}>${l}</option>`).join('')}</select></div>
           <div class="field"><label for="set-housing">거주 형태</label><select class="input" id="set-housing">${Object.entries(HOUSING_LABEL).map(([v, l]) => `<option value="${v}"${sel(v, p.housing_type)}>${l}</option>`).join('')}</select></div>
           <div class="field"><label for="set-hplan">향후 거주 계획</label><select class="input" id="set-hplan"><option value=""${!p.housing_plan ? ' selected' : ''}>미정</option><option value="stay"${p.housing_plan === 'stay' ? ' selected' : ''}>현 거주 유지</option><option value="independent"${p.housing_plan === 'independent' ? ' selected' : ''}>독립·분가</option><option value="jeonse_move"${p.housing_plan === 'jeonse_move' ? ' selected' : ''}>전세 이사</option><option value="purchase"${p.housing_plan === 'purchase' ? ' selected' : ''}>매매</option></select></div>
           <div class="field"><label for="set-hreserve">주거 전환 예비비 월 목표(선택)</label><input class="input" id="set-hreserve" inputmode="numeric" value="${p.transition_reserve_monthly != null ? p.transition_reserve_monthly : ''}" placeholder="비워 두면 비활성"></div>
@@ -611,6 +616,8 @@ export function openSettingsSheet(ctx) {
         if (th) { st().state.settings.theme = th.dataset.setTheme; st().save('theme'); window.__rakhome.applyTheme(); window.__rakhome.refreshThemeFromSettings(); renderBody(sheet); return; }
         const ac = t.closest('[data-set-accent]');
         if (ac) { st().state.settings.accent = ac.dataset.setAccent; st().save('accent'); window.__rakhome.applyTheme(); window.__rakhome.refreshThemeFromSettings(); renderBody(sheet); return; }
+        const ws = t.closest('[data-set-week-start]');
+        if (ws) { st().state.settings.week_start = ws.dataset.setWeekStart === 'mon' ? 'mon' : 'sun'; st().save('week-start'); renderBody(sheet); toast(`달력 시작: ${st().state.settings.week_start === 'mon' ? '월요일' : '일요일'}`); return; }
         const pick = t.closest('[data-set-pick]');
         if (pick) { const k = pick.dataset.setPick; q(k === 'cover' ? '#set-file-cover' : k === 'me' ? '#set-file-me' : '#set-file-wife').click(); return; }
         const clr = t.closest('[data-set-clear]');
@@ -804,14 +811,14 @@ export const actions = {
 // 유형: 게임 / 책 / 드라마·시리즈 / 영화 / 콘텐츠 / 일기 · 별점 0.5~5.0 · 장르 태그 · 취향 분석(별점 5건 이상)
 export const MEDIA_KINDS = ['게임', '책', '드라마·시리즈', '영화', '콘텐츠', '일기'];
 export const MEDIA_STATUS = ['진행 중', '완료', '잠시 멈춤', '위시'];
-export const MEDIA_OWNERS = [['me', '본인'], ['wife', '아내'], ['shared', '함께']];
+export const MEDIA_OWNERS = [['me', '이름1'], ['wife', '이름2'], ['shared', '함께']];
 export const MEDIA_TAGS = ['액션/RPG', '힐링', '스릴러/추리', '로맨스', 'SF/판타지', '드라마/일상', '다큐/교양', '자기계발', '코미디'];
 export const MEDIA_RATINGS = [0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5];
 let mediaFilterKind = 'all';
 let mediaFilterStatus = 'all';
 
 // 별점 기록 ≥5건일 때만 취향 요약 활성화 (별점 0·미입력·위시 제외)
-export function analyzeMediaTaste(entries) {
+export function analyzeMediaTaste(entries, profile = null) {
   const rated = (entries || []).filter(e => typeof e.rating === 'number' && e.rating >= 0.5 && e.rating <= 5 && e.status !== '위시');
   const out = { ready: false, count: rated.length, need: 5 };
   if (rated.length < 5) return out;
@@ -836,7 +843,7 @@ export function analyzeMediaTaste(entries) {
   out.ready = true;
   out.avg = avgOf(rated);
   out.byKind = group(e => e.kind);
-  out.byOwner = group(e => ({ me: '본인', wife: '아내', shared: '함께' })[e.owner] || '공동');
+  out.byOwner = group(e => (e.owner === 'shared' ? '함께' : memberName(profile, e.owner)));
   out.topTags = topTags;
   out.topWorks = topWorks;
   out.coupleOverlap = coupleOverlap;
@@ -849,7 +856,7 @@ export function openMediaDiarySheet(ctx) {
   const paint = (sheet) => {
     const st = store().state;
     const list = st.media_diary || [];
-    const taste = analyzeMediaTaste(list);
+    const taste = analyzeMediaTaste(list, store().state.profile);
     const filtered = list.filter(e => (mediaFilterKind === 'all' || e.kind === mediaFilterKind) && (mediaFilterStatus === 'all' || e.status === mediaFilterStatus))
       .sort((a, b) => (b.updated_at || b.created_at || '').localeCompare(a.updated_at || a.created_at || ''));
     const tasteHtml = taste.ready ? `<div class="card soft tight">
@@ -903,7 +910,7 @@ function openMediaSheet(id) {
         <div class="field"><label for="md-kind">유형</label><select class="input" id="md-kind">${MEDIA_KINDS.map(k => `<option value="${k}"${draft.kind === k ? ' selected' : ''}>${k}</option>`).join('')}</select></div>
         <div class="field"><label for="md-status">상태</label><select class="input" id="md-status">${MEDIA_STATUS.map(k => `<option value="${k}"${draft.status === k ? ' selected' : ''}>${k}</option>`).join('')}</select></div>
         <div class="field full"><label for="md-title">${isDiary ? '제목 (일기 제목)' : '제목'}</label><input class="input" id="md-title" value="${esc(draft.title || '')}" placeholder="${isDiary ? '예: 12월 20일 일기' : '예: 제목'}"></div>
-        <div class="field"><label for="md-owner">기록자</label><select class="input" id="md-owner">${MEDIA_OWNERS.map(([v, l]) => `<option value="${v}"${draft.owner === v ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
+        <div class="field"><label for="md-owner">기록자</label><select class="input" id="md-owner">${MEDIA_OWNERS.map(([v, l]) => `<option value="${v}"${draft.owner === v ? ' selected' : ''}>${esc(v === 'shared' ? l : memberName(store().state.profile, v))}</option>`).join('')}</select></div>
         <div class="field"><label for="md-prog">진행 메모</label><input class="input" id="md-prog" value="${esc(draft.progress_note || '')}" placeholder="예: 5화 / 120쪽 / 플레이 12시간"></div>
         <div class="field"><label for="md-start">시작일</label><input class="input" id="md-start" type="date" value="${esc(draft.start_date || '')}"></div>
         <div class="field"><label for="md-end">종료일</label><input class="input" id="md-end" type="date" value="${esc(draft.end_date || '')}"></div>

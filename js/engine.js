@@ -1,7 +1,7 @@
 // 계산 엔진 — 고정 총액·가용·배분 추천(§4·§5)·D-day·케어 임박·로봇청소기 다음 청소
 import {
   todayKST, currentMonthKST, parseDate, addDays, diffDays, daysInMonth, monthRange, monthOf,
-  ddayInfo, uid, fmtWon, fmtMan, fridgeEffectiveExpiry, openedShelfDaysFor,
+  ddayInfo, uid, fmtWon, fmtMan, fridgeEffectiveExpiry, openedShelfDaysFor, memberName,
 } from './util.js';
 
 let runtimeMacro = null;
@@ -204,7 +204,7 @@ export function getLeaveSummary(state, today) {
     if (ended) continue;
     const endDday = l.end_date ? diffDays(t, l.end_date) : null;
     const startDday = l.start_date ? diffDays(t, l.start_date) : null;
-    out.push({ ...l, active, upcoming, endDday, startDday, memberLabel: l.member === 'wife' ? '아내' : '본인', kindLabel: LEAVE_KIND_LABEL[l.kind] || '휴직' });
+    out.push({ ...l, active, upcoming, endDday, startDday, memberLabel: memberName(state.profile, l.member), kindLabel: LEAVE_KIND_LABEL[l.kind] || '휴직' });
   }
   return out;
 }
@@ -480,7 +480,7 @@ export function getUpcoming(state, today) {
   }
   // 휴직 기간 (진행 중/예정)
   for (const l of (state.leave_periods || [])) {
-    const ml = l.member === 'wife' ? '아내' : '본인';
+    const ml = memberName(state.profile, l.member);
     const kl = LEAVE_KIND_LABEL[l.kind] || '휴직';
     if (l.start_date && l.start_date > t) push({ id: `leave-s-${l.id}`, type: 'leave', title: `${ml} ${kl} 시작`, date: l.start_date, sub: l.end_date ? `종료 ${l.end_date}` : '종료일 미확정', ref: l.id, member: l.member });
     else if (l.end_date && l.end_date >= t) push({ id: `leave-e-${l.id}`, type: 'leave', title: `${ml} ${kl} 종료`, date: l.end_date, sub: l.start_date ? `시작 ${l.start_date}` : '시작일 미확인', ref: l.id, member: l.member });

@@ -1,5 +1,18 @@
 // 공통 유틸 — 날짜(KST 기준), 금액 포맷, DOM/파일 도우미
-export const APP_VERSION = '1.0.0';
+export const APP_VERSION = '1.1.0';
+
+// ── 대칭 호칭 — 고정 '본인/아내' 없이 설정한 표시 이름을 모든 화면에서 사용 ──
+export const DEFAULT_MEMBER_NAMES = { me: 'A', wife: 'B', shared: '공동' };
+export function memberName(profile, member) {
+  if (member === 'me') return ((profile && profile.display_name_me) || '').trim() || DEFAULT_MEMBER_NAMES.me;
+  if (member === 'wife') return ((profile && profile.display_name_wife) || '').trim() || DEFAULT_MEMBER_NAMES.wife;
+  return DEFAULT_MEMBER_NAMES.shared;
+}
+export function memberInitial(profile, member) {
+  const n = memberName(profile, member);
+  return n.slice(0, 1).toUpperCase();
+}
+export function ownerName(state, owner) { return memberName(state && state.profile, owner); }
 export const KST_OFFSET_MS = 9 * 3600 * 1000;
 
 export function todayKST() {

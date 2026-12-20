@@ -1,6 +1,6 @@
 // 건강검진 기록·권장 주기(대한민국 국가건강검진 일반 기준 참고) · 결과지 분석(일반 참고범위)
 // 개인 정보 없음 — 일반 기준/참고범위만. 정확한 대상·주기는 The건강보험/국민건강보험공단 공식 확인.
-import { todayKST, parseDate, ageFromBirth, diffDays, addDays, monthOf } from './util.js';
+import { todayKST, parseDate, ageFromBirth, diffDays, addDays, monthOf, memberName } from './util.js';
 
 export const HEALTH_DISCLAIMER = '의료 참고용 요약이며 정확한 진단·치료는 의료진과 상담하세요.';
 export const HEALTH_OFFICIAL_URL = 'https://www.nhis.or.kr';
@@ -86,7 +86,7 @@ export function recommendCheckups(state, today) {
     const dental = { deadline: dentalDeadline, dday: diffDays(t, dentalDeadline), doneThisYear: dentalDoneThisYear, last: lastDental };
     const tagNotes = tags.map(tg => TAG_MEMO[tg] || `${tg} 주의 — 6~12개월 추적 검사(의사 상의 기준)`);
     out[member] = {
-      member, label: member === 'me' ? '본인' : '아내',
+      member, label: memberName(state.profile, member),
       birth_date: birth, sex, work_type: workType, health_tags: tags,
       last_checkup: lastCheckup, last_general: lastGeneral, last_dental: lastDental,
       general, cancer, dental, tagNotes, records,
