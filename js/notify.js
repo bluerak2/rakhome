@@ -112,7 +112,7 @@ export function buildReminderPlan(state, nowMs = Date.now(), horizonDays = 7) {
     const care = {};
     const addCare = (date, name) => { if (!date || !set.has(date) || !name) return; (care[date] = care[date] || []).push(name); };
     for (const hc of (state.home_care || [])) if (hc.next_due_on) addCare(hc.next_due_on, hc.name || hc.group_name);
-    for (const c of (state.consumables || [])) if (c.care_type !== 'stock' && c.next_due_on) addCare(c.next_due_on, `${c.name} ${c.care_type === 'fabric' ? '세탁' : '교체'}`);
+    for (const c of (state.consumables || [])) if (c.care_type === 'fabric' && c.next_due_on) addCare(c.next_due_on, `${c.name} 세탁`);
     for (const ap of (state.appliances || [])) if (ap.status === 'active') for (const tk of (ap.tasks || [])) if (tk.next_due_on) addCare(tk.next_due_on, `${ap.kind || ap.name || '가전'} ${tk.name}`);
     for (const date of Object.keys(care)) push(`care-${date}`, date, 9, 0, '오늘 분리수거·정기 케어', shortList(care[date]));
   }

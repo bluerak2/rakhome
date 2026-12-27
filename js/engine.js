@@ -570,14 +570,11 @@ export function getUpcoming(state, today) {
     const sub = opened ? `개봉 ${f.opened_at} · 개봉 후 ${f.opened_shelf_days != null ? f.opened_shelf_days : (openedShelfDaysFor(f.name) || '원래 기한 유지')}일 기준` : (f.quantity || (f.location === 'freezer' ? '냉동' : f.location === 'room' ? '실온' : '냉장'));
     push({ id: `fridge-${f.id}`, type: 'expiry', title: f.name, date: eff, sub, ref: f.id, opened });
   }
-  // 소모품·세탁
+  // 세탁(패브릭) — v1.2.15 소모품 기능 제거 후에도 기존 consumables 배열의 fabric 항목만 사용한다
+  //  (예전 stock·cycle 항목은 데이터에 남아 있어도 집계하지 않는다)
   for (const c of state.consumables) {
-    if (c.care_type === 'stock') {
-      if (c.current_qty != null && c.reorder_threshold != null && c.current_qty <= c.reorder_threshold) {
-        push({ id: `low-${c.id}`, type: 'low', title: `${c.name} ${c.current_qty}${c.unit || ''}`, date: null, noDate: true, sub: '부족', ref: c.id });
-      }
-    } else if (c.next_due_on) {
-      push({ id: `cons-${c.id}`, type: 'care', title: `${c.name} ${c.care_type === 'fabric' ? '세탁' : '교체'}`, date: c.next_due_on, sub: c.assignee || '공동', ref: c.id, careKey: `cons-${c.id}`, cycleDays: c.cycle_days != null ? Number(c.cycle_days) : null });
+    if (c.care_type === 'fabric' && c.next_due_on) {
+      push({ id: `cons-${c.id}`, type: 'care', title: `${c.name} 세탁`, date: c.next_due_on, sub: c.assignee || '공동', ref: c.id, careKey: `cons-${c.id}`, cycleDays: c.cycle_days != null ? Number(c.cycle_days) : null });
     }
   }
   // 가전 케어 작업 (활성 가전만 — 교체된 이전 모델 자동 제외)
@@ -637,15 +634,16 @@ export function getCareSummary(state, today) {
   const t = today || todayKST();
   const ups = getUpcoming(state, t);
   const care = ups.filter(u => u.type === 'care');
-  const low = ups.filter(u => u.type === 'low');
   const dueSoon = care.filter(u => u.dday && u.dday.days <= 7);
   const todayCare = care.filter(u => u.dday && u.dday.days <= 0);
   const month = monthOf(t);
   let monthDone = 0;
-  for (const l of state.consumable_logs) if (l.action === 'replace' && monthOf(l.logged_on) === month) monthDone++;
+  // v1.2.15: 소모품 기능 제거 — 끝낸 일에는 세탁(fabric) 항목의 교체 로그만 센다(예전 stock·cycle 로그는 무시)
+  const fabricIds = new Set(state.consumables.filter(c => c && c.care_type === 'fabric').map(c => c.id));
+  for (const l of state.consumable_logs) if (l.action === 'replace' && fabricIds.has(l.consumable_id) && monthOf(l.logged_on) === month) monthDone++;
   for (const l of state.home_care_logs) if (monthOf(l.done_on) === month) monthDone++;
   for (const l of state.appliance_logs) if (monthOf(l.done_on) === month) monthDone++;
-  return { low, care, dueSoon, todayCare, monthDone, all: [...low, ...care].sort((a, b) => (a.dday ? a.dday.days : -999) - (b.dday ? b.dday.days : -999)) };
+  return { care, dueSoon, todayCare, monthDone, all: [...care].sort((a, b) => (a.dday ? a.dday.days : -999) - (b.dday ? b.dday.days : -999)) };
 }
 
 // 다음 로봇청소기 자동 청소
@@ -698,9 +696,6 @@ export function getMissingCount(state) {
   for (const ap of state.appliances) {
     if (ap.status === 'active' && (!ap.model_confirmed)) n++;
     if (ap.status === 'active') for (const tk of (ap.tasks || [])) if (tk.cycle_days == null) n++;
-  }
-  for (const c of state.consumables) {
-    if (c.care_type === 'stock' && (c.current_qty == null || c.reorder_threshold == null)) n++;
   }
   for (const f of state.fridge) if (f.needs_check) n++;
   for (const t of state.transactions) if (t.needs_check && monthOf(t.entry_date) >= currentMonthKST()) n++;

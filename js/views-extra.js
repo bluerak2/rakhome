@@ -114,7 +114,6 @@ const SEARCH_INDEX = [
   { id: 'backup', name: '백업·불러오기', path: '설정 › 백업', icon: 'box', kw: ['백업', '내보내기', '불러오기', '가져오기', '복원', 'json', '이전'], run: (ctx) => { openSettingsSheet(ctx); setTimeout(() => searchScroll('#set-backup-card'), 120); } },
   { id: 'macro', name: '금리·물가', path: '설정 › 금리·물가', icon: 'chart', kw: ['금리', '물가', '환율', '기준금리', '예금', '소비자물가', '달러'], run: () => openMacroSheet() },
   // 케어
-  { id: 'consumables', name: '소모품', path: '케어 › 소모품', icon: 'box', kw: ['소모품', '휴지', '재고', '세제', '물티슈'], run: (ctx) => searchGoTab(ctx, 'care', { care_filter: 'stock' }) },
   { id: 'appliance', name: '가전', path: '케어 › 가전', icon: 'broom', kw: ['가전', '로봇청소기', '청소기', '필터', '모델', '렌탈', '에어컨'], run: (ctx) => searchGoTab(ctx, 'care', { care_filter: 'appliance' }) },
   { id: 'fabric', name: '세탁', path: '케어 › 세탁', icon: 'box', kw: ['세탁', '침구', '수건', '빨래'], run: (ctx) => searchGoTab(ctx, 'care', { care_filter: 'fabric' }) },
   { id: 'clean', name: '청소', path: '케어 › 청소', icon: 'broom', kw: ['청소', '분리수거', '욕실', '화장실'], run: (ctx) => searchGoTab(ctx, 'care', { care_filter: 'clean' }) },

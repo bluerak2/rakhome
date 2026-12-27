@@ -145,7 +145,7 @@ export function render(state) {
 function addShoppingFor(state, name, sourceId) {
   const exist = state.shopping.find(s => !s.checked && s.name === name);
   if (exist) return false;
-  state.shopping.push({ id: uid('sh'), name, qty: null, source_consumable_id: null, source_fridge_id: sourceId || null, store_hint: null, checked: false, auto: true, added_at: todayKST() });
+  state.shopping.push({ id: uid('sh'), name, qty: null, source_fridge_id: sourceId || null, store_hint: null, checked: false, auto: true, added_at: todayKST() });
   return true;
 }
 
@@ -156,7 +156,7 @@ export const actions = {
   'fridge-eat': (ds) => {
     const st = store(); const it = st.state.fridge.find(f => f.id === ds.id); if (!it) return;
     it.status = 'eaten'; it.done_at = todayKST(); st.save('fridge-eat');
-    toast(`${it.name} 다 먹음 처리했어요`, { action: '장보기 추가', onAction: () => { const s2 = store(); s2.state.shopping.push({ id: uid('sh'), name: it.name, qty: null, source_consumable_id: null, source_fridge_id: it.id, store_hint: null, checked: false, auto: true, added_at: todayKST() }); s2.save('shop'); toast('장보기에 추가했어요'); } });
+    toast(`${it.name} 다 먹음 처리했어요`, { action: '장보기 추가', onAction: () => { const s2 = store(); s2.state.shopping.push({ id: uid('sh'), name: it.name, qty: null, source_fridge_id: it.id, store_hint: null, checked: false, auto: true, added_at: todayKST() }); s2.save('shop'); toast('장보기에 추가했어요'); } });
   },
   'fridge-discard': (ds) => {
     const st = store(); const it = st.state.fridge.find(f => f.id === ds.id); if (!it) return;

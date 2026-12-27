@@ -68,7 +68,7 @@ function planItemsByDay(state, month) {
     const sub = state.subscriptions[r.id];
     if (r.status === 'cancel_planned' && sub && sub.cancel_effective_on && !isRecurringEntryDone(r, 'cancel', sub.cancel_effective_on)) add(sub.cancel_effective_on, `${r.name} 해지`, 'plan');
   }
-  for (const c of state.consumables) if (c.care_type !== 'stock' && c.next_due_on) add(c.next_due_on, `${c.name} ${c.care_type === 'fabric' ? '세탁' : '교체'}`, 'plan');
+  for (const c of state.consumables) if (c.care_type === 'fabric' && c.next_due_on) add(c.next_due_on, `${c.name} 세탁`, 'plan');
   for (const ap of state.appliances) {
     if (ap.status !== 'active') continue;
     for (const tk of (ap.tasks || [])) if (tk.next_due_on) add(tk.next_due_on, `${ap.kind} ${tk.name}`, 'plan');

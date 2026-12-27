@@ -8,9 +8,9 @@ import { computeCycleAnalysis, CYCLE_DISCLAIMER } from './cycle.js';
 import { iconSvg } from './icons.js';
 
 // v1.2.0: 이모지 대신 공통 커스텀 SVG 아이콘 이름
-var UP_ICON = { event: 'event', payment: 'payment', maturity: 'hourglass', cancel: 'ban', expiry: 'snowflake', low: 'box', care: 'broom', bill: 'home', reminder: 'bell', edd: 'bottle', leave: 'umbrella' };
+var UP_ICON = { event: 'event', payment: 'payment', maturity: 'hourglass', cancel: 'ban', expiry: 'snowflake', care: 'broom', bill: 'home', reminder: 'bell', edd: 'bottle', leave: 'umbrella' };
 export { UP_ICON };
-const UP_LABEL = { event: '오늘 일정', payment: '결제일', maturity: '만기·갱신', cancel: '해지 예정', expiry: '소비기한', low: '부족', care: '케어', bill: '관리비', reminder: '만기·해지일', edd: '출산예정일', leave: '휴직' };
+const UP_LABEL = { event: '오늘 일정', payment: '결제일', maturity: '만기·갱신', cancel: '해지 예정', expiry: '소비기한', care: '케어', bill: '관리비', reminder: '만기·해지일', edd: '출산예정일', leave: '휴직' };
 function dlabel(dateStr, today) { const d = diffDays(today, dateStr); return d == null ? '' : d === 0 ? '오늘' : d > 0 ? `D-${d}` : `D+${-d}`; }
 function cycleHomeLines(state, today) {
   const c = state.cycles || { periods: [], pills: [], ovulations: [], luteal: 14 };
@@ -92,7 +92,7 @@ export function openUpcomingSheet(state, ctx, filterType = 'all') {
     let list = ups;
     if (filterType === 'pay') list = ups.filter(u => ['payment', 'maturity', 'cancel', 'bill', 'reminder'].includes(u.type));
     else if (filterType === 'expiry') list = ups.filter(u => u.type === 'expiry');
-    else if (filterType === 'care') list = ups.filter(u => u.type === 'care' || u.type === 'low');
+    else if (filterType === 'care') list = ups.filter(u => u.type === 'care');
     else if (filterType === 'today') list = ups.filter(u => u.type === 'event');
     return list;
   };
@@ -179,12 +179,6 @@ export function openMissingSheet(state, ctx) {
     for (const tk of (ap.tasks || [])) if (tk.cycle_days == null) miss.push(`${tk.name} 주기`);
     if (miss.length) lines.push(`<div class="entry-row"><div class="entry-main"><div class="entry-title">${esc(ap.kind)}${ap.model_name ? ' · ' + esc(ap.model_name) : ''}</div><div class="entry-sub">${esc(miss.join(' · '))}</div></div><span class="chip-unknown">미확인</span></div>`);
   }
-  for (const c of state.consumables) {
-    if (c.care_type === 'stock' && (c.current_qty == null || c.reorder_threshold == null)) {
-      const miss = []; if (c.current_qty == null) miss.push('남은 수량'); if (c.reorder_threshold == null) miss.push('알림 기준');
-      lines.push(`<div class="entry-row"><div class="entry-main"><div class="entry-title">${esc(c.name)}</div><div class="entry-sub">${esc(miss.join(' · '))}</div></div><span class="chip-unknown">미입력</span></div>`);
-    }
-  }
   const html = lines.length ? lines.join('') : `<div class="empty">미확인 항목 없음</div>`;
   openSheet({ title: `미확인 항목 ${getMissingCount(state)}개`, html, wide: true });
 }
@@ -221,7 +215,7 @@ export function render(state) {
     : `급여 <b>미입력</b> · 쓸 돈 <b>—</b> · 남는 돈 <b>—</b>`;
 
   // D-day 배지 (임박 1~2개) + 같은 줄 오른쪽 '더보기 ›' — 아래 4행 요약과 겹치는 유형(결제·소비기한·케어)은 빼고 일정·기념일·휴직만
-  const SUMMARY_ROW_TYPES = ['payment', 'maturity', 'cancel', 'bill', 'reminder', 'expiry', 'low', 'care'];
+  const SUMMARY_ROW_TYPES = ['payment', 'maturity', 'cancel', 'bill', 'reminder', 'expiry', 'care'];
   const badges = ups.filter(u => u.dday && u.dday.days <= 14 && !SUMMARY_ROW_TYPES.includes(u.type)).slice(0, 2);
   const badgeHTML = badges.length ? `<div class="dday-badges">${badges.map(u => `<button class="dday-pill" type="button" data-act="open-upcoming" data-type="all"><span class="dday tone-${u.dday.tone}">${esc(u.dday.label)}</span><span class="dday-ellipsis">${esc(u.title)}</span></button>`).join('')}<button class="dday-pill dday-more" type="button" data-act="open-upcoming" data-type="all" aria-label="임박 항목 전체 보기 (${ups.length}개)">더보기 ›</button></div>` : '';
 
@@ -229,7 +223,7 @@ export function render(state) {
   const todayEvents = ups.filter(u => u.type === 'event');
   const paySoon = ups.filter(u => ['payment', 'maturity', 'cancel', 'bill', 'reminder'].includes(u.type) && u.dday && u.dday.days <= 30);
   const expirySoon = ups.filter(u => u.type === 'expiry' && u.dday && u.dday.days <= 3);
-  const careSoon = [...ups.filter(u => u.type === 'low'), ...ups.filter(u => u.type === 'care' && u.dday && u.dday.days <= 7)];
+  const careSoon = ups.filter(u => u.type === 'care' && u.dday && u.dday.days <= 7);
   const row = (actType, icon, title, arr, fmt) => {
     if (!arr.length) return ''; // v1.2.0 미니멀: 빈 행은 숨긴다(있을 때만 나타나는 살아있는 홈)
     const text = `${esc(fmt(arr[0]))}${arr.length > 1 ? ` <span class="muted">외 ${arr.length - 1}건</span>` : ''}`;

@@ -104,7 +104,7 @@ export function toggleSupplement(state, id, member, today = todayKST(), opts = {
     if (s.stock_left != null && s.refill_threshold != null && Number(s.stock_left) <= Number(s.refill_threshold) && !opts.skipShopping) {
       const nm = `${s.name} 리필`;
       if (!state.shopping.some(x => !x.checked && (x.name === nm || x.name === s.name))) {
-        state.shopping.push({ id: uid('sh'), name: nm, qty: null, source_consumable_id: null, store_hint: '영양제 리필', checked: false, auto: true, added_at: today });
+        state.shopping.push({ id: uid('sh'), name: nm, qty: null, store_hint: '영양제 리필', checked: false, auto: true, added_at: today });
       }
     }
   }

@@ -1,6 +1,6 @@
-// ⑤ 집 · 소모품 케어 — 잔량/주기 소모품 · 가전(모델 교체·렌탈 연동·로봇 루틴) · 패브릭 · 청소·게코 · 장보기
+// ⑤ 집 케어 — 가전(모델 교체·렌탈 연동·로봇 루틴) · 세탁 · 청소·게코 · 장보기 · 건강검진 · 생리·주기
 import {
-  esc, fmtWon, fmtQty, todayKST, prettyDate, ddayInfo, ddayChip, uid, textOrNull, numOrNull, addDays, monthOf, diffDays,
+  esc, fmtWon, todayKST, prettyDate, ddayInfo, ddayChip, uid, textOrNull, numOrNull, addDays, monthOf, diffDays,
   memberName, ownerName, dateInputHTML, timeInputHTML, enableDragSort, reorderSubset,
 } from './util.js';
 import { getCareSummary, getNextRobotRun, nextDueFrom, monthlyAmount } from './engine.js';
@@ -11,12 +11,7 @@ import { computeCycleAnalysis, cycleSummary, CYCLE_DISCLAIMER, CYCLE_DEFAULTS } 
 import { renderSupplementsCard, toggleSupplement, openSupplementInfo, openSupplementsPicker } from './supplements.js';
 
 let careProfiles = null;
-// 끌어서 순서 바꾸기 — 소모품 목록 · 장보기 목록
-enableDragSort('consumables', (ids) => {
-  const st = window.__rakhome && window.__rakhome.store; if (!st) return;
-  st.state.consumables = reorderSubset(st.state.consumables || [], ids);
-  st.save('consumables-order');
-});
+// 끌어서 순서 바꾸기 — 장보기 목록
 enableDragSort('shopping', (ids) => {
   const st = window.__rakhome && window.__rakhome.store; if (!st) return;
   st.state.shopping = reorderSubset(st.state.shopping || [], ids);
@@ -156,7 +151,8 @@ function completeApplianceTask(state, applianceId, taskId) {
 function completeConsumableCycle(state, consId) {
   const token = applyConsumableCycle(state, consId);
   if (!token) return;
-  toast(`${token.label} 완료 — 다음 ${token.nextDue}`, { action: '되돌리기', onAction: () => undoCareComplete(token) });
+  // 주기가 비어 있는 항목은 다음 예정일이 없으므로 '다음 null'을 붙이지 않는다
+  toast(token.nextDue ? `${token.label} 완료 — 다음 ${token.nextDue}` : `${token.label} 완료`, { action: '되돌리기', onAction: () => undoCareComplete(token) });
 }
 function completeHomeCare(state, hcId) {
   const token = applyHomeCare(state, hcId);
@@ -180,7 +176,7 @@ export function completeCare(careKey, ref = null) {
   }
   if (k.startsWith('cons-')) {
     const id = k.slice(5);
-    if (!(state.consumables || []).some(x => x.id === id)) return false;
+    if (!(state.consumables || []).some(x => x.id === id && x.care_type === 'fabric')) return false;
     completeConsumableCycle(state, id);
     return true;
   }
@@ -210,7 +206,7 @@ export function toggleCareDone(careKey, ref = null) {
   }
   if (k.startsWith('cons-')) {
     const id = k.slice(5);
-    if (!(state.consumables || []).some(x => x.id === id)) return null;
+    if (!(state.consumables || []).some(x => x.id === id && x.care_type === 'fabric')) return null;
     return applyConsumableCycle(state, id);
   }
   if (k.startsWith('ap-')) {
@@ -221,73 +217,6 @@ export function toggleCareDone(careKey, ref = null) {
     return applyApplianceTask(state, ap.id, tid);
   }
   return null;
-}
-
-// ── 소진 예상일 ───────────────────────────────
-function estimateDepletion(state, c) {
-  if (c.care_type !== 'stock') return null;
-  const logs = (state.consumable_logs || []).filter(l => l.consumable_id === c.id && l.action === 'use');
-  if (logs.length < 2) return { ok: false, note: '기록 모으는 중' };
-  const first = logs.map(l => l.logged_on).sort()[0];
-  const days = Math.max(1, Math.round((new Date(todayKST() + 'T00:00:00Z') - new Date(first + 'T00:00:00Z')) / 86400000) + 1);
-  if (days < 7) return { ok: false, note: '기록 모으는 중 (7일 이상 필요)' };
-  const total = logs.reduce((a, l) => a + (Number(l.qty) || 1), 0);
-  const perDay = total / days;
-  if (perDay <= 0 || c.current_qty == null) return { ok: false, note: '기록 모으는 중' };
-  const leftDays = Math.floor(Number(c.current_qty) / perDay);
-  return { ok: true, date: addDays(todayKST(), leftDays), leftDays };
-}
-
-// ── 렌더: 소모품 ───────────────────────────────
-function renderStock(state) {
-  const today = todayKST();
-  const stocks = state.consumables.filter(c => c.care_type === 'stock');
-  const cycles = state.consumables.filter(c => c.care_type === 'cycle');
-  const stockCard = (c) => {
-    const low = c.current_qty != null && c.reorder_threshold != null && c.current_qty <= c.reorder_threshold;
-    const est = estimateDepletion(state, c);
-    return `<div class="card item-card drag-item" data-drag-item data-id="${esc(c.id)}">
-      <div class="item-head">
-        <button type="button" class="drag-handle" data-drag-handle aria-label="끌어서 순서 바꾸기" title="끌어서 순서 바꾸기">⠿</button>
-        <div class="grow">
-          <div class="item-title">${esc(c.name)} ${low ? '<span class="badge tone-danger">부족</span>' : ''}${c.needs_check ? ' <span class="check-need">확인 필요</span>' : ''}</div>
-          <div class="item-sub">${c.reorder_threshold != null ? `${esc(fmtQty(c.reorder_threshold, c.unit))} 남으면 알림` : '<span class="chip-unknown">알림 기준 미입력</span>'}${c.unit_price_memo ? ' · ' + esc(c.unit_price_memo) : ''}</div>
-        </div>
-        <div class="right row" style="gap:2px;align-items:center;justify-content:flex-end">
-          <div class="qty-big">${c.current_qty != null ? esc(fmtQty(c.current_qty, c.unit)) : '<span class="chip-unknown">미입력</span>'}</div>
-        </div>
-      </div>
-      <div class="item-line">${est ? (est.ok ? `다 떨어질 날 ${esc(est.date)} <span class="dday tone-${ddayInfo(est.date, today).tone}">${esc(ddayInfo(est.date, today).label)}</span>` : esc(est.note)) : ''}</div>
-      <div class="stock-controls">
-        <button type="button" class="btn ghost" data-act="stock-use" data-id="${esc(c.id)}">−1 쓰기</button>
-        <button type="button" class="btn soft" data-act="stock-restock" data-id="${esc(c.id)}">+ 구매</button>
-      </div>
-      <div class="row between mt4">
-        <button type="button" class="link-btn" data-act="cons-edit" data-id="${esc(c.id)}">수량·알림 수정</button>
-        <button type="button" class="link-btn" data-act="cons-product-change" data-id="${esc(c.id)}">제품 변경</button>
-      </div>
-    </div>`;
-  };
-  const cycleCard = (c) => {
-    const info = c.next_due_on ? ddayInfo(c.next_due_on, today) : null;
-    return `<div class="card item-card">
-      <div class="item-head">
-        <div class="grow"><div class="item-title">${esc(c.name)}</div>
-          <div class="item-sub">${c.cycle_days ? `${c.cycle_days}일마다` : '주기 미입력'} · 마지막 ${c.last_replaced_on ? esc(c.last_replaced_on) : '미입력'}</div></div>
-        <div class="right">${c.next_due_on ? `<div>${ddayChip(c.next_due_on, today)}</div>` : '<span class="chip-unknown">완료일 미입력</span>'}</div>
-      </div>
-      <div class="stock-controls">
-        <button type="button" class="btn ok" data-act="cons-cycle-done" data-id="${esc(c.id)}">교체 완료</button>
-        <button type="button" class="btn ghost" data-act="cons-edit" data-id="${esc(c.id)}">✏️ 수정</button>
-      </div>
-    </div>`;
-  };
-  return `<div class="stack">
-    <div class="row" style="justify-content:flex-end"><button class="btn primary sq" type="button" data-act="cons-add" data-type="stock">+ 소모품 추가</button></div>
-    ${stocks.length ? `<div class="stack" data-drag-sort="consumables">${stocks.map(stockCard).join('')}</div>` : '<div class="empty">수량 관리 소모품이 없어요 · + 소모품 추가</div>'}
-    <div class="section-head"><h3 class="section-title" style="font-size:14px">주기 맞춰 바꾸는 것</h3><button class="btn ghost sq" type="button" data-act="cons-add" data-type="cycle">+ 추가</button></div>
-    ${cycles.length ? `<div class="grid2">${cycles.map(cycleCard).join('')}</div>` : ''}
-  </div>`;
 }
 
 // ── 렌더: 가전 ───────────────────────────────
@@ -338,7 +267,7 @@ function renderAppliances(state) {
   }).join('');
   return `<div class="stack">
     <div class="row between"><span></span><button class="btn primary sq" type="button" data-act="ap-add">+ 가전 추가</button></div>
-    ${active.length ? `<div class="grid2">${cards}</div>` : '<div class="empty">등록된 가전이 없어요</div>'}
+    ${active.length ? `<div class="grid2 care-grid">${cards}</div>` : '<div class="empty">등록된 가전이 없어요</div>'}
   </div>`;
 }
 
@@ -356,7 +285,7 @@ function renderFabric(state) {
           <div class="item-sub">${c.cycle_days ? `${c.cycle_days}일마다` : '주기 미입력'}${c.assignee ? ' · ' + esc(ownerName(state, c.assignee)) : ''} · 마지막 ${c.last_replaced_on ? esc(c.last_replaced_on) : '미입력'}</div>
           ${c.season_note ? `<div class="item-line">${esc(c.season_note)}</div>` : ''}
         </div>
-        <div class="right">${c.next_due_on ? ddayChip(c.next_due_on, today) : '<span class="chip-unknown">완료일 미입력</span>'}</div>
+        <div class="right">${c.next_due_on ? ddayChip(c.next_due_on, today) : `<span class="chip-unknown">${c.cycle_days ? '완료일 미입력' : '예정일 없음'}</span>`}</div>
       </div>
       <div class="stock-controls">
         <button type="button" class="btn ok" data-act="fabric-done" data-id="${esc(c.id)}">${isTowel ? '새 수건으로 교체' : '세탁 완료'}</button>
@@ -366,7 +295,7 @@ function renderFabric(state) {
   }).join('');
   return `<div class="stack">
     <div class="row" style="justify-content:flex-end"><button class="btn primary sq" type="button" data-act="fabric-add">+ 세탁 추가</button></div>
-    ${list.length ? `<div class="grid2">${cards}</div>` : '<div class="empty">등록된 세탁 항목이 없어요</div>'}
+    ${list.length ? `<div class="grid2 care-grid">${cards}</div>` : '<div class="empty">등록된 세탁 항목이 없어요</div>'}
   </div>`;
 }
 
@@ -420,7 +349,7 @@ function renderShopping(state) {
     <button type="button" class="drag-handle" data-drag-handle aria-label="끌어서 순서 바꾸기" title="끌어서 순서 바꾸기">⠿</button>
     <button type="button" class="check-circle${s.checked ? ' done' : ''}" data-act="shop-toggle" data-id="${esc(s.id)}" aria-label="구매 완료">${s.checked ? '✓' : ''}</button>
     <div class="entry-main"><div class="shop-name entry-title">${esc(s.name)}${s.qty ? ' · ' + esc(s.qty) : ''}</div>
-      <div class="entry-sub">${s.auto || s.source_consumable_id ? '<span class="badge tone-accent">자동 추가</span>' : ''}${s.store_hint ? ' ' + esc(s.store_hint) : ''}${s.source_consumable_id ? ' · 구매 완료 시 수량 반영' : ''}</div></div>
+      <div class="entry-sub">${s.auto ? '<span class="badge tone-accent">자동 추가</span>' : ''}${s.store_hint ? ' ' + esc(s.store_hint) : ''}</div></div>
     <button type="button" class="btn danger icon" data-act="shop-del" data-id="${esc(s.id)}" aria-label="삭제" title="삭제">🗑️</button>
   </div>`).join('');
   return `<div class="stack">
@@ -429,38 +358,34 @@ function renderShopping(state) {
   </div>`;
 }
 
+export const CARE_FILTERS = ['appliance', 'fabric', 'clean', 'shopping', 'health', 'cycle'];
 export function render(state) {
   const today = todayKST();
-  const filter = state.settings.care_filter || 'stock';
+  const saved = state.settings.care_filter;
+  // v1.2.15: 소모품 탭 제거 — 저장돼 있던 'stock' 등 예전 값은 '가전'으로 안전하게 대체
+  const filter = CARE_FILTERS.includes(saved) ? saved : 'appliance';
   const cs = getCareSummary(state, today);
   const chip = (k, l) => `<button type="button" class="chip${filter === k ? ' active' : ''}" data-act="care-filter" data-filter="${k}">${l}</button>`;
-  const body = filter === 'appliance' ? renderAppliances(state) : filter === 'fabric' ? renderFabric(state) : filter === 'clean' ? renderClean(state) : filter === 'shopping' ? renderShopping(state) : filter === 'health' ? renderHealth(state) : filter === 'cycle' ? renderCycle(state) : renderStock(state);
-  const lowCount = state.consumables.filter(c => c.care_type === 'stock' && c.current_qty != null && c.reorder_threshold != null && c.current_qty <= c.reorder_threshold).length;
+  const body = filter === 'appliance' ? renderAppliances(state) : filter === 'fabric' ? renderFabric(state) : filter === 'clean' ? renderClean(state) : filter === 'shopping' ? renderShopping(state) : filter === 'health' ? renderHealth(state) : renderCycle(state);
   const immin = cs.dueSoon.filter(u => !(u.type === 'care' && u.dday && u.dday.days > 7)).length;
   return `<div class="stack">
-    <div class="page-head"><h2 class="page-title">케어</h2><div class="page-sub">부족 ${lowCount} · 임박 ${immin} · 오늘 ${cs.todayCare.length}</div></div>
-    <div class="tab-sticky"><div class="chip-row care-chips" role="tablist">${chip('stock', '소모품')}${chip('appliance', '가전')}${chip('fabric', '세탁')}${chip('clean', '청소')}${chip('shopping', '장보기')}${chip('health', '건강')}${chip('cycle', '생리')}</div></div>
+    <div class="page-head"><h2 class="page-title">케어</h2><div class="page-sub">임박 ${immin} · 오늘 ${cs.todayCare.length}</div></div>
+    <div class="tab-sticky"><div class="chip-row care-chips" role="tablist">${chip('appliance', '가전')}${chip('fabric', '세탁')}${chip('clean', '청소')}${chip('shopping', '장보기')}${chip('health', '건강')}${chip('cycle', '생리')}</div></div>
     <div class="care-recap">끝낸 일 ${cs.monthDone}</div>
     ${body}
   </div>`;
 }
 
 // ── 시트들 ───────────────────────────────
-function openConsumableSheet(state, ctx, id = null, presetType = 'stock') {
-  const c = id ? state.consumables.find(x => x.id === id) : null;
-  const type = c ? c.care_type : presetType;
-  const origType = type;
+function openFabricSheet(state, ctx, id = null) {
+  const c = id ? state.consumables.find(x => x.id === id && x.care_type === 'fabric') : null;
+  if (id && !c) return;
   const html = `<div class="form-stack">
     <div class="form-grid">
-      <div class="field full"><label for="cs-name">이름</label><input class="input" id="cs-name" value="${esc(c ? c.name : '')}" placeholder="예: 화장실 휴지"></div>
-      <div class="field"><label for="cs-type">관리 방식</label><select class="input" id="cs-type"><option value="stock"${type === 'stock' ? ' selected' : ''}>수량 관리</option><option value="cycle"${type === 'cycle' ? ' selected' : ''}>주기 교체</option><option value="fabric"${type === 'fabric' ? ' selected' : ''}>세탁 주기</option></select></div>
-      <div class="field"><label for="cs-unit">단위</label><input class="input" id="cs-unit" value="${esc(c && c.unit ? c.unit : '')}" placeholder="예: 롤·팩"></div>
-      <div class="field"><label for="cs-qty">남은 수량</label><input class="input" id="cs-qty" inputmode="decimal" value="${c && c.current_qty != null ? c.current_qty : ''}" placeholder="모르면 비움"></div>
-      <div class="field"><label for="cs-th">알림 기준</label><input class="input" id="cs-th" inputmode="decimal" value="${c && c.reorder_threshold != null ? c.reorder_threshold : ''}" placeholder="예: 2"></div>
-      <div class="field"><label for="cs-cycle">주기(일)</label><input class="input" id="cs-cycle" inputmode="numeric" value="${c && c.cycle_days ? c.cycle_days : ''}" placeholder="예: 90"></div>
+      <div class="field full"><label for="cs-name">이름</label><input class="input" id="cs-name" value="${esc(c ? c.name : '')}" placeholder="예: 베개피"></div>
+      <div class="field"><label for="cs-cycle">주기(일)</label><input class="input" id="cs-cycle" inputmode="numeric" value="${c && c.cycle_days ? c.cycle_days : ''}" placeholder="예: 14"></div>
       <div class="field"><label for="cs-last">마지막 교체/세탁일</label>${dateInputHTML('cs-last', c && c.last_replaced_on ? c.last_replaced_on : '', { label: '마지막 교체/세탁일' })}</div>
       <div class="field"><label for="cs-assignee">담당</label><select class="input" id="cs-assignee">${[['shared', '공동'], ['me', memberName(state.profile, 'me')], ['wife', memberName(state.profile, 'wife')]].map(([v, l]) => `<option value="${v}"${(c ? c.assignee : 'shared') === v ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></div>
-      <div class="field full"><label for="cs-price">단가 메모</label><input class="input" id="cs-price" value="${esc(c && c.unit_price_memo ? c.unit_price_memo : '')}" placeholder="예: 30롤 19,900원 · 쿠팡"></div>
       <div class="field full"><label for="cs-season">계절·상태 메모</label><input class="input" id="cs-season" value="${esc(c && c.season_note ? c.season_note : '')}" placeholder="예: 여름·땀 많을 때 단축"></div>
     </div>
     <div class="field"><label for="cs-memo">메모</label><input class="input" id="cs-memo" value="${esc(c && c.memo ? c.memo : '')}" placeholder="비워도 돼요"></div>
@@ -468,7 +393,7 @@ function openConsumableSheet(state, ctx, id = null, presetType = 'stock') {
   const foot = `${c ? '<button class="btn danger auto" type="button" data-del>삭제</button>' : ''}<button class="btn ghost auto" type="button" data-cancel>취소</button><button class="btn primary" type="button" data-save>저장</button>`;
   let mounted = false;
   openSheet({
-    title: c ? '소모품 수정' : '소모품 추가', html, foot, dirty: () => mounted, wide: true,
+    title: c ? '세탁 수정' : '세탁 추가', html, foot, dirty: () => mounted, wide: true,
     onMount(sheet) {
       const q = s => sheet.querySelector(s);
       sheet.addEventListener('input', () => { mounted = true; });
@@ -476,95 +401,29 @@ function openConsumableSheet(state, ctx, id = null, presetType = 'stock') {
       q('[data-save]').addEventListener('click', () => {
         const name = textOrNull(q('#cs-name').value);
         if (!name) { toast('이름을 입력해 주세요'); return; }
-        const ct = q('#cs-type').value;
         const payload = {
-          name, care_type: ct, unit: textOrNull(q('#cs-unit').value), current_qty: numOrNull(q('#cs-qty').value),
-          reorder_threshold: numOrNull(q('#cs-th').value), cycle_days: numOrNull(q('#cs-cycle').value),
+          name, care_type: 'fabric', category: (c && c.category) || 'fabric', cycle_days: numOrNull(q('#cs-cycle').value),
           last_replaced_on: textOrNull(q('#cs-last').value), assignee: q('#cs-assignee').value,
-          unit_price_memo: textOrNull(q('#cs-price').value), season_note: textOrNull(q('#cs-season').value), memo: textOrNull(q('#cs-memo').value),
+          season_note: textOrNull(q('#cs-season').value), memo: textOrNull(q('#cs-memo').value),
         };
-        if (ct !== 'stock' && payload.cycle_days) {
-          payload.cycle_source = c && c.cycle_source === 'custom' ? 'custom' : (origType !== ct ? 'standard' : (c ? c.cycle_source : 'standard'));
+        // 주기나 마지막 세탁일을 비우면 예전 예정일을 지운다(주기 없이 D-day·알림이 남지 않게)
+        if (!payload.cycle_days) payload.next_due_on = null;
+        else {
+          payload.cycle_source = c && c.cycle_source === 'custom' ? 'custom' : (c ? c.cycle_source : 'standard');
           if (payload.last_replaced_on) payload.next_due_on = nextDueFrom(payload.cycle_days, null, payload.last_replaced_on);
+          else if (c && c.last_replaced_on) payload.next_due_on = null;
         }
         mounted = false;
         const st = store();
         if (c) Object.assign(c, payload);
-        else st.state.consumables.push({ id: uid('cons'), category: ct, cycle_source: 'standard', last_restocked_on: null, next_due_on: null, est_depletion_on: null, preferred_product: null, condition_memo: null, product_version: 1, product_history: [], photo_path: null, needs_check: false, ...payload });
-        st.save('cons');
+        else st.state.consumables.push({ id: uid('cons'), unit: null, current_qty: null, reorder_threshold: null, cycle_source: 'standard', last_restocked_on: null, next_due_on: null, est_depletion_on: null, preferred_product: null, unit_price_memo: null, condition_memo: null, product_version: 1, product_history: [], photo_path: null, needs_check: false, ...payload });
+        st.save('fabric');
         closeSheet(true);
         toast(c ? '수정했어요' : `${name} 추가했어요`);
       });
       const del = q('[data-del]');
-      if (del) del.addEventListener('click', () => { mounted = false; closeSheet(true); const st = store(); st.state.consumables = st.state.consumables.filter(x => x.id !== c.id); st.save('cons-del'); toast('삭제했어요'); });
+      if (del) del.addEventListener('click', () => { mounted = false; closeSheet(true); const st = store(); st.state.consumables = st.state.consumables.filter(x => x.id !== c.id); st.save('fabric-del'); toast('삭제했어요'); });
       mounted = true;
-    },
-  });
-}
-
-function openRestockSheet(state, ctx, consumableId, prefillQty = null) {
-  const c = state.consumables.find(x => x.id === consumableId);
-  if (!c) return;
-  const html = `<div class="form-stack">
-    <div class="card soft tight"><b>${esc(c.name)}</b> · 남은 수량 ${c.current_qty != null ? esc(fmtQty(c.current_qty, c.unit)) : '미입력'}${c.reorder_threshold != null ? ` · 알림 기준 ${esc(fmtQty(c.reorder_threshold, c.unit))}` : ''}</div>
-    <div class="field"><label for="rs-qty">구매 수량 (더할 개수)</label><div class="input-wrap"><input class="input" id="rs-qty" inputmode="decimal" value="${prefillQty != null ? prefillQty : ''}" placeholder="예: 30"><span class="suffix">${esc(c.unit || '')}</span></div></div>
-    <div class="field"><label for="rs-price">단가·구매처 메모(선택)</label><input class="input" id="rs-price" value="${esc(c.unit_price_memo || '')}" placeholder="예: 30롤 19,900원 · 쿠팡"></div>
-  </div>`;
-  openSheet({
-    title: '+ 구매 (남은 수량 반영)', html, foot: '<button class="btn ghost auto" type="button" data-cancel>취소</button><button class="btn primary" type="button" data-save>반영</button>',
-    onMount(sheet) {
-      sheet.querySelector('[data-cancel]').addEventListener('click', () => closeSheet(true));
-      sheet.querySelector('[data-save]').addEventListener('click', () => {
-        const qty = numOrNull(sheet.querySelector('#rs-qty').value) ?? 1;
-        const st = store();
-        const cur = st.state.consumables.find(x => x.id === consumableId);
-        cur.current_qty = Number(cur.current_qty || 0) + qty;
-        cur.last_restocked_on = todayKST();
-        const pm = textOrNull(sheet.querySelector('#rs-price').value); if (pm) cur.unit_price_memo = pm;
-        cur.product_version = cur.product_version || 1;
-        st.state.consumable_logs.push({ id: uid('cl'), consumable_id: cur.id, action: 'restock', qty, version: cur.product_version, logged_on: todayKST(), logged_by: 'local' });
-        st.save('restock');
-        closeSheet(true);
-        toast(`${cur.name} +${qty}${cur.unit || ''} → 현재 ${cur.current_qty}${cur.unit || ''}`);
-      });
-    },
-  });
-}
-
-function openProductChangeSheet(state, ctx, id) {
-  const c = state.consumables.find(x => x.id === id);
-  if (!c) return;
-  const html = `<div class="form-stack">
-    <div class="card soft tight small">제품을 바꾸면 이전 제품은 기록으로 남고, 새 제품 기준으로 남은 수량·가격·다 떨어지는 속도를 다시 계산해요.</div>
-    <div class="field"><label for="pc-name">새 제품명</label><input class="input" id="pc-name" value="${esc(c.name)}"></div>
-    <div class="form-grid">
-      <div class="field"><label for="pc-unit">단위</label><input class="input" id="pc-unit" value="${esc(c.unit || '')}"></div>
-      <div class="field"><label for="pc-qty">새 제품 남은 수량</label><input class="input" id="pc-qty" inputmode="decimal" placeholder="구매 수량"></div>
-      <div class="field full"><label for="pc-price">단가 메모</label><input class="input" id="pc-price" value="${esc(c.unit_price_memo || '')}" placeholder="예: 30롤 21,900원 · 쿠팡"></div>
-    </div>
-  </div>`;
-  openSheet({
-    title: '제품 변경', html, foot: '<button class="btn ghost auto" type="button" data-cancel>취소</button><button class="btn primary" type="button" data-save>바꾸기</button>',
-    onMount(sheet) {
-      sheet.querySelector('[data-cancel]').addEventListener('click', () => closeSheet(true));
-      sheet.querySelector('[data-save]').addEventListener('click', () => {
-        const name = textOrNull(sheet.querySelector('#pc-name').value);
-        if (!name) { toast('제품명을 입력해 주세요'); return; }
-        const oldV = c.product_version || 1;
-        c.product_history = c.product_history || [];
-        c.product_history.push({ version: oldV, name: c.name, unit: c.unit, current_qty_at_change: c.current_qty, unit_price_memo: c.unit_price_memo, est_depletion_on: c.est_depletion_on, ended_on: todayKST() });
-        c.product_version = oldV + 1;
-        c.name = name;
-        c.unit = textOrNull(sheet.querySelector('#pc-unit').value);
-        const nq = numOrNull(sheet.querySelector('#pc-qty').value);
-        c.current_qty = nq != null ? nq : c.current_qty;
-        c.unit_price_memo = textOrNull(sheet.querySelector('#pc-price').value);
-        c.est_depletion_on = null;
-        if (c.care_type !== 'stock') { c.last_replaced_on = todayKST(); if (c.cycle_days) c.next_due_on = nextDueFrom(c.cycle_days, null, todayKST()); }
-        store().save('product-change');
-        closeSheet(true);
-        toast('제품을 바꿨어요');
-      });
     },
   });
 }
@@ -842,7 +701,7 @@ function openShopAddSheet(state) {
         const name = textOrNull(sheet.querySelector('#sh-name').value);
         if (!name) { toast('품목을 입력해 주세요'); return; }
         const st = store();
-        st.state.shopping.push({ id: uid('sh'), name, qty: textOrNull(sheet.querySelector('#sh-qty').value), store_hint: textOrNull(sheet.querySelector('#sh-store').value), source_consumable_id: null, checked: false, auto: false, added_at: todayKST() });
+        st.state.shopping.push({ id: uid('sh'), name, qty: textOrNull(sheet.querySelector('#sh-qty').value), store_hint: textOrNull(sheet.querySelector('#sh-store').value), checked: false, auto: false, added_at: todayKST() });
         st.save('shop-add'); closeSheet(true); toast('장보기에 추가했어요');
       });
     },
@@ -990,34 +849,10 @@ function pillStatusOne(p, today) {
 }
 
 export const actions = {
-  'care-filter': (ds) => { store().state.settings.care_filter = ds.filter; store().save('care-filter'); },
-  'cons-add': (ds, el, e, ctx) => openConsumableSheet(store().state, ctx, null, ds.type || 'stock'),
-  'cons-edit': (ds, el, e, ctx) => openConsumableSheet(store().state, ctx, ds.id),
-  'cons-product-change': (ds, el, e, ctx) => openProductChangeSheet(store().state, ctx, ds.id),
-  'stock-use': (ds) => {
-    const st = store(); const c = st.state.consumables.find(x => x.id === ds.id); if (!c) return;
-    if (c.current_qty == null) { toast('남은 수량을 먼저 입력해 주세요'); openConsumableSheet(st.state, {}, c.id); return; }
-    const prevQty = c.current_qty;
-    c.current_qty = Math.max(0, Number(c.current_qty) - 1);
-    c.product_version = c.product_version || 1;
-    const log = { id: uid('cl'), consumable_id: c.id, action: 'use', qty: 1, version: c.product_version, logged_on: todayKST(), logged_by: 'local' };
-    st.state.consumable_logs.push(log);
-    let added = false;
-    if (c.reorder_threshold != null && c.current_qty <= c.reorder_threshold) {
-      if (!st.state.shopping.some(s => !s.checked && s.source_consumable_id === c.id)) {
-        st.state.shopping.push({ id: uid('sh'), name: c.name, qty: null, source_consumable_id: c.id, store_hint: null, checked: false, auto: true, added_at: todayKST() });
-        added = true;
-      }
-    }
-    st.save('stock-use');
-    const warn = added ? ` · ${c.current_qty}${c.unit || ''} 남음 — 장보기 추가` : '';
-    toast(`${c.name} −1 (${c.current_qty}${c.unit || ''})${warn}`, { action: '되돌리기', onAction: () => { const s2 = store(); const c2 = s2.state.consumables.find(x => x.id === ds.id); if (c2) c2.current_qty = prevQty; s2.state.consumable_logs = s2.state.consumable_logs.filter(l => l.id !== log.id); s2.state.shopping = s2.state.shopping.filter(s => s.id !== null && !(s.auto && s.source_consumable_id === ds.id && s.added_at === todayKST() && added)); s2.save('undo'); } });
-  },
-  'stock-restock': (ds, el, e, ctx) => openRestockSheet(store().state, ctx, ds.id),
-  'cons-cycle-done': (ds) => completeConsumableCycle(store().state, ds.id),
+  'care-filter': (ds) => { if (!CARE_FILTERS.includes(ds.filter)) return; store().state.settings.care_filter = ds.filter; store().save('care-filter'); },
   'fabric-done': (ds) => completeConsumableCycle(store().state, ds.id),
-  'fabric-add': (ds, el, e, ctx) => openConsumableSheet(store().state, ctx, null, 'fabric'),
-  'fabric-edit': (ds, el, e, ctx) => openConsumableSheet(store().state, ctx, ds.id),
+  'fabric-add': (ds, el, e, ctx) => openFabricSheet(store().state, ctx, null),
+  'fabric-edit': (ds, el, e, ctx) => openFabricSheet(store().state, ctx, ds.id),
   'ap-add': (ds, el, e, ctx) => openApplianceSheet(store().state, ctx),
   'task-done': (ds) => completeApplianceTask(store().state, ds.ap, ds.tk),
   'task-edit': (ds, el, e, ctx) => openTaskCycleSheet(store().state, ctx, ds.ap, ds.tk),
@@ -1053,10 +888,6 @@ export const actions = {
   'shop-add': () => openShopAddSheet(store().state),
   'shop-toggle': (ds) => {
     const st = store(); const s = st.state.shopping.find(x => x.id === ds.id); if (!s) return;
-    if (!s.checked && s.source_consumable_id) {
-      const c = st.state.consumables.find(x => x.id === s.source_consumable_id);
-      if (c && c.care_type === 'stock') { openRestockSheet(st.state, {}, c.id); return; }
-    }
     s.checked = !s.checked; st.save('shop-toggle');
   },
   'shop-del': (ds) => {

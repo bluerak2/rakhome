@@ -194,7 +194,7 @@ export async function openBabyJournalSheet() {
         const shop = t.closest('[data-bj-shop]'); if (shop) {
           const st = store(); const b = ensureBaby(st.state); const nm = shop.dataset.bjName || '육아 준비물';
           if (!st.state.shopping.some(x => !x.checked && x.name === nm)) {
-            st.state.shopping.push({ id: uid('sh'), name: nm, qty: null, source_consumable_id: null, store_hint: '육아 준비물', checked: false, auto: true, added_at: todayKST() });
+            st.state.shopping.push({ id: uid('sh'), name: nm, qty: null, store_hint: '육아 준비물', checked: false, auto: true, added_at: todayKST() });
             st.save('baby-shop'); toast(`장보기에 [${nm}] 담았어요`);
           } else toast('이미 장보기에 있어요');
           return;

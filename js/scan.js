@@ -5,7 +5,7 @@ import {
 } from './util.js';
 import { openSheet, closeSheet, toast, confirmSheet, resetSheetHistory } from './ui.js';
 import {
-  parseBillText, parseReceiptText, parseExpiryText, parseLabelText, parseConsumableText, parseCheckupText, parsePayslipText, parsePaymentLog, parseStockText, BILL_ITEM_NAMES,
+  parseBillText, parseReceiptText, parseExpiryText, parseLabelText, parseCheckupText, parsePayslipText, parsePaymentLog, parseStockText, BILL_ITEM_NAMES,
 } from './parsers.js';
 import { ensureCategory, monthlyAmount } from './engine.js';
 import { lookupModel as lookupCareModel } from './tabs-care.js';
@@ -14,7 +14,6 @@ import { KEYWORD_ALIASES } from './categories.js';
 const TESS_CDN = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
 const TARGETS = [
   { id: 'food', icon: '🧊', label: '식품 · 유통기한', sub: '품목명·소비기한' },
-  { id: 'consumable', icon: '🧻', label: '소모품', sub: '품목명·수량' },
   { id: 'label', icon: '🏷️', label: '가전 모델명 라벨', sub: '브랜드·모델명' },
   { id: 'receipt', icon: '🧾', label: '결제·영수증 (다건)', sub: '카드 내역·결제알림·영수증 → 가계부에 한꺼번에' },
   { id: 'bill', icon: '🏠', label: '아파트아이 관리비 (최대 8장)', sub: '겹친 항목 합치기·분석·가계부 연결' },
@@ -66,7 +65,6 @@ export async function recognizeWithGeminiProxy(endpoint, anonKey, file) {
 function parseByTarget(target, text) {
   switch (target) {
     case 'food': return parseExpiryText(text);
-    case 'consumable': return parseConsumableText(text);
     case 'label': return parseLabelText(text);
     case 'receipt': return parsePaymentLog(text);
     case 'bill': return parseBillText(text);
@@ -194,7 +192,6 @@ const INPUT = (id, label, value, opts = {}) => {
 // ── 결과 확인·수정 시트 ───────────────────────────────
 export function openConfirmSheet(target, parsed, opts = {}) {
   if (target === 'food') return confirmFood(parsed);
-  if (target === 'consumable') return confirmConsumable(parsed);
   if (target === 'label') return confirmLabel(parsed);
   if (target === 'receipt') return confirmReceipt(Array.isArray(parsed) ? parsed : []);
   if (target === 'bill') return confirmBill(parsed);
@@ -227,40 +224,6 @@ function confirmFood(parsed) {
         const st = store();
         st.state.fridge.push({ id: uid('fr'), name, location: sheet.querySelector('#sc-loc').value, quantity: textOrNull(sheet.querySelector('#sc-qty').value), expires_on: textOrNull(sheet.querySelector('#sc-exp').value), memo: null, status: 'active', added_on: todayKST(), photo_path: null, needs_check: flags.includes('expires_on') || flags.includes('name') });
         st.save('scan-food'); closeSheet(true); toast(`${name} 냉장고에 추가했어요`);
-      });
-    },
-  });
-}
-
-function confirmConsumable(parsed) {
-  const flags = parsed.needs_check || [];
-  const html = `<div class="form-stack">
-    ${INPUT('sc-name', '품목명', parsed.name, { full: true, need: flags.includes('name'), ph: '예: 화장실 휴지' })}
-    <div class="form-grid">
-      <div class="field"><label for="sc-type">관리 방식</label><select class="input" id="sc-type"><option value="stock">수량 관리</option><option value="cycle">주기 교체</option></select></div>
-      ${INPUT('sc-qty', '수량', parsed.quantity, { inputmode: 'decimal', ph: '예: 30' })}
-      ${INPUT('sc-unit', '단위', parsed.unit || '', { ph: '예: 롤' })}
-      ${INPUT('sc-cycle', '주기(일)', '', { inputmode: 'numeric', ph: '예: 90' })}
-    </div>
-  </div>`;
-  openSheet({
-    title: '소모품 확인 · 저장', html, foot: '<button class="btn ghost auto" type="button" data-cancel>취소</button><button class="btn primary" type="button" data-save>저장</button>',
-    onMount(sheet) {
-      sheet.querySelector('[data-cancel]').addEventListener('click', () => closeSheet(true));
-      sheet.querySelector('[data-save]').addEventListener('click', () => {
-        const name = textOrNull(sheet.querySelector('#sc-name').value);
-        if (!name) { toast('품목명을 입력해 주세요'); return; }
-        const type = sheet.querySelector('#sc-type').value;
-        const qty = numOrNull(sheet.querySelector('#sc-qty').value);
-        const st = store();
-        st.state.consumables.push({
-          id: uid('cons'), name, category: type, care_type: type, unit: textOrNull(sheet.querySelector('#sc-unit').value),
-          current_qty: type === 'stock' ? qty : null, reorder_threshold: null, cycle_days: type === 'cycle' ? (numOrNull(sheet.querySelector('#sc-cycle').value) || 90) : null,
-          cycle_source: 'standard', assignee: 'shared', season_note: null, last_replaced_on: null, last_restocked_on: null,
-          next_due_on: null, est_depletion_on: null, preferred_product: null, unit_price_memo: null, condition_memo: null, memo: null,
-          product_version: 1, product_history: [], photo_path: null, needs_check: flags.includes('name'),
-        });
-        st.save('scan-cons'); closeSheet(true); toast(`${name} 추가했어요`);
       });
     },
   });

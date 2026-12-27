@@ -76,6 +76,8 @@ img.brand-logo { background: transparent; object-fit: cover; padding: 0; }
 .app-main { max-width: 1120px; margin: 0 auto; padding: 10px 10px 20px; }
 .view { display: block; min-width: 0; }
 .stack { display: flex; flex-direction: column; gap: 8px; }
+/* v1.2.15: 케어 가전·세탁 목록 — 좁은 화면(.grid2 미적용)에서도 카드 사이 8px 간격, 넓은 화면은 아래 @media .grid2(2열·12px)가 덮는다 */
+.care-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; align-items: start; }
 .row { display: flex; align-items: center; gap: 8px; }
 .row.wrap { flex-wrap: wrap; }
 .row.between { justify-content: space-between; }
@@ -351,7 +353,6 @@ html[data-theme="dark"] .care-toggle.done .care-box { color: #052E16; }
 .fridge-row .item-head { align-items: center; }
 .item-actions { display: flex; gap: 8px; margin-top: 6px; }
 .item-actions .btn { flex: 1; min-height: 44px; }
-.qty-big { font-size: 19px; font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .stock-controls { display: flex; gap: 8px; margin-top: 6px; }
 .stock-controls .btn { flex: 1; min-height: 44px; }
 

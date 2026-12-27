@@ -17,7 +17,7 @@ export function freshState() {
       housing_budget: null, medical_budget: null,
       payday_remind_day: 1, notify_time: '08:00',
       pin_hash: null,
-      calendar_filter: 'all', care_filter: 'stock', assets_segment: 'month', fridge_filter: 'all',
+      calendar_filter: 'all', care_filter: 'appliance', assets_segment: 'month', fridge_filter: 'all',
       week_start: 'sun', // 달력 시작 요일: 'sun' | 'mon'
       calendar_month: currentMonthKST(), selected_date: todayKST(),
       supabase: { url: '', anon_key: '', connected: false },
@@ -141,6 +141,8 @@ export function normalizeState(raw) {
   out.meta = { ...base.meta, ...(raw.meta || {}) };
   out.settings = { ...base.settings, ...(raw.settings || {}) };
   out.settings.notify_prefs = { ...base.settings.notify_prefs, ...((raw.settings || {}).notify_prefs || {}) };
+  // v1.2.15: 소모품 탭 제거 — 예전에 저장된 케어 탭 선택값('stock' 등)은 '가전'으로 안전하게 옮긴다
+  if (!['appliance', 'fabric', 'clean', 'shopping', 'health', 'cycle'].includes(out.settings.care_filter)) out.settings.care_filter = 'appliance';
   out.settings.supabase = { ...base.settings.supabase, ...((raw.settings || {}).supabase || {}) };
   out.profile = { ...base.profile, ...(raw.profile || {}) };
   out.benefit_profile = { ...base.benefit_profile, ...(raw.benefit_profile || {}) };

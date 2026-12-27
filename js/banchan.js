@@ -186,7 +186,7 @@ export function addMissingToShopping(state, dishes, persons, days) {
       else if (qtyText && !exist.qty) exist.qty = qtyText;
       continue;
     }
-    state.shopping.push({ id: uid('sh'), name: ing.name, qty: qtyText, source_consumable_id: null, store_hint: '반찬 재료', checked: false, auto: true, added_at: todayKST() });
+    state.shopping.push({ id: uid('sh'), name: ing.name, qty: qtyText, store_hint: '반찬 재료', checked: false, auto: true, added_at: todayKST() });
     added++;
   }
   return { added, total: list.filter(x => !x.optional).length, skippedOwned };
@@ -461,7 +461,7 @@ export function openBanchanDetail(data, dishId, parentSheet, onChanged) {
             const qtyText = i.qty != null ? `${fmtQtyKo(i.qty)}${i.unit || ''}` : null;
             const exist = s.shopping.find(x => !x.checked && x.name === i.name);
             if (exist) { if (qtyText && exist.qty) exist.qty = `${exist.qty} + ${qtyText}`; continue; }
-            s.shopping.push({ id: uid('sh'), name: i.name, qty: qtyText, source_consumable_id: null, store_hint: '반찬 재료', checked: false, auto: true, added_at: todayKST() });
+            s.shopping.push({ id: uid('sh'), name: i.name, qty: qtyText, store_hint: '반찬 재료', checked: false, auto: true, added_at: todayKST() });
             added++;
           }
           store().save('banchan-shopping');

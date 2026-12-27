@@ -328,21 +328,6 @@ export function parseLabelText(rawText) {
   return out;
 }
 
-export function parseConsumableText(rawText) {
-  const text = norm(rawText);
-  const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
-  const out = { name: null, quantity: null, unit: null, needs_check: [] };
-  for (const l of lines) {
-    if (/^[\d\s,.\-xX×]+$/.test(l)) continue;
-    const cleaned = l.replace(/[^\uAC00-\uD7A3A-Za-z0-9\s()]/g, '').trim();
-    if (cleaned.length >= 2 && cleaned.length <= 30) { out.name = cleaned; break; }
-  }
-  const qm = /(\d+)\s*(롤|팩|개|입|병|봉|매|캔|박스|L|ml|g|kg)/.exec(text);
-  if (qm) { out.quantity = Number(qm[1]); out.unit = qm[2]; }
-  if (!out.name) out.needs_check.push('name');
-  return out;
-}
-
 // 주식 잔고(나무증권 등) 캡처 파서 — 계좌유형·총 평가금액·예수금·투자원금·평가손익·수익률·보유종목 메모
 export function parseStockText(rawText) {
   const text = norm(rawText);
