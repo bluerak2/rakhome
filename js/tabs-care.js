@@ -2,6 +2,7 @@
 import {
   esc, fmtWon, todayKST, prettyDate, ddayInfo, ddayChip, uid, textOrNull, numOrNull, addDays, monthOf, diffDays,
   memberName, ownerName, dateInputHTML, timeInputHTML, enableDragSort, reorderSubset,
+  visibleAppliances, isHiddenAppliance,
 } from './util.js';
 import { getCareSummary, getNextRobotRun, nextDueFrom, monthlyAmount } from './engine.js';
 import { openSheet, closeSheet, toast, confirmSheet } from './ui.js';
@@ -59,7 +60,7 @@ const SRC_TONE = { official: 'ok', standard: 'muted', custom: 'accent' };
 //  홈 '임박' 시트의 ○↔✓ 토글은 토큰을 기억했다가 체크 해제 때 그 토큰만 되돌린다(다른 항목·다른 기기 변경을 덮어쓰지 않음).
 function applyApplianceTask(state, applianceId, taskId) {
   const ap = state.appliances.find(a => a.id === applianceId);
-  if (!ap) return null;
+  if (!ap || isHiddenAppliance(ap, state)) return null; // v1.2.16: 숨긴 가전(교체 체인 포함)은 완료 처리하지 않는다
   const tk = (ap.tasks || []).find(t => t.id === taskId);
   if (!tk) return null;
   if (!tk.cycle_days) { toast('주기가 미확인 — 먼저 주기를 설정해 주세요'); return null; }
@@ -182,8 +183,9 @@ export function completeCare(careKey, ref = null) {
   }
   if (k.startsWith('ap-')) {
     const tid = k.slice(3);
-    const ap = (state.appliances || []).find(a => a.id === ref && (a.tasks || []).some(t => t.id === tid))
-      || (state.appliances || []).find(a => (a.tasks || []).some(t => t.id === tid));
+    const apps = visibleAppliances(state); // v1.2.16: 숨긴 가전 4종은 완료/토글 불가
+    const ap = apps.find(a => a.id === ref && (a.tasks || []).some(t => t.id === tid))
+      || apps.find(a => (a.tasks || []).some(t => t.id === tid));
     if (!ap) return false;
     const tk = (ap.tasks || []).find(t => t.id === tid);
     if (!tk.cycle_days) { completeApplianceTask(state, ap.id, tid); return false; } // 기존 안내 토스트('주기가 미확인…') 그대로
@@ -211,8 +213,9 @@ export function toggleCareDone(careKey, ref = null) {
   }
   if (k.startsWith('ap-')) {
     const tid = k.slice(3);
-    const ap = (state.appliances || []).find(a => a.id === ref && (a.tasks || []).some(t => t.id === tid))
-      || (state.appliances || []).find(a => (a.tasks || []).some(t => t.id === tid));
+    const apps = visibleAppliances(state); // v1.2.16: 숨긴 가전 4종은 완료/토글 불가
+    const ap = apps.find(a => a.id === ref && (a.tasks || []).some(t => t.id === tid))
+      || apps.find(a => (a.tasks || []).some(t => t.id === tid));
     if (!ap) return null;
     return applyApplianceTask(state, ap.id, tid);
   }
@@ -222,8 +225,10 @@ export function toggleCareDone(careKey, ref = null) {
 // ── 렌더: 가전 ───────────────────────────────
 function renderAppliances(state) {
   const today = todayKST();
-  const active = state.appliances.filter(a => a.status === 'active');
-  const replaced = state.appliances.filter(a => a.status === 'replaced');
+  // v1.2.16: 숨긴 가전 4종(코웨이 정수기·KULAB 찜기·더롤 휴지통·삼성 큐커)은 카드·이력·교체 건수에서 제외한다(데이터는 보존)
+  const visible = visibleAppliances(state);
+  const active = visible.filter(a => a.status === 'active');
+  const replaced = visible.filter(a => a.status === 'replaced');
   const robot = getNextRobotRun(state, today);
   const cards = active.map(ap => {
     const isRobot = (ap.kind || '').includes('로봇청소기');
@@ -431,7 +436,7 @@ function openFabricSheet(state, ctx, id = null) {
 function openTaskCycleSheet(state, ctx, apId, tkId) {
   const ap = state.appliances.find(a => a.id === apId);
   const tk = ap && (ap.tasks || []).find(t => t.id === tkId);
-  if (!tk) return;
+  if (!tk || isHiddenAppliance(ap, state)) return;
   const html = `<div class="form-stack">
     <div class="card soft tight small"><b>${esc(ap.kind)} · ${esc(tk.name)}</b><br>주기를 바꾸면 '바꾼 주기'로 저장돼요. 모르면 비워 둬도 돼요.</div>
     <div class="form-grid">
@@ -470,7 +475,7 @@ function openTaskCycleSheet(state, ctx, apId, tkId) {
 
 function openModelReplaceSheet(state, ctx, apId) {
   const old = state.appliances.find(a => a.id === apId);
-  if (!old) return;
+  if (!old || isHiddenAppliance(old, state)) return;
   let lookup = lookupModel(old.kind, old.brand, old.model_name || '');
   let selectedSource = lookup.source;
   let selectedTasks = lookup.tasks;
@@ -544,7 +549,7 @@ function openModelReplaceSheet(state, ctx, apId) {
 }
 
 function openModelHistorySheet(state, kind) {
-  const all = state.appliances.filter(a => a.kind === kind).sort((a, b) => (a.installed_on || '').localeCompare(b.installed_on || ''));
+  const all = visibleAppliances(state).filter(a => a.kind === kind).sort((a, b) => (a.installed_on || '').localeCompare(b.installed_on || ''));
   const html = all.length ? `<div class="stack">${all.map(a => `<div class="card tight">
     <div class="row between"><span class="bold small">${esc(a.brand || '')} ${esc(a.model_name || '모델명 미입력')}</span><span class="badge tone-${a.status === 'active' ? 'ok' : 'muted'}">${a.status === 'active' ? '사용 중' : '교체됨'}</span></div>
     <div class="tiny muted mt4">${a.installed_on ? '설치 ' + esc(a.installed_on) : '설치일 미입력'}${a.replaced_at ? ' · 교체 ' + esc(a.replaced_at) : ''} · 작업 ${(a.tasks || []).length}개</div>
@@ -554,7 +559,7 @@ function openModelHistorySheet(state, kind) {
 }
 
 function openRoutineSheet(state, ctx, apId, routineId = null) {
-  const ap = state.appliances.find(a => a.id === apId) || state.appliances.find(a => a.status === 'active' && (a.kind || '').includes('로봇청소기'));
+  const ap = visibleAppliances(state).find(a => a.id === apId) || visibleAppliances(state).find(a => a.status === 'active' && (a.kind || '').includes('로봇청소기'));
   const rt = routineId ? state.robot_routines.find(r => r.id === routineId) : null;
   const days = ['일', '월', '화', '수', '목', '금', '토'];
   const sel = new Set(rt ? (rt.days_of_week || []) : [1, 3, 5]);
@@ -604,7 +609,7 @@ function openApplianceSheet(state, ctx) {
   let src = 'standard';
   const html = `<div class="form-stack">
     <div class="form-grid">
-      <div class="field"><label for="ap-kind">종류</label><input class="input" id="ap-kind" list="ap-kind-list" placeholder="예: 로봇청소기"><datalist id="ap-kind-list">${['식기세척기', '정수기', '로봇청소기', '에어컨', '공기청정기', '세탁기', '건조기', '비데'].map(k => `<option value="${k}">`).join('')}</datalist></div>
+      <div class="field"><label for="ap-kind">종류</label><input class="input" id="ap-kind" list="ap-kind-list" placeholder="예: 로봇청소기"><datalist id="ap-kind-list">${['식기세척기', '로봇청소기', '에어컨', '공기청정기', '세탁기', '건조기', '비데'].map(k => `<option value="${k}">`).join('')}</datalist></div>
       <div class="field"><label for="ap-brand">브랜드</label><input class="input" id="ap-brand" placeholder="예: 삼성"></div>
       <div class="field full"><label for="ap-model">모델명</label><input class="input" id="ap-model" placeholder="라벨의 정확한 모델명(모르면 비움)"></div>
       <div class="field"><label for="ap-own">소유 구분</label><select class="input" id="ap-own"><option value="owned">구매</option><option value="rental">렌탈</option></select></div>
@@ -862,8 +867,9 @@ export const actions = {
   'routine-add': (ds, el, e, ctx) => openRoutineSheet(store().state, ctx, ds.ap, null),
   'routine-edit': (ds, el, e, ctx) => openRoutineSheet(store().state, ctx, ds.ap, ds.id),
   'ap-task-add': (ds, el, e, ctx) => {
-    const ap = store().state.appliances.find(a => a.id === ds.ap);
-    if (!ap) return;
+    const st = store();
+    const ap = st.state.appliances.find(a => a.id === ds.ap);
+    if (!ap || isHiddenAppliance(ap, st.state)) return;
     const tk = { id: uid('tk'), name: '', task_kind: 'custom', cycle_days: null, cycle_source: 'custom', season_month: null, last_done_on: null, next_due_on: null, vendor_memo: null };
     ap.tasks = ap.tasks || []; ap.tasks.push(tk);
     store().save('task-add');

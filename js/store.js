@@ -27,7 +27,7 @@ export function freshState() {
       show_cycle_layer: true,   // 캘린더 생리·주기 레이어 (부부 공유 기본 표시 ON · 화면 토글 가능)
       show_cycle_home: true,    // 홈 생리·주기 요약 기본 표시 ON
       stock_mask_accounts: false, // v1.2.1: 비공개 앱 화면에서 투자 계좌번호는 기본 전체 표시(false=전체, true=가림)
-      notify_prefs: { care: true, payment: true, fridge: true, schedule: true, evening: false }, // v1.2.1: 항목별 알림 기본값
+      notify_prefs: { care: true, payment: true, schedule: true, evening: false }, // v1.2.1: 항목별 알림 기본값 (v1.2.16: 냉장고 알림 제거 · 기존 저장값은 보존·무시)
       onboarded: false,
     },
     profile: {
@@ -58,7 +58,7 @@ export function freshState() {
     leave_periods: [],
     incomes: {},
     recurring: [],
-    banchan: { persons: 2, days: 7, heat: 'induction', current: null, history: [] },
+    banchan: { persons: 2, days: 7, heat: 'induction', current: null, history: [] }, // v1.2.16: 냉장고·반찬 기능 제거 — 기존 백업·동기화 호환용 자리(화면·집계 미사용)
     stock_snapshots: [],
     supplements: { me: [], wife: [] },
     media_diary: [],
@@ -68,7 +68,7 @@ export function freshState() {
     category_favorites: [],
     transactions: [],
     events: [],
-    fridge: [],
+    fridge: [], // v1.2.16: 냉장고 탭·기능 제거 — 기존 데이터 보존용(화면·집계 미사용)
     consumables: [],
     consumable_logs: [],
     appliances: [],
@@ -85,7 +85,7 @@ export function freshState() {
     decisions: [],
     goals: [],
     memories: [],   // 캘린더 추억: { id, date, title, note, photo, taken_time, stamp, created_at }
-    meal_notes: [], // 식단·칼로리 메모: { id, date, text, updated_at }
+    meal_notes: [], // v1.2.16: 식단·칼로리(냉장고) 제거 — 기존 데이터 보존용(미사용)
     notification_log: [],
   };
 }

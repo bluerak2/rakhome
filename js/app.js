@@ -1,4 +1,4 @@
-// 락홈(RakHome) v1.1.0 — 앱 셸: 라우터(5탭)·테마/포인트·잠금·전역 액션
+// 락홈(RakHome) v1.2.16 — 앱 셸: 라우터(하단 4탭: 홈·달력·자산·케어)·테마/포인트·잠금·전역 액션
 import { store } from './store.js';
 import { APP_VERSION, todayKST, prettyDate, esc, sha256Hex, processImageSquare, processImageCover, isLikelyImageFile, photoErrorMessage, memberName, memberInitial } from './util.js';
 import { openSheet, closeSheet, toast, confirmSheet, resetSheetHistory } from './ui.js';
@@ -7,7 +7,6 @@ import { loadBundledBenefits } from './benefits.js';
 import * as Home from './tabs-home.js';
 import * as Calendar from './tabs-calendar.js';
 import * as Assets from './tabs-assets.js';
-import * as Fridge from './tabs-fridge.js';
 import * as Care from './tabs-care.js';
 import * as Extra from './views-extra.js';
 import { openScanModal } from './scan.js';
@@ -18,16 +17,33 @@ import { syncWidgetNow, queueWidgetSync } from './widget-sync.js';
 import '../lib/supabase-adapter.js';
 import { createSyncEngine } from '../lib/sync-engine.js';
 
+// v1.2.16: 냉장고 탭 제거 — 하단 4탭(홈·달력·자산·케어)
 const TABS = [
   { id: 'home', label: '홈', icon: 'home', mod: Home },
   { id: 'calendar', label: '달력', icon: 'calendar', mod: Calendar },
   { id: 'assets', label: '자산', icon: 'wallet', mod: Assets },
-  { id: 'fridge', label: '냉장고', icon: 'fridge', mod: Fridge },
   { id: 'care', label: '케어', icon: 'broom', mod: Care },
 ];
+// 예전 저장값·딥링크·해시(#fridge)로 들어오면 홈으로 폴백한다
+const LEGACY_TAB_FALLBACK = Object.freeze({ fridge: 'home' });
+function legacyTabFor(t) {
+  return Object.prototype.hasOwnProperty.call(LEGACY_TAB_FALLBACK, t) ? LEGACY_TAB_FALLBACK[t] : null;
+}
+function resolveTabId(raw) {
+  const t = String(raw || '').trim().toLowerCase();
+  const mapped = legacyTabFor(t) || t;
+  return TABS.some(x => x.id === mapped) ? mapped : null;
+}
 
-let currentTab = sessionStorage.getItem('rakhome_tab') || 'home';
-if (!TABS.find(t => t.id === currentTab)) currentTab = 'home';
+let currentTab = resolveTabId(sessionStorage.getItem('rakhome_tab')) || 'home';
+try {
+  const h = String(location.hash || '').replace(/^#\/?/, '').trim().toLowerCase();
+  // #__proto__·#constructor 처럼 객체 기본 속성 이름이 와도 탭 ID로 삼지 않는다
+  if (h && (legacyTabFor(h) || !TABS.some(x => x.id === h))) {
+    currentTab = legacyTabFor(h) || 'home';
+    history.replaceState(null, '', location.pathname + location.search);
+  }
+} catch (e) {}
 
 const ctx = {
   rerender: () => renderView(),
@@ -169,11 +185,12 @@ window.addEventListener('rakhome-save-failed', () => { try { toast('저장 공�
 // 날짜 칸을 잘못 입력한 채 저장을 누르면 알려 준다(빨간 표시는 입력칸에 함께 표시)
 window.addEventListener('rakhome-date-invalid', () => { try { toast('날짜를 확인해 주세요 (예: 1990-01-31)'); } catch (e) {} });
 function switchTab(tab) {
-  if (!TABS.find(t => t.id === tab)) return;
-  const prev = TABS.find(t => t.id === currentTab);
+  const t = resolveTabId(tab);
+  if (!t) return;
+  const prev = TABS.find(x => x.id === currentTab);
   if (prev && prev.mod.resetTransient) { try { prev.mod.resetTransient(); } catch (e) {} }
-  currentTab = tab;
-  sessionStorage.setItem('rakhome_tab', tab);
+  currentTab = t;
+  sessionStorage.setItem('rakhome_tab', t);
   closeSheet(true);
   renderView();
   window.scrollTo({ top: 0 });
@@ -368,8 +385,8 @@ function consumeNativeQuickAdd() {
 // · 잠금 화면(PIN)이 떠 있거나 앱 부팅 전이면 대기시켰다가 잠금 해제(startUI) 후에 이동시킨다.
 // · 이미 떠 있을 때(onNewIntent)는 MainActivity 가 window.onRakHomeOpenTab(tab) 를 바로 호출한다.
 function openTab(tab) {
-  const t = String(tab || '').trim().toLowerCase();
-  if (!TABS.find(x => x.id === t)) return false;
+  const t = resolveTabId(tab);
+  if (!t) return false;
   if (!uiStarted || document.querySelector('.lock-screen')) { openTabPending = t; return true; }
   try { if (window.RakHomeWidget && typeof window.RakHomeWidget.consumeOpenTab === 'function') window.RakHomeWidget.consumeOpenTab(); } catch (e) {}
   if (t === currentTab) { renderView(); window.scrollTo({ top: 0 }); }

@@ -273,44 +273,6 @@ export function parseReceiptText(rawText) {
   return out;
 }
 
-export function parseExpiryText(rawText) {
-  const text = norm(rawText);
-  const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
-  const out = { name: null, expires_on: null, quantity: null, unit: null, needs_check: [] };
-  const flag = f => { if (!out.needs_check.includes(f)) out.needs_check.push(f); };
-  const dateRe = /(20\d{2})\s*[.\-/년]\s*(\d{1,2})\s*[.\-/월]\s*(\d{1,2})\s*일?/g;
-  let best = null;
-  for (const l of lines) {
-    let m; dateRe.lastIndex = 0;
-    while ((m = dateRe.exec(l))) {
-      const cand = { date: `${m[1]}-${String(+m[2]).padStart(2, '0')}-${String(+m[3]).padStart(2, '0')}`, score: 0 };
-      if (/(유통기한|소비기한|까지|EXP|exp)/i.test(l)) cand.score += 2;
-      if (/(제조|생산)/.test(l)) cand.score -= 2;
-      if (!best || cand.score > best.score) best = cand;
-    }
-  }
-  if (best) out.expires_on = best.date;
-  else {
-    // 2자리 연도 (26.12.05) 또는 월.일
-    for (const l of lines) {
-      if (!/(유통|소비|까지|EXP)/i.test(l)) continue;
-      const m = /(\d{2})\s*[.\-/]\s*(\d{1,2})\s*[.\-/]\s*(\d{1,2})/.exec(l);
-      if (m) { out.expires_on = `20${m[1]}-${String(+m[2]).padStart(2, '0')}-${String(+m[3]).padStart(2, '0')}`; break; }
-    }
-  }
-  if (!out.expires_on) flag('expires_on');
-  for (const l of lines) {
-    if (/^[\d\s,.\-]+$/.test(l)) continue;
-    if (/(유통기한|소비기한|제조일|까지|영양정보|원재료|내용량)/.test(l)) continue;
-    const cleaned = l.replace(/[^\uAC00-\uD7A3A-Za-z0-9\s()]/g, '').trim();
-    if (cleaned.length >= 2 && cleaned.length <= 30) { out.name = cleaned; break; }
-  }
-  if (!out.name) flag('name');
-  const qm = /(\d+(?:\.\d+)?)\s*(개|팩|봉지|봉|병|캔|박스|입|g|kg|ml|L|매)/.exec(text);
-  if (qm) { out.quantity = Number(qm[1]); out.unit = qm[2]; }
-  return out;
-}
-
 export function parseLabelText(rawText) {
   const text = norm(rawText);
   const out = { brand: null, model_name: null, kind_hint: null, needs_check: [] };
@@ -323,7 +285,8 @@ export function parseLabelText(rawText) {
   if (filtered.length) out.model_name = filtered[0].toUpperCase();
   if (!out.model_name) out.needs_check.push('model_name');
   if (!out.brand) out.needs_check.push('brand');
-  const kinds = ['식기세척기', '정수기', '로봇청소기', '에어컨', '공기청정기', '세탁기', '건조기', '비데'];
+  // v1.2.16: 숨긴 가전 종류(정수기)는 라벨 종류 추천에서 제외
+  const kinds = ['식기세척기', '로봇청소기', '에어컨', '공기청정기', '세탁기', '건조기', '비데'];
   for (const k of kinds) if (text.includes(k)) { out.kind_hint = k; break; }
   return out;
 }

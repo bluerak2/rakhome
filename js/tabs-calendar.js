@@ -3,7 +3,7 @@ import {
   esc, fmtWon, fmtMan, fmtCellAmount, fmtSignedMan, todayKST, currentMonthKST, prettyDate, weekdayKR,
   monthRange, addMonths, monthOf, parseDate, diffDays, ddayInfo, fmtDateUTC, uid, numOrNull, textOrNull, fmtPct,
   memberName, ownerName, processImageSquare, isLikelyImageFile, photoErrorMessage, dateInputHTML, timeInputHTML, enableDragSort, reorderSubset,
-  addDays, eventSpanDays, eventCovers, eventEndDate, HOLIDAYS,
+  addDays, eventSpanDays, eventCovers, eventEndDate, HOLIDAYS, visibleAppliances, hiddenApplianceIds,
 } from './util.js';
 import { renderPolaroid, exportPolaroidPng } from './polaroid.js';
 import {
@@ -69,7 +69,8 @@ function planItemsByDay(state, month) {
     if (r.status === 'cancel_planned' && sub && sub.cancel_effective_on && !isRecurringEntryDone(r, 'cancel', sub.cancel_effective_on)) add(sub.cancel_effective_on, `${r.name} 해지`, 'plan');
   }
   for (const c of state.consumables) if (c.care_type === 'fabric' && c.next_due_on) add(c.next_due_on, `${c.name} 세탁`, 'plan');
-  for (const ap of state.appliances) {
+  // v1.2.16: 숨긴 가전 4종(정수기·찜기·휴지통·큐커)은 달력 예정에도 넣지 않는다
+  for (const ap of visibleAppliances(state)) {
     if (ap.status !== 'active') continue;
     for (const tk of (ap.tasks || [])) if (tk.next_due_on) add(tk.next_due_on, `${ap.kind} ${tk.name}`, 'plan');
   }
@@ -77,10 +78,12 @@ function planItemsByDay(state, month) {
   for (const b of state.utility_bills) if (b.due_date && !isBillPaid(state, b)) add(b.due_date, `${b.billing_month} 관리비 납부`, 'plan');
   for (const r of state.reminders) if (!r.done && r.due_date && r.kind !== 'benefit' && r.kind !== 'season') add(r.due_date, r.title, 'plan');
   if (state.profile.child_stage === 'pregnant' && state.profile.expected_due_date) add(state.profile.expected_due_date, '출산예정일', 'plan');
-  // 로봇청소기 자동 청소 루틴 (활성)
+  // 로봇청소기 자동 청소 루틴 (활성 · 숨긴 가전은 교체 체인까지 제외)
   const { start } = monthRange(month);
+  const hiddenApIds = hiddenApplianceIds(state);
   for (const rt of state.robot_routines) {
     if (!rt.is_active || !Array.isArray(rt.days_of_week)) continue;
+    if (hiddenApIds.has(rt.appliance_id)) continue;
     const ap = state.appliances.find(a => a.id === rt.appliance_id);
     if (ap && ap.status !== 'active') continue;
     for (let d = 1; d <= days; d++) {

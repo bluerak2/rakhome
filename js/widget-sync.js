@@ -11,9 +11,9 @@ export const WIDGET_SYNC_DEBOUNCE_MS = 800;
 export const WIDGET_PAYLOAD_VERSION = 1;
 
 // 대표 D-day 로 뽑을 유형 (오늘 일정은 일정 줄에서 따로 센다)
-export const WIDGET_DDAY_TYPES = ['care', 'bill', 'payment', 'maturity', 'cancel', 'reminder', 'expiry', 'leave', 'edd'];
+export const WIDGET_DDAY_TYPES = ['care', 'bill', 'payment', 'maturity', 'cancel', 'reminder', 'leave', 'edd']; // v1.2.16: expiry(냉장고 소비기한) 제거
 // 4일 일정 줄에 넣을 유형 (오늘 일정·휴직 시작/종료는 따로 챙긴다)
-export const WIDGET_DAY_ITEM_TYPES = ['bill', 'payment', 'maturity', 'cancel', 'expiry'];
+export const WIDGET_DAY_ITEM_TYPES = ['bill', 'payment', 'maturity', 'cancel'];
 
 export function resolveWidgetTheme(setting) {
   if (setting === 'dark') return 'dark';
@@ -27,7 +27,7 @@ export function resolveWidgetTheme(setting) {
 export function widgetHasData(state) {
   if (!state) return false;
   if (state.meta && state.meta.seed_loaded) return true;
-  for (const k of ['transactions', 'events', 'recurring', 'fridge', 'memories', 'shopping', 'consumables', 'home_care', 'utility_bills', 'leave_periods']) {
+  for (const k of ['transactions', 'events', 'recurring', 'memories', 'shopping', 'consumables', 'home_care', 'utility_bills', 'leave_periods']) {
     if (Array.isArray(state[k]) && state[k].length) return true;
   }
   return !!(state.incomes && Object.keys(state.incomes).length);
@@ -45,7 +45,7 @@ export function widgetShortStamp(full) {
 }
 
 // 4×2 '다가오는 4일' 위젯의 4행 — [{ date, label: '오늘'|'내일'|'화'…, summary: '일정 없음'|제목, count }]
-// 앱 내 미리보기(buildWidgetSnapshot)와 같은 기준: 그날 일정·휴직 시작/종료·결제·관리비·만기·해지·소비기한.
+// 앱 내 미리보기(buildWidgetSnapshot)와 같은 기준: 그날 일정·휴직 시작/종료·결제·관리비·만기·해지.
 export function widgetDays(state, today, ups) {
   const st = state || {};
   const list = ups || [];
@@ -69,7 +69,7 @@ export function widgetDays(state, today, ups) {
 }
 
 // 위젯에 그대로 그려질 요약 payload (순수 함수)
-// rows[0] = 하루 예산·남은 일수, rows[1] = 가까운 D-day, rows[2] = 오늘 일정·소비기한 (v1.2.2 호환 유지)
+// rows[0] = 하루 예산·남은 일수, rows[1] = 가까운 D-day, rows[2] = 오늘 일정 (v1.2.2 호환 유지 · v1.2.16: 소비기한 제거)
 export function buildWidgetPayload(state, opts = {}) {
   const today = opts.today || todayKST();
   const settings = (state && state.settings) || {};
@@ -84,7 +84,7 @@ export function buildWidgetPayload(state, opts = {}) {
       remaining: null, remaining_text: '앱을 열어 확인',
       per_day: null, left_days: null, per_day_text: '하루 예산 —',
       dday: null, dday_text: '가까운 일정 —',
-      today_events: 0, expiry_count: 0, today_text: '앱을 열어 확인',
+      today_events: 0, today_text: '앱을 열어 확인',
       rows: ['하루 예산 —', '가까운 일정 —', '앱을 열어 확인'],
       days: widgetDays(state || {}, today, []),
       todaySpend: 0, todaySpendText: '0원',
@@ -98,8 +98,6 @@ export function buildWidgetPayload(state, opts = {}) {
   const hs = getHomeSummary(state);
   const ups = getUpcoming(state, today);
   const todayEvents = ups.filter(u => u.type === 'event').length;
-  // 홈 '소비기한' 요약과 같은 기준: 앞으로 3일 안에 오는(지난 것 포함) 소비기한
-  const expiryCount = ups.filter(u => u.type === 'expiry' && u.dday && u.dday.days <= 3).length;
   const next = ups.find(u => u.dday && u.dday.days >= 0 && WIDGET_DDAY_TYPES.includes(u.type) && !isFrequentCare(u));
   const dday = next ? {
     type: next.type,
@@ -109,7 +107,7 @@ export function buildWidgetPayload(state, opts = {}) {
   } : null;
   const ddayText = dday ? `${dday.title} ${dday.label}` : '임박한 일정 없음';
   const perDayText = `하루 ${fmtWon(hs.perDay)} · ${hs.leftDays}일`;
-  const todayText = `일정 ${todayEvents} · 소비기한 ${expiryCount}건`;
+  const todayText = `일정 ${todayEvents}건`;
   const days = widgetDays(state, today, ups);
   const todaySpend = hs.sums.byDay[today] ? hs.sums.byDay[today].exp : 0;
   const budgetTotal = hs.livingBudget || 0;
@@ -152,7 +150,7 @@ export function buildWidgetPayload(state, opts = {}) {
     remaining: hs.remaining, remaining_text: fmtWon(hs.remaining),
     per_day: hs.perDay, left_days: hs.leftDays, per_day_text: perDayText,
     dday, dday_text: ddayText,
-    today_events: todayEvents, expiry_count: expiryCount, today_text: todayText,
+    today_events: todayEvents, today_text: todayText,
     rows: [perDayText, ddayText, todayText],
     days, todaySpend, todaySpendText: fmtWon(todaySpend),
     budgetTotal, budgetPct, dailyRemain, budgetLine1, budgetLine2,

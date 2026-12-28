@@ -201,7 +201,7 @@ textarea.input { min-height: 72px; resize: vertical; line-height: 1.4; }
 .summary-row { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 4px 2px; border: 0; border-bottom: 1px solid var(--line); background: transparent; text-align: left; }
 .summary-row:last-child { border-bottom: 0; }
 .summary-ico { width: 28px; height: 28px; border-radius: 8px; background: var(--card2); display: flex; align-items: center; justify-content: center; font-size: 14px; flex: none; }
-.summary-text { flex: 1; min-width: 0; font-size: 13.5px; font-weight: 600; }
+.summary-text { flex: 1; min-width: 0; font-size: 13.5px; font-weight: 600; word-break: keep-all; overflow-wrap: break-word; } /* v1.2.16: 320px 홈 요약 줄 한글 단어 중간 줄바꿈 방지 */
 .summary-text .st-title { font-weight: 800; font-size: 12.5px; color: var(--muted); display: block; }
 .summary-arrow { color: var(--muted); font-size: 14px; flex: none; }
 .dday-badges { display: flex; flex-wrap: nowrap; align-items: center; gap: 6px; overflow: hidden; }
@@ -348,11 +348,7 @@ html[data-theme="dark"] .care-toggle.done .care-box { color: #052E16; }
 .sub-card { border-left: 3px solid var(--accent); }
 .timeline-month { font-size: 12px; font-weight: 800; color: var(--muted); margin: 10px 2px 4px; }
 
-/* ── 냉장고 ─────────────────────────────── */
-.fridge-row { padding: 8px 10px; }
-.fridge-row .item-head { align-items: center; }
-.item-actions { display: flex; gap: 8px; margin-top: 6px; }
-.item-actions .btn { flex: 1; min-height: 44px; }
+/* ── 케어(세탁 버튼 줄) ─────────────────────────────── */
 .stock-controls { display: flex; gap: 8px; margin-top: 6px; }
 .stock-controls .btn { flex: 1; min-height: 44px; }
 
@@ -395,7 +391,7 @@ html[data-theme="dark"] .toast .toast-btn { color: #B43F48; }
 
 /* ── 하단 탭/FAB ─────────────────────────────── */
 .bottomnav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; background: var(--card); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom, 0px); }
-.bottomnav-inner { max-width: 1120px; margin: 0 auto; display: grid; grid-template-columns: repeat(5, 1fr); height: var(--tabbar); }
+.bottomnav-inner { max-width: 1120px; margin: 0 auto; display: grid; grid-template-columns: repeat(4, 1fr); height: var(--tabbar); } /* v1.2.16: 하단 4탭 균등 배치 */
 .nav-btn { border: 0; background: transparent; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 48px; color: var(--muted); font-size: 11px; font-weight: 700; padding: 0; }
 .nav-btn .nav-ico { font-size: 18px; line-height: 1; filter: grayscale(1); opacity: .65; }
 .nav-btn.active { color: var(--accent-text); }

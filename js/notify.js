@@ -1,18 +1,18 @@
 // 락홈 v1.2.1 — 알림(네이티브 Android RakHomeNotify 다리 + 웹 Notification 폴백)
 // · 설정 → 알림: 권한 상태·켜기·테스트·항목별 토글
-// · buildReminderPlan: 앞으로 7일의 분리수거·정기케어 / 결제·만기·해지 / 냉장고 소비기한 / 달력 일정 / 저녁 지출 기록
+// · buildReminderPlan: 앞으로 7일의 분리수거·정기케어 / 결제·만기·해지 / 달력 일정 / 저녁 지출 기록 (v1.2.16: 냉장고 소비기한 알림 제거)
 // · 조용한 시간: 22:00~08:00 사이에는 자동 알림을 잡지 않는다.
-import { todayKST, addDays, fmtWon, fridgeEffectiveExpiry, KST_OFFSET_MS } from './util.js';
+import { todayKST, addDays, fmtWon, KST_OFFSET_MS, visibleAppliances } from './util.js';
 import { isRecurringEntryDone, isBillPaid } from './engine.js';
 
 export const NOTIFY_PREF_META = [
   { key: 'care', label: '분리수거·정기 케어', hint: '당일 09:00' },
   { key: 'payment', label: '결제·만기·해지일', hint: 'D-3·당일 09:00' },
-  { key: 'fridge', label: '냉장고 소비기한', hint: 'D-1·당일 09:00' },
   { key: 'schedule', label: '오늘 일정 요약', hint: '당일 08:30' },
   { key: 'evening', label: '저녁 지출 기록', hint: '매일 21:00' },
 ];
-export const NOTIFY_PREF_DEFAULTS = { care: true, payment: true, fridge: true, schedule: true, evening: false };
+// v1.2.16: 냉장고 소비기한 알림 제거 — 기존 기기에 저장된 notify_prefs.fridge 값은 지우지 않고 무시한다
+export const NOTIFY_PREF_DEFAULTS = { care: true, payment: true, schedule: true, evening: false };
 export const NOTIFY_QUIET_START = 22; // 22:00 ~ 08:00 조용한 시간
 export const NOTIFY_QUIET_END = 8;
 
@@ -113,7 +113,7 @@ export function buildReminderPlan(state, nowMs = Date.now(), horizonDays = 7) {
     const addCare = (date, name) => { if (!date || !set.has(date) || !name) return; (care[date] = care[date] || []).push(name); };
     for (const hc of (state.home_care || [])) if (hc.next_due_on) addCare(hc.next_due_on, hc.name || hc.group_name);
     for (const c of (state.consumables || [])) if (c.care_type === 'fabric' && c.next_due_on) addCare(c.next_due_on, `${c.name} 세탁`);
-    for (const ap of (state.appliances || [])) if (ap.status === 'active') for (const tk of (ap.tasks || [])) if (tk.next_due_on) addCare(tk.next_due_on, `${ap.kind || ap.name || '가전'} ${tk.name}`);
+    for (const ap of visibleAppliances(state)) if (ap.status === 'active') for (const tk of (ap.tasks || [])) if (tk.next_due_on) addCare(tk.next_due_on, `${ap.kind || ap.name || '가전'} ${tk.name}`);
     for (const date of Object.keys(care)) push(`care-${date}`, date, 9, 0, '오늘 분리수거·정기 케어', shortList(care[date]));
   }
 
@@ -144,22 +144,7 @@ export function buildReminderPlan(state, nowMs = Date.now(), horizonDays = 7) {
     for (const date of Object.keys(d3Map)) push(`pay-d3-${date}`, date, 9, 0, 'D-3 결제·만기 예정', shortList(d3Map[date]));
   }
 
-  // 3) 냉장고 소비기한 — D-1 및 당일 09:00 (하루 1건 요약)
-  if (prefs.fridge) {
-    const dayMap = {}, d1Map = {};
-    for (const f of (state.fridge || [])) {
-      if (f.status !== 'active') continue;
-      const eff = fridgeEffectiveExpiry(f);
-      if (!eff) continue;
-      if (set.has(eff)) (dayMap[eff] = dayMap[eff] || []).push(f.name);
-      const d1 = addDays(eff, -1);
-      if (d1 && set.has(d1)) (d1Map[d1] = d1Map[d1] || []).push(f.name);
-    }
-    for (const date of Object.keys(dayMap)) push(`fridge-${date}`, date, 9, 0, `소비기한 오늘까지 ${dayMap[date].length}개`, shortList(dayMap[date]));
-    for (const date of Object.keys(d1Map)) push(`fridge-d1-${date}`, date, 9, 0, `소비기한 내일까지 ${d1Map[date].length}개`, shortList(d1Map[date]));
-  }
-
-  // 4) 달력 일정 — 당일 08:30 요약
+  // 3) 달력 일정 — 당일 08:30 요약
   if (prefs.schedule) {
     const evMap = {};
     for (const ev of (state.events || [])) {
@@ -169,7 +154,7 @@ export function buildReminderPlan(state, nowMs = Date.now(), horizonDays = 7) {
     for (const date of Object.keys(evMap)) push(`schedule-${date}`, date, 8, 30, `오늘 일정 ${evMap[date].length}개`, shortList(evMap[date]));
   }
 
-  // 5) 저녁 지출 기록 — 기본 꺼짐(선택), 매일 21:00
+  // 4) 저녁 지출 기록 — 기본 꺼짐(선택), 매일 21:00
   if (prefs.evening) {
     const txs = state.transactions || [];
     for (const date of dates) {

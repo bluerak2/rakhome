@@ -1,7 +1,7 @@
 // 계산 엔진 — 고정 총액·가용·배분 추천(§4·§5)·D-day·케어 임박·로봇청소기 다음 청소
 import {
   todayKST, currentMonthKST, parseDate, addDays, diffDays, daysInMonth, monthRange, monthOf,
-  ddayInfo, uid, fmtWon, fmtMan, fridgeEffectiveExpiry, openedShelfDaysFor, memberName,
+  ddayInfo, uid, fmtWon, fmtMan, memberName, visibleAppliances, hiddenApplianceIds,
   eventCovers, eventEndDate, eventSpanDays,
 } from './util.js';
 
@@ -561,15 +561,6 @@ export function getUpcoming(state, today) {
       if (!isRecurringEntryDone(r, 'cancel', sub.cancel_effective_on)) push({ id: `cancel-${r.id}`, type: 'cancel', title: `${r.name} 해지 예정`, date: sub.cancel_effective_on, sub: '해지 예정일', ref: r.id });
     }
   }
-  // 냉장고 소비기한 (개봉 시 단축된 유효 소비기한 우선)
-  for (const f of state.fridge) {
-    if (f.status !== 'active') continue;
-    const eff = fridgeEffectiveExpiry(f);
-    if (!eff) continue;
-    const opened = !!f.opened_at;
-    const sub = opened ? `개봉 ${f.opened_at} · 개봉 후 ${f.opened_shelf_days != null ? f.opened_shelf_days : (openedShelfDaysFor(f.name) || '원래 기한 유지')}일 기준` : (f.quantity || (f.location === 'freezer' ? '냉동' : f.location === 'room' ? '실온' : '냉장'));
-    push({ id: `fridge-${f.id}`, type: 'expiry', title: f.name, date: eff, sub, ref: f.id, opened });
-  }
   // 세탁(패브릭) — v1.2.15 소모품 기능 제거 후에도 기존 consumables 배열의 fabric 항목만 사용한다
   //  (예전 stock·cycle 항목은 데이터에 남아 있어도 집계하지 않는다)
   for (const c of state.consumables) {
@@ -577,8 +568,8 @@ export function getUpcoming(state, today) {
       push({ id: `cons-${c.id}`, type: 'care', title: `${c.name} 세탁`, date: c.next_due_on, sub: c.assignee || '공동', ref: c.id, careKey: `cons-${c.id}`, cycleDays: c.cycle_days != null ? Number(c.cycle_days) : null });
     }
   }
-  // 가전 케어 작업 (활성 가전만 — 교체된 이전 모델 자동 제외)
-  for (const ap of state.appliances) {
+  // 가전 케어 작업 (활성 가전만 — 교체된 이전 모델 자동 제외 · v1.2.16: 숨긴 가전 4종 제외)
+  for (const ap of visibleAppliances(state)) {
     if (ap.status !== 'active') continue;
     for (const tk of (ap.tasks || [])) {
       if (tk.next_due_on) push({ id: `ap-${tk.id}`, type: 'care', title: `${ap.kind} · ${tk.name}`, date: tk.next_due_on, sub: ap.brand || '가전', ref: ap.id, careKey: `ap-${tk.id}`, cycleDays: tk.cycle_days != null ? Number(tk.cycle_days) : null });
@@ -624,7 +615,7 @@ export function getUpcoming(state, today) {
 
 // v1.2.10 — 자주 돌아오는 주간 이하(7일 이하) 반복 케어는 임박 D-day 목록·③ 임박 D-day 위젯에서 제외한다.
 //  · 분리수거 배출(7일)처럼 항상 7일 안에 다시 오는 항목이 "임박" 자리를 차지하지 않게.
-//  · cycleDays 가 없는(null) 일회성 항목·14일 이상 주기(욕실 청소 등)·관리비·생일·휴직·소비기한·결제·만기·리마인더는 그대로 유지.
+//  · cycleDays 가 없는(null) 일회성 항목·14일 이상 주기(욕실 청소 등)·관리비·생일·휴직·결제·만기·리마인더는 그대로 유지. (v1.2.16: 소비기한 항목 제거)
 //  · 케어 목록·홈 '임박' 시트·달력·알림은 getUpcoming 원본을 그대로 써서 영향 없음.
 export function isFrequentCare(u) {
   return !!(u && u.type === 'care' && u.cycleDays != null && Number(u.cycleDays) <= 7);
@@ -642,7 +633,9 @@ export function getCareSummary(state, today) {
   const fabricIds = new Set(state.consumables.filter(c => c && c.care_type === 'fabric').map(c => c.id));
   for (const l of state.consumable_logs) if (l.action === 'replace' && fabricIds.has(l.consumable_id) && monthOf(l.logged_on) === month) monthDone++;
   for (const l of state.home_care_logs) if (monthOf(l.done_on) === month) monthDone++;
-  for (const l of state.appliance_logs) if (monthOf(l.done_on) === month) monthDone++;
+  // v1.2.16: 숨긴 가전 4종(모델 교체로 이어진 새 id 포함)의 완료 로그는 '끝낸 일'에 세지 않는다
+  const hiddenApIds = hiddenApplianceIds(state);
+  for (const l of state.appliance_logs) if (monthOf(l.done_on) === month && !hiddenApIds.has(l.appliance_id)) monthDone++;
   return { care, dueSoon, todayCare, monthDone, all: [...care].sort((a, b) => (a.dday ? a.dday.days : -999) - (b.dday ? b.dday.days : -999)) };
 }
 
@@ -651,8 +644,10 @@ export function getNextRobotRun(state, today) {
   const t = today || todayKST();
   const nowHM = new Date(Date.now() + 9 * 3600e3).toISOString().slice(11, 16);
   let best = null;
+  const hiddenApIds = hiddenApplianceIds(state);
   for (const r of state.robot_routines) {
     if (r.is_active === false) continue;
+    if (hiddenApIds.has(r.appliance_id)) continue; // v1.2.16: 숨긴 가전(교체 체인 포함)의 루틴 제외
     const ap = state.appliances.find(a => a.id === r.appliance_id);
     if (ap && ap.status !== 'active') continue;
     if (!Array.isArray(r.days_of_week) || !r.days_of_week.length) continue;
@@ -693,11 +688,11 @@ export function getHomeSummary(state) {
 // 미확인 항목 수
 export function getMissingCount(state) {
   let n = getFixedSummary(state).missingFieldCount;
-  for (const ap of state.appliances) {
+  // v1.2.16: 숨긴 가전 4종·냉장고 확인 필요 항목은 미확인 건수에서 제외
+  for (const ap of visibleAppliances(state)) {
     if (ap.status === 'active' && (!ap.model_confirmed)) n++;
     if (ap.status === 'active') for (const tk of (ap.tasks || [])) if (tk.cycle_days == null) n++;
   }
-  for (const f of state.fridge) if (f.needs_check) n++;
   for (const t of state.transactions) if (t.needs_check && monthOf(t.entry_date) >= currentMonthKST()) n++;
   return n;
 }

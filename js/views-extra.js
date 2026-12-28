@@ -1,7 +1,7 @@
 // 보조 서랍(집 관리 수첩·경조사·혜택·계절·만기·합의 보드·진료 메모·목표) · 설정 · 혜택 매칭 · 경제지표 · PIN
 import {
   esc, fmtWon, fmtMan, todayKST, currentMonthKST, prettyDate, ddayInfo, ddayChip, uid, textOrNull, numOrNull,
-  sha256Hex, downloadText, readFileText, processImageSquare, processImageCover, isLikelyImageFile, photoErrorMessage, dateInputHTML, APP_VERSION, memberName, memberInitial,
+  sha256Hex, downloadText, readFileText, processImageSquare, processImageCover, isLikelyImageFile, photoErrorMessage, dateInputHTML, APP_VERSION, memberName, memberInitial, visibleAppliances,
 } from './util.js';
 import { computeAllocation, getFixedSummary, applyAllocation, getMacro, getLatestMacro, hasManualMacro, regimeOf, REGIME_LABEL, STAGE_LABEL, WORK_LABEL, HOUSING_LABEL } from './engine.js';
 import { openSheet, closeSheet, toast, confirmSheet, resetSheetHistory } from './ui.js';
@@ -23,7 +23,7 @@ export const IMPORT_MODE_HINTS = {
 };
 export function importModeHint(mode) { return IMPORT_MODE_HINTS[mode === 'replace' ? 'replace' : 'merge']; }
 export function openRoutineSheet(state, ctx) {
-  const robot = state.appliances.find(a => a.status === 'active' && (a.kind || '').includes('로봇청소기'));
+  const robot = visibleAppliances(state).find(a => a.status === 'active' && (a.kind || '').includes('로봇청소기'));
   _openRoutineSheet(state, ctx, robot ? robot.id : null, null);
 }
 
@@ -78,11 +78,10 @@ function searchScroll(sel, openDetails = false) {
 }
 
 const SEARCH_INDEX = [
-  // 하단 5탭
+  // 하단 4탭 (v1.2.16: 냉장고 탭 제거)
   { id: 'tab-home', name: '홈', path: '하단 탭', icon: 'home', kw: ['홈', '대시보드', '생활비', '남은 생활비', '예산'], run: (ctx) => searchGoTab(ctx, 'home') },
   { id: 'tab-calendar', name: '달력', path: '하단 탭', icon: 'calendar', kw: ['달력', '캘린더', '일정', '월간'], run: (ctx) => searchGoTab(ctx, 'calendar') },
   { id: 'tab-assets', name: '자산', path: '하단 탭', icon: 'wallet', kw: ['자산', '돈', '재산', '급여', '월급', '예산'], run: (ctx) => searchGoTab(ctx, 'assets') },
-  { id: 'tab-fridge', name: '냉장고', path: '하단 탭', icon: 'fridge', kw: ['냉장고', '유통기한', '소비기한', '음식', '식재료'], run: (ctx) => searchGoTab(ctx, 'fridge') },
   { id: 'tab-care', name: '케어', path: '하단 탭', icon: 'broom', kw: ['케어', '집안일', '관리'], run: (ctx) => searchGoTab(ctx, 'care') },
   // 추가·입력
   { id: 'tx-add', name: '지출·수입 추가', path: '달력 › 가계부', icon: 'payment', kw: ['지출', '수입', '가계부', '쓰기', '기록', '영수증', '결제', '추가'], run: (ctx) => { if (ctx && ctx.openTxSheet) ctx.openTxSheet({ date: todayKST() }); } },
@@ -125,13 +124,11 @@ const SEARCH_INDEX = [
   { id: 'stock', name: '주식·투자', path: '자산 › 이번 달 › 주식', icon: 'chart', kw: ['주식', '투자', 'isa', 'cma', '잔고', '수익률', '나무증권'], run: (ctx) => searchGoTab(ctx, 'assets', { assets_segment: 'month' }, () => searchScroll('#stock-card', true)) },
   { id: 'fixed', name: '고정지출·구독', path: '자산 › 고정지출', icon: 'wallet', kw: ['고정', '고정지출', '구독', '정기결제', '자동이체'], run: (ctx) => searchGoTab(ctx, 'assets', { assets_segment: 'fixed' }) },
   { id: 'timeline', name: '만기 타임라인', path: '자산 › 만기·해지', icon: 'hourglass', kw: ['만기', '갱신', '타임라인', '해지', '재계약'], run: (ctx) => searchGoTab(ctx, 'assets', { assets_segment: 'timeline' }) },
-  // 냉장고·생활
-  { id: 'banchan', name: '반찬 플래너', path: '냉장고 › 반찬', icon: 'leaf', kw: ['반찬', '메뉴', '플래너', '요리', '레시피'], run: (ctx) => { import('./banchan.js').then(m => m.openBanchanPlanner(store().state, ctx)); } },
-  { id: 'meal', name: '식단·칼로리', path: '냉장고 › 식단', icon: 'leaf', kw: ['식단', '칼로리', '식사', '기록'], run: (ctx) => searchGoTab(ctx, 'fridge', { fridge_filter: 'all' }) },
+  // 홈·자동 청소 (v1.2.16: 냉장고 › 반찬·식단 항목 제거)
   { id: 'routine', name: '로봇 청소 루틴', path: '홈 › 자동 청소', icon: 'clock', kw: ['로봇', '루틴', '자동청소', '자동 청소', 'smartthings'], run: (ctx) => openRoutineSheet(store().state, ctx) },
 ];
 const SEARCH_BY_ID = Object.fromEntries(SEARCH_INDEX.map(x => [x.id, x]));
-const SEARCH_QUICK = ['budget', 'reminders', 'supplements', 'bill-analysis', 'banchan', 'gifts'];
+const SEARCH_QUICK = ['budget', 'reminders', 'supplements', 'bill-analysis', 'gifts'];
 
 function searchScore(it, q) {
   const name = searchNorm(it.name);

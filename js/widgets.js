@@ -332,17 +332,17 @@ export function buildWidgetSnapshot(state) {
       if (l.start_date === ds) items.push({ kind: 'leave', title: `${memberName(state.profile, l.member)} ${LEAVE_KIND_LABEL[l.kind] || '휴직'} 시작` });
       if (l.end_date === ds) items.push({ kind: 'leave', title: `${memberName(state.profile, l.member)} ${LEAVE_KIND_LABEL[l.kind] || '휴직'} 종료` });
     }
-    for (const u of ups) if (u.date === ds && ['bill', 'payment', 'maturity', 'cancel', 'expiry'].includes(u.type)) items.push({ kind: u.type, title: compactWidgetTitle(u.title) });
+    for (const u of ups) if (u.date === ds && ['bill', 'payment', 'maturity', 'cancel'].includes(u.type)) items.push({ kind: u.type, title: compactWidgetTitle(u.title) });
     days.push({ date: ds, label: i === 0 ? '오늘' : i === 1 ? '내일' : weekdayKR(ds), items: items.slice(0, 3), more: Math.max(0, items.length - 3) });
   }
-  // 임박 D-day (관리비·휴직·소비기한·생리/가임기·케어) — v1.2.10: 주간 이하(7일 이하) 반복 케어(분리수거 등)는 제외
+  // 임박 D-day (관리비·휴직·생리/가임기·케어) — v1.2.10: 주간 이하(7일 이하) 반복 케어(분리수거 등)는 제외 · v1.2.16: 소비기한 제외
   const urgent = [];
   for (const u of ups) {
     if (u.noDate) continue;
     if (!u.dday) continue;
     if (isFrequentCare(u)) continue;
     if (u.dday.days < 0 || u.dday.days > 21) continue;
-    if (['payment', 'maturity', 'cancel', 'bill', 'leave', 'expiry', 'care', 'edd'].includes(u.type)) urgent.push({ type: u.type, title: compactWidgetTitle(u.title), date: u.date, label: u.dday.label, days: u.dday.days });
+    if (['payment', 'maturity', 'cancel', 'bill', 'leave', 'care', 'edd'].includes(u.type)) urgent.push({ type: u.type, title: compactWidgetTitle(u.title), date: u.date, label: u.dday.label, days: u.dday.days });
   }
   const cyc = state.cycles || { periods: [], pills: [], ovulations: [], luteal: 14 };
   const an = computeCycleAnalysis({ periods: cyc.periods, pills: cyc.pills, ovulations: cyc.ovulations, luteal: cyc.luteal, today });

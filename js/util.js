@@ -1,6 +1,6 @@
 // 공통 유틸 — 날짜(KST 기준), 금액 포맷, DOM/파일 도우미
 import { iconSvg } from './icons.js';
-export const APP_VERSION = '1.2.15';
+export const APP_VERSION = '1.2.16';
 
 // ── 대칭 호칭 — 고정 '본인/아내' 없이 설정한 표시 이름을 모든 화면에서 사용 ──
 export const DEFAULT_MEMBER_NAMES = { me: 'A', wife: 'B', shared: '공동' };
@@ -374,24 +374,30 @@ export async function processImageCover(file, maxW = 720, maxH = 720, quality = 
 
 export function clamp(n, min, max) { return Math.max(min, Math.min(max, n)); }
 
-// ── 냉장고 개봉 후 소비기한 단축 (일반 권장 기준 · 제품 표시 우선) ──
-export function openedShelfDaysFor(name) {
-  const n = String(name || '');
-  if (/멸균우유|일반우유|우유|두유/.test(n)) return 3;
-  if (/요거트/.test(n)) return 5;
-  if (/통조림|캔/.test(n)) return 2;
-  if (/소스|양념|고추장|쌈장|쯔유|간장|식초|들기름|참기름|오일/.test(n)) return null; // 원래 소비기한 유지(사용자 설정 가능)
-  return null;
+// ── v1.2.16: 숨긴 가전 4종(코웨이 정수기·KULAB 찜기·더롤 휴지통·삼성 큐커) ──────────────
+// 사용자가 "정수기·찜기·휴지통·큐커는 그냥 없애줘"라고 정해 화면·집계·알림·달력·검색·OCR·위젯에서 뺀다.
+// 기존 데이터(appliances·appliance_logs·fridge·banchan·meal_notes)는 백업·2인 동기화 호환을 위해 삭제하지 않고 보존한다.
+export const HIDDEN_APPLIANCE_IDS = Object.freeze(['ap-coway', 'ap-steamer', 'ap-troll', 'ap-cooker']);
+// 숨긴 가전을 예전 버전에서 '모델 교체'했다면 새 id(replaced_by_id)로 이어진 체인까지 함께 숨긴다
+export function hiddenApplianceIds(state) {
+  const set = new Set(HIDDEN_APPLIANCE_IDS);
+  const list = (state && state.appliances) || [];
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const a of list) {
+      if (a && set.has(a.id) && a.replaced_by_id && !set.has(a.replaced_by_id)) { set.add(a.replaced_by_id); grew = true; }
+    }
+  }
+  return set;
 }
-export function fridgeEffectiveExpiry(f) {
-  if (!f) return null;
-  if (!f.opened_at) return f.expires_on || null;
-  const days = f.opened_shelf_days != null && f.opened_shelf_days !== '' ? Number(f.opened_shelf_days) : openedShelfDaysFor(f.name);
-  if (!days) return f.expires_on || null;
-  const byOpen = addDays(f.opened_at, days);
-  if (!byOpen) return f.expires_on || null;
-  if (!f.expires_on) return byOpen;
-  return byOpen < f.expires_on ? byOpen : f.expires_on;
+export function isHiddenApplianceId(id, state = null) {
+  return state ? hiddenApplianceIds(state).has(id) : HIDDEN_APPLIANCE_IDS.includes(id);
+}
+export function isHiddenAppliance(ap, state = null) { return !!ap && isHiddenApplianceId(ap.id, state); }
+export function visibleAppliances(state) {
+  const hidden = hiddenApplianceIds(state);
+  return ((state && state.appliances) || []).filter(ap => ap && !hidden.has(ap.id));
 }
 export function numOrNull(v) {
   if (v === '' || v == null) return null;
@@ -541,7 +547,7 @@ if (typeof document !== 'undefined') {
       if (st.valid) {
         if (t.dataset.lastGood !== st.v) {
           t.dataset.lastGood = st.v;
-          // 달력 선택과 같은 '날짜 확정' 알림 (식단 날짜 전환·폴라로이드 미리보기 등)
+          // 달력 선택과 같은 '날짜 확정' 알림 (예: 폴라로이드 미리보기 등)
           t.dispatchEvent(new Event('change', { bubbles: true }));
         }
       } else if (!st.v) {

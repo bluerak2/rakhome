@@ -1,19 +1,19 @@
 // 전 탭 공통 📷 사진으로 추가 — Tesseract.js 온디맨드 로컬 OCR(CDN) + 텍스트 붙여넣기 폴백 + 확인·수정 시트
 // 향후 Gemini Vision 프록시(supabase/functions/vision-scan) 연동 슬롯: recognizeWithGeminiProxy()
 import {
-  esc, fmtWon, todayKST, currentMonthKST, uid, textOrNull, numOrNull, prettyDate, monthRange, memberName, dateInputHTML,
+  esc, fmtWon, todayKST, currentMonthKST, uid, textOrNull, numOrNull, prettyDate, monthRange, memberName, dateInputHTML, visibleAppliances,
 } from './util.js';
 import { openSheet, closeSheet, toast, confirmSheet, resetSheetHistory } from './ui.js';
 import {
-  parseBillText, parseReceiptText, parseExpiryText, parseLabelText, parseCheckupText, parsePayslipText, parsePaymentLog, parseStockText, BILL_ITEM_NAMES,
+  parseBillText, parseReceiptText, parseLabelText, parseCheckupText, parsePayslipText, parsePaymentLog, parseStockText, BILL_ITEM_NAMES,
 } from './parsers.js';
 import { ensureCategory, monthlyAmount } from './engine.js';
 import { lookupModel as lookupCareModel } from './tabs-care.js';
 import { KEYWORD_ALIASES } from './categories.js';
 
 const TESS_CDN = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
+// v1.2.16: 냉장고(식품·유통기한) OCR 대상 제거 — 6종
 const TARGETS = [
-  { id: 'food', icon: '🧊', label: '식품 · 유통기한', sub: '품목명·소비기한' },
   { id: 'label', icon: '🏷️', label: '가전 모델명 라벨', sub: '브랜드·모델명' },
   { id: 'receipt', icon: '🧾', label: '결제·영수증 (다건)', sub: '카드 내역·결제알림·영수증 → 가계부에 한꺼번에' },
   { id: 'bill', icon: '🏠', label: '아파트아이 관리비 (최대 8장)', sub: '겹친 항목 합치기·분석·가계부 연결' },
@@ -64,7 +64,6 @@ export async function recognizeWithGeminiProxy(endpoint, anonKey, file) {
 
 function parseByTarget(target, text) {
   switch (target) {
-    case 'food': return parseExpiryText(text);
     case 'label': return parseLabelText(text);
     case 'receipt': return parsePaymentLog(text);
     case 'bill': return parseBillText(text);
@@ -191,7 +190,6 @@ const INPUT = (id, label, value, opts = {}) => {
 
 // ── 결과 확인·수정 시트 ───────────────────────────────
 export function openConfirmSheet(target, parsed, opts = {}) {
-  if (target === 'food') return confirmFood(parsed);
   if (target === 'label') return confirmLabel(parsed);
   if (target === 'receipt') return confirmReceipt(Array.isArray(parsed) ? parsed : []);
   if (target === 'bill') return confirmBill(parsed);
@@ -200,39 +198,10 @@ export function openConfirmSheet(target, parsed, opts = {}) {
   if (target === 'stock') return confirmStock(parsed);
 }
 
-function confirmFood(parsed) {
-  const flags = parsed.needs_check || [];
-  const html = `<div class="form-stack">
-    ${INPUT('sc-name', '품목명', parsed.name, { full: true, need: flags.includes('name'), ph: '예: 우유' })}
-    <div class="form-grid">
-      <div class="field"><label for="sc-loc">보관 위치</label><select class="input" id="sc-loc"><option value="fridge">냉장</option><option value="freezer">냉동</option><option value="room">실온</option></select></div>
-      ${INPUT('sc-exp', '소비기한', parsed.expires_on || '', { type: 'date', need: flags.includes('expires_on') })}
-      ${INPUT('sc-qty', '수량', parsed.quantity != null ? `${parsed.quantity}${parsed.unit || ''}` : '', { ph: '예: 2개' })}
-    </div>
-    <div class="tiny muted">인식이 애매한 칸은 비어 있어요 — 직접 입력하거나 비워 두고 저장해도 돼요.</div>
-  </div>`;
-  openSheet({
-    title: '식품 확인 · 저장', html, foot: '<button class="btn ghost auto" type="button" data-cancel>취소</button><button class="btn primary" type="button" data-save>저장</button>',
-    onMount(sheet) {
-      let busy = false;
-      sheet.querySelector('[data-cancel]').addEventListener('click', () => closeSheet(true));
-      sheet.querySelector('[data-save]').addEventListener('click', () => {
-        if (busy) return;
-        const name = textOrNull(sheet.querySelector('#sc-name').value);
-        if (!name) { toast('품목명을 입력해 주세요'); return; }
-        busy = true;
-        const st = store();
-        st.state.fridge.push({ id: uid('fr'), name, location: sheet.querySelector('#sc-loc').value, quantity: textOrNull(sheet.querySelector('#sc-qty').value), expires_on: textOrNull(sheet.querySelector('#sc-exp').value), memo: null, status: 'active', added_on: todayKST(), photo_path: null, needs_check: flags.includes('expires_on') || flags.includes('name') });
-        st.save('scan-food'); closeSheet(true); toast(`${name} 냉장고에 추가했어요`);
-      });
-    },
-  });
-}
-
 function confirmLabel(parsed) {
   const flags = parsed.needs_check || [];
   const st = store().state;
-  const active = st.appliances.filter(a => a.status === 'active');
+  const active = visibleAppliances(st).filter(a => a.status === 'active'); // v1.2.16: 숨긴 가전 4종 제외
   const html = `<div class="form-stack">
     <div class="form-grid">
       ${INPUT('sc-brand', '브랜드', parsed.brand || '', { need: flags.includes('brand') })}
