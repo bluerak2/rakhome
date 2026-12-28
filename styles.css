@@ -1,4 +1,4 @@
-/* 락홈(RakHome) v1.2.18 — 라이트(기본)·다크 · 코랄(기본)·에메랄드 포인트
+/* 락홈(RakHome) v1.2.19 — 라이트(기본)·다크 · 코랄(기본)·에메랄드 포인트
    폰트 2종 로컬 번들(OFL): 본문·숫자 Wanted Sans Variable · 날짜·화면 제목 전용 마루부리(MaruBuri) Bold (금액에는 사용 금지)
    타입 스케일 6단계 12 / 14 / 16 / 20 / 28 / 40px (최소 12px) · 그림자는 FAB만 · 라운드 10px · 목록은 구분선 */
 @font-face { font-family: "Wanted Sans"; src: url("./fonts/WantedSansVariable.woff2") format("woff2"); font-weight: 100 900; font-style: normal; font-display: swap; }
@@ -1059,4 +1059,67 @@ html[data-theme="dark"] .cal-cell.sel { background: var(--accent-soft); }
   .home-stack > .home-date, .home-stack > .alert, .home-stack > .dday-badges, .home-stack > .life-card, .home-stack > .couple-hero, .home-stack > .home-actions, .home-stack > .home-foot { grid-column: 1 / -1; }
   .home-stack > .home-list { grid-column: 2; }
   .home-stack > .home-money { grid-column: 1; grid-row: span 2; }
+}
+
+/* ══ v1.2.19 달력 정보량·즉시 확인 개편 ══════════════════════════════════════════
+   ① 상단 컴팩트: 화면 제목+월 이동 한 줄 · 요약 2줄 압축 · 요일/휴직 배지/범례 축소
+   ② 칸 정보량: 최대 2줄 칩(15px) + 제목 10자까지 유지 후 CSS ellipsis · 남는 칩은 +N · 금액은 줄이 남을 때만
+   ③ 주기 점(.cal-dots)을 날짜 숫자 바로 옆에 귀속 — 다음 칸 숫자와 혼선 0
+   ④ 오늘 원 글자색은 --on-accent로 고정(흐린 칸·일요일/공휴일/토요일보다 우선) — 4조합 AA
+   ⑤ 선택일 상세를 상단바 아래로 바로 노출(render의 revealSelectedDay) + 여백 축소 */
+.cal-stack { gap: 4px; }
+.cal-head-row { display: flex; align-items: center; justify-content: space-between; gap: 4px; min-width: 0; }
+.cal-head-row .page-head { flex: 1 1 auto; min-width: 0; margin: 0; padding: 0 2px; align-items: center; }
+.cal-head-row .cal-nav { padding: 0; gap: 4px; flex: none; }
+.cal-head-row .cal-nav .btn.icon { width: 44px; min-width: 44px; height: 44px; min-height: 44px; padding: 0; }
+.cal-nav-title { font-size: 20px; white-space: nowrap; line-height: 1.2; }
+.cal-nav-title .link-btn { margin-left: 4px; font-size: 14px; min-height: 44px; padding: 0 4px; }
+.summary-bar { padding: 0 2px 6px; gap: 6px; align-items: start; }
+.summary-bar .sb-cell { position: relative; min-width: 0; }
+.summary-bar .sb-label { font-size: 12px; line-height: 14px; }
+.summary-bar .sb-label.over { color: var(--danger-text); white-space: nowrap; }
+.summary-bar .sb-val { font-size: 16px; line-height: 20px; }
+.summary-bar .sb-sub { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); clip-path: inset(50%); white-space: nowrap; border: 0; }
+.cal-weekdays span { padding: 2px 0; }
+.cal-periods { margin: 0 0 2px; }
+.cal-period-badge { height: 24px; padding: 0 8px; gap: 5px; border-radius: 6px; }
+.cpb-dot { width: 6px; height: 6px; }
+.cal-cell { min-height: 58px; padding: 1px 1px 2px; gap: 0; }
+.cal-top { justify-content: flex-start; gap: 2px; min-height: 24px; }
+.cal-dots { gap: 2px; max-width: calc(100% - 26px); }
+.cal-chips { gap: 0; margin-top: 0; }
+.cal-chip { display: flex; align-items: center; gap: 0; height: 15px; line-height: 15px; padding: 0 1px; font-size: 12px; font-weight: 800; letter-spacing: -.05em; border-radius: 3px; overflow: hidden; white-space: nowrap; }
+.cci-t { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cal-chip .cal-more { flex: none; padding: 0 0 0 1px; line-height: 15px; font-size: 12px; font-weight: 800; letter-spacing: -.04em; color: inherit; opacity: .85; }
+.cal-top-more { flex: none; padding-left: 2px; font-size: 12px; font-weight: 800; line-height: 24px; letter-spacing: -.04em; color: var(--text-sub); white-space: nowrap; }
+.cal-more-line { flex: none; align-self: flex-end; line-height: 15px; padding: 0 2px; font-size: 12px; }
+.cal-bar { height: 15px; line-height: 15px; padding: 0 2px; letter-spacing: -.05em; }
+.cal-bar.bl { margin-left: -2px; padding-left: 2px; }
+.cal-bar.br { margin-right: -2px; padding-right: 2px; }
+.cal-amt { line-height: 14px; }
+.cal-legend { padding: 4px 2px 0; margin-top: 2px; line-height: 16px; }
+.cal-stack .detail-panel { margin-top: 2px; padding: 10px 12px; }
+.cal-stack .detail-head { margin-bottom: 2px; }
+.cal-stack .detail-panel .mt8 { margin-top: 4px; }
+/* 오늘 원 대비 — 흐린 칸(.out)·일요일/공휴일/토요일 색보다 오늘 글자색이 항상 이긴다 */
+.cal-cell.today .cal-d,
+.cal-cell.out.today .cal-d,
+.cal-cell.today .cal-d.sun, .cal-cell.today .cal-d.sat, .cal-cell.today .cal-d.hol,
+.cal-cell.out.today .cal-d.sun, .cal-cell.out.today .cal-d.sat, .cal-cell.out.today .cal-d.hol { color: var(--on-accent); }
+@media (min-width: 700px) { .cal-cell { min-height: 84px; } }
+@media (max-width: 360px) {
+  .cal-stack { gap: 3px; margin-top: -5px; }
+  .cal-nav-title { font-size: 16px; }
+  .summary-bar { padding-bottom: 4px; }
+  .summary-bar .sb-val { font-size: 14px; line-height: 18px; }
+  .cal-weekdays span { padding: 1px 0; }
+  .cal-period-badge { height: 22px; }
+  .cal-cell { min-height: 54px; padding: 1px 1px 1px; }
+  .cal-chip, .cal-bar { height: 14px; line-height: 14px; letter-spacing: -.06em; }
+  .cal-top { gap: 1px; }
+  .cal-d, .cal-cell.today .cal-d { width: 22px; min-width: 22px; height: 22px; line-height: 22px; }
+  .cal-top-more { padding-left: 0; font-size: 11px; letter-spacing: -.04em; }
+  .cal-periods { margin-bottom: 0; }
+  .cal-chip .cal-more { line-height: 14px; }
+  .cal-more-line { line-height: 14px; }
 }

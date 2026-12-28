@@ -17,7 +17,7 @@ import { openScanModal } from './scan.js';
 import { openBenefitsSheet } from './views-extra.js';
 import { computeCycleAnalysis, cycleCalendarMap } from './cycle.js';
 import { LEAVE_KIND_LABEL } from './engine.js';
-import { compactCalendarChipTitle, LONG_PERIOD_MIN_DAYS, leaveSpanDays, longLeaveBadges, isMultiDayEvent, isLongEvent, longEventBadges } from './widgets.js';
+import { calendarCellTitle, LONG_PERIOD_MIN_DAYS, leaveSpanDays, longLeaveBadges, isMultiDayEvent, isLongEvent, longEventBadges } from './widgets.js';
 
 export { HOLIDAYS } from './util.js';
 
@@ -168,17 +168,22 @@ export function calendarChipItems(state, date, data) {
   const { evMap, planMap, filter, leaveLayout: ll, profile, evLongStart, evLongEnd } = data;
   const items = [];
   const seen = new Set();
+  // v1.2.19(최종검수): 줄인 제목만으로 중복을 판정하면 '하늘 운동'·'바다 운동'처럼 칸 제목이 같아지는 다른 일정이 합쳐져 사라진다.
+  //  중복 키는 분류(cls)+원제목(full)으로 잡고, 예정과 일정의 같은 제목 병합(관리비 예정↔관리비 일정)만 유지한다.
+  const planTitles = new Set();
   const add = (it) => {
-    const key = String(it.title || '').replace(/\s+/g, '');
-    if (!key || seen.has(key)) return;
+    const short = String(it.title || '').replace(/\s+/g, '');
+    const key = `${it.cls}|${String(it.full || it.title).replace(/\s+/g, '')}`;
+    if (!short || seen.has(key) || (it.kind === 'event' && planTitles.has(short))) return;
     seen.add(key);
+    if (it.kind === 'plan') planTitles.add(short);
     items.push(it);
   };
   const ownerRank = { shared: 0, me: 1, wife: 2 };
   if (filter === 'all' || filter === 'plan') {
     for (const p of (planMap[date] || [])) {
       if (p.cls !== 'plan') continue;
-      add({ kind: 'plan', cls: 'plan', rank: 0, time: '', ownerRank: 0, title: compactCalendarChipTitle(p.label, profile, 3) || '예정', full: p.label });
+      add({ kind: 'plan', cls: 'plan', rank: 0, time: '', ownerRank: 0, title: calendarCellTitle(p.label, profile, 10) || '예정', full: p.label });
     }
   }
   if (filter === 'all' || filter === 'event') {
@@ -189,13 +194,13 @@ export function calendarChipItems(state, date, data) {
     for (const ev of evs) {
       // v1.2.8: 2~14일 연속 일정은 아래 '연속 바'가 그리고, 15일 이상 긴 기간은 아래 시작/끝 칩으로만 표시한다
       if (isMultiDayEvent(ev) || isLongEvent(ev)) continue;
-      add({ kind: 'event', cls: OWNER_CLASS[ev.owner] || 'shared', rank: ev.time ? 0 : 1, time: ev.time || '', ownerRank: ownerRank[ev.owner] ?? 1, title: compactCalendarChipTitle(ev.title, profile, 3), full: ev.title, timed: !!ev.time });
+      add({ kind: 'event', cls: OWNER_CLASS[ev.owner] || 'shared', rank: ev.time ? 0 : 1, time: ev.time || '', ownerRank: ownerRank[ev.owner] ?? 1, title: calendarCellTitle(ev.title, profile, 10), full: ev.title, timed: !!ev.time });
     }
     for (const l of (ll.longStart[date] || [])) add({ kind: 'leave', cls: 'leave', rank: 1, time: '', ownerRank: 0, title: '휴직 시작', full: `${l.memberLabel} ${l.label} 시작` });
     for (const l of (ll.longEnd[date] || [])) add({ kind: 'leave', cls: 'leave', rank: 1, time: '', ownerRank: 0, title: '휴직 끝', full: `${l.memberLabel} ${l.label} 종료` });
-    for (const l of (ll.shortStart[date] || [])) add({ kind: 'leave', cls: 'leave', rank: 2, time: '', ownerRank: 0, title: compactCalendarChipTitle(l.label, profile, 3) || '휴직', full: `${l.memberLabel} ${l.label} 시작` });
+    for (const l of (ll.shortStart[date] || [])) add({ kind: 'leave', cls: 'leave', rank: 2, time: '', ownerRank: 0, title: calendarCellTitle(l.label, profile, 10) || '휴직', full: `${l.memberLabel} ${l.label} 시작` });
     // v1.2.8: 15일 이상 긴 기간 일정(휴직과 같은 규칙) — 시작일·종료일 칸에만 짧은 칩
-    for (const e of ((evLongStart || {})[date] || [])) add({ kind: 'event', cls: OWNER_CLASS[e.owner] || 'shared', rank: 1, time: '', ownerRank: ownerRank[e.owner] ?? 1, title: compactCalendarChipTitle(e.title, profile, 3) || '시작', full: `${e.title} 시작` });
+    for (const e of ((evLongStart || {})[date] || [])) add({ kind: 'event', cls: OWNER_CLASS[e.owner] || 'shared', rank: 1, time: '', ownerRank: ownerRank[e.owner] ?? 1, title: calendarCellTitle(e.title, profile, 10) || '시작', full: `${e.title} 시작` });
     for (const e of ((evLongEnd || {})[date] || [])) add({ kind: 'event', cls: OWNER_CLASS[e.owner] || 'shared', rank: 1, time: '', ownerRank: ownerRank[e.owner] ?? 1, title: '끝', full: `${e.title} 종료` });
   }
   // 예정은 시간 있는 일정과 같은 우선순위(0)이되 시간 있는 일정 뒤에 — time '99:99' 처리
@@ -220,7 +225,7 @@ export function calendarBarItems(state, date, data) {
       id: ev.id,
       cls: OWNER_CLASS[ev.owner] || 'shared',
       label,
-      text: label ? (compactCalendarChipTitle(ev.title, profile, 3) || '일정') : '',
+      text: label ? (calendarCellTitle(ev.title, profile, 10) || '일정') : '',
       title: `${ev.title} (${String(ev.date).slice(5).replace('-', '/')}~${String(end).slice(5).replace('-', '/')}, ${eventSpanDays(ev)}일)`,
       leftCont: date > ev.date && col > 0,
       rightCont: date < end && col < 6,
@@ -258,43 +263,59 @@ function renderCalendarCell(state, date, inMonth, today, data) {
   // v1.2.8: 연속(2~14일) 일정 바 — 칸마다 같은 슬롯에 조각을 놓고 좌우 여백+칸 간격을 넘어 이어 붙인다
   const bars = calendarBarItems(state, date, data);
   const barsHTML = bars.map(b => `<span class="cal-bar ${b.cls}${b.leftCont ? ' bl' : ''}${b.rightCont ? ' br' : ''}${b.label ? '' : ' n'}" title="${esc(b.title)}">${b.label ? esc(b.text) : ''}</span>`).join('');
-  // v1.2.7: 칸 안 텍스트 칩 — 최대 2자리. 3개 이상이면 1개 칩 + '+N' (나머지 개수)
-  // v1.2.8: 바가 있으면 바가 첫 줄(들)을 먼저 차지하고 남은 줄 수만큼만 칩을 보여 준다
+  // v1.2.19: 칸 정보량 확대 — 최대 2줄. 연속 바가 먼저 줄을 차지하고 남은 줄에 텍스트 칩(최대 2개)을 둔다.
+  //  칸에 다 못 넣은 칩은 마지막 칩 안의 +N(외 N개)으로 접고, 제목은 10자까지 유지한 뒤 CSS ellipsis로 줄인다.
+  const MAX_LINES = 2;
+  const items = (filter !== 'ledger') ? calendarChipItems(state, date, data) : [];
+  const chipCap = Math.max(0, MAX_LINES - bars.length);
+  const chipShown = items.slice(0, chipCap);
+  const rest = items.length - chipShown.length;
   let chipsHTML = '';
+  let linesUsed = 0;
+  // v1.2.19(검수): +N은 날짜·점 바로 뒤(날짜 줄)에 둔다 — 칸 오른쪽 끝에 붙이면 다음 칸 숫자와 붙어 보이고,
+  //  칩 안에 넣으면 좁은 칸에서 '영… +1'처럼 뜻이 흐려진다. 점이 2개 이상이면 줄 폭이 모자라 마지막 칩 안에 둔다.
+  const moreInTop = rest > 0 && dots.length <= 1;
   if (filter !== 'ledger') {
-    const items = calendarChipItems(state, date, data);
-    let shown = [], rest = 0;
-    if (bars.length === 0) {
-      // v1.2.17: 칸 밀도 완화 — 1줄에 칩 1개 + 나머지는 +N (12px 최소 글자에서 4글자 칩이 넘치지 않게)
-      shown = items.length ? items.slice(0, 1) : [];
-      rest = items.length - shown.length;
-    } else if (bars.length === 1) {
-      shown = items.slice(0, 1);
-      rest = items.length - shown.length;
-    } else {
-      shown = [];
-      rest = items.length;
-    }
-    if (barsHTML || items.length) {
-      chipsHTML = `<span class="cal-chips">${barsHTML}${shown.map(it => `<span class="cal-chip ${it.cls}${it.timed ? ' timed' : ''}" title="${esc(it.full || it.title)}">${esc(it.title)}</span>`).join('')}${rest > 0 ? `<span class="cal-more" aria-label="외 ${rest}개">+${rest}</span>` : ''}</span>`;
-    }
+    let inner = barsHTML;
+    inner += chipShown.map((it, i) => {
+      const isLast = i === chipShown.length - 1;
+      const more = isLast && rest > 0 && !moreInTop ? `<span class="cal-more" aria-label="외 ${rest}개">+${rest}</span>` : '';
+      return `<span class="cal-chip ${it.cls}${it.timed ? ' timed' : ''}" title="${esc(it.full || it.title)}"><span class="cci-t">${esc(it.title)}</span>${more}</span>`;
+    }).join('');
+    // 바가 이미 2줄을 차지해 칩 자리가 없을 때만 +N을 따로 한 줄로 둔다(드문 경우)
+    if (rest > 0 && chipShown.length === 0) inner += `<span class="cal-more cal-more-line" aria-label="외 ${rest}개">+${rest}</span>`;
+    if (inner) chipsHTML = `<span class="cal-chips">${inner}</span>`;
+    linesUsed = bars.length + chipShown.length + ((rest > 0 && chipShown.length === 0) ? 1 : 0);
   } else if (barsHTML) {
     chipsHTML = `<span class="cal-chips">${barsHTML}</span>`;
+    linesUsed = bars.length;
   }
   // 짧은 다일 일정이 이어지는 날 — 칸 아래 얇은 색 선
   const multiHTML = (lCover.length && (filter === 'all' || filter === 'event')) ? '<span class="cal-multi" aria-hidden="true"></span>' : '';
+  // v1.2.19: 가계부 합계는 칸에 줄이 남을 때(0~1줄)만 — 일정이 두 줄을 채우면 상세·시트에서 확인한다
   let amt = '';
-  if (filter === 'all' || filter === 'ledger') {
+  const showAmt = linesUsed <= 1;
+  if (showAmt && (filter === 'all' || filter === 'ledger')) {
     if (day.inc > 0 && day.exp > 0) amt = `<div class="cal-amt inc">+</div>`;
     else if (day.inc > 0) amt = `<div class="cal-amt inc">${esc(fmtCellAmount(day.inc))}</div>`;
     else if (day.exp > 0) amt = `<div class="cal-amt exp">${esc(fmtCellAmount(-day.exp))}</div>`;
-  } else if (filter === 'plan' && plans.length) {
+  } else if (showAmt && filter === 'plan' && plans.length) {
     amt = `<div class="cal-amt" style="display:flex;justify-content:flex-end"><span class="dot plan"></span></div>`;
   }
   const dcls = `${hol ? 'hol' : dow === 0 ? 'sun' : dow === 6 ? 'sat' : ''}`;
   const cycCls = cyc.some(c => c.type === 'period') ? ' period-day' : cyc.some(c => c.type === 'predicted') ? ' predicted-day' : cyc.some(c => c.type === 'fertile') ? ' fertile-day' : cyc.some(c => c.type === 'ovulation' || c.type === 'ovulation_confirmed') ? ' ovul-day' : '';
-  return `<button type="button" class="cal-cell${inMonth ? '' : ' out'}${isToday ? ' today' : ''}${isSel ? ' sel' : ''}${cycCls}" data-act="cal-select" data-date="${date}" aria-label="${esc(date)}${hol ? ' ' + esc(hol) : ''}"${isSel ? ' aria-pressed="true"' : ''}>
-    <span class="cal-top"><span class="cal-d ${dcls}">${dnum}</span>${dotsHTML}</span>
+  const topMoreHTML = (moreInTop && filter !== 'ledger') ? `<span class="cal-top-more" aria-label="외 ${rest}개">+${rest}</span>` : '';
+  // v1.2.19(검수): 날짜 버튼의 aria-label이 자식 내용을 덮어쓰므로 보이는 칩·외 N개·점을 라벨에 요약해 넣는다
+  const shownTitles = [...bars.filter(b => b.label && b.text).map(b => b.text), ...chipShown.map(it => it.title)].filter(Boolean);
+  const dotLabels = dots.map(d => d.label).filter(Boolean);
+  const ariaBits = [];
+  if (hol) ariaBits.push(hol);
+  if (dotLabels.length) ariaBits.push(dotLabels.join(' '));
+  if (shownTitles.length) ariaBits.push(`${shownTitles.join(', ')}${rest > 0 ? ` 외 ${rest}개` : ''}`);
+  else if (rest > 0) ariaBits.push(`일정 외 ${rest}개`);
+  const cellAria = `${date}${ariaBits.length ? ' ' + ariaBits.join(' · ') : ''}`;
+  return `<button type="button" class="cal-cell${inMonth ? '' : ' out'}${isToday ? ' today' : ''}${isSel ? ' sel' : ''}${cycCls}" data-act="cal-select" data-date="${date}" aria-label="${esc(cellAria)}"${isSel ? ' aria-pressed="true"' : ''}>
+    <span class="cal-top"><span class="cal-d ${dcls}">${dnum}</span>${dotsHTML}${topMoreHTML}</span>
     ${chipsHTML}${multiHTML}${amt}
   </button>`;
 }
@@ -381,7 +402,7 @@ function renderDetail(state, date, sums) {
       </div>
     </div>
     ${memHTML}
-    <div class="mt8"><div class="small bold muted">일정</div>${leaveHTML}${evs.length ? `<div data-drag-sort="day-events">${evHTML}</div>` : evHTML}</div>
+    <div class="mt8"><div class="small bold muted">일정</div>${evs.length ? `<div data-drag-sort="day-events">${evHTML}</div>` : evHTML}${leaveHTML}</div>
     ${cycHTML ? `<hr class="divider"><div><div class="small bold muted">주기</div>${cycHTML}</div>` : ''}
     <hr class="divider">
     <div><div class="small bold muted">내역</div>${txHTML}</div>
@@ -588,11 +609,20 @@ export function render(state) {
   if (Object.values(memMap).some(a => a.length)) lg('memory', '추억');
   const legendHTML = legend.length ? `<div class="cal-legend" role="list" aria-label="달력 색 범례">${legend.join('')}</div>` : '';
 
-  return `<div class="stack">
-    <div class="page-head"><h2 class="page-title">달력</h2><div class="page-sub">${esc(month.replace('-', '년 '))}월</div></div>
+  // v1.2.19: 상단 컴팩트 — 화면 제목과 월 이동(◀ 2027년 1월 오늘 ▶)을 한 줄로 합치고,
+  //  요약·필터는 CSS로 줄여 달력이 위로 올라오게 한다(선택일 상세는 바로 아래·스크롤 없이).
+  return `<div class="stack cal-stack">
+    <div class="cal-head-row">
+      <div class="page-head"><h2 class="page-title">달력</h2></div>
+      <div class="cal-nav">
+        <button class="btn icon ghost" type="button" data-act="cal-prev" aria-label="이전 달">◀</button>
+        <div class="cal-nav-title">${y}년 ${m}월 <button class="link-btn" type="button" data-act="cal-today">오늘</button></div>
+        <button class="btn icon ghost" type="button" data-act="cal-next" aria-label="다음 달">▶</button>
+      </div>
+    </div>
     <div class="summary-bar" role="group" aria-label="이번 달 요약">
       <div class="sb-cell"><div class="sb-label">입금</div><div class="sb-val">${esc(fmtWon(totalIn))}</div><div class="sb-sub">${inc.total ? '급여' : ''}${inc.total && sums.income ? '+' : ''}${sums.income ? '수입' : ''}${!inc.total && !sums.income ? '없음' : ''}</div></div>
-      <div class="sb-cell"><div class="sb-label">지출</div><div class="sb-val">${esc(fmtWon(expense))}</div><div class="sb-sub" style="${budgetPct > 100 ? 'color:var(--danger-text)' : ''}">예산 ${budgetPct}%</div></div>
+      <div class="sb-cell"><div class="sb-label${budgetPct > 100 ? ' over' : ''}">${budgetPct > 100 ? '지출 · 예산 초과' : '지출'}</div><div class="sb-val"${budgetPct > 100 ? ' style="color:var(--danger-text)"' : ''}>${esc(fmtWon(expense))}</div><div class="sb-sub" style="${budgetPct > 100 ? 'color:var(--danger-text)' : ''}">예산 ${budgetPct}%</div></div>
       <div class="sb-cell"><div class="sb-label">잔액</div><div class="sb-val" style="${balance < 0 ? 'color:var(--danger-text)' : ''}">${esc(fmtWon(balance))}</div><div class="sb-sub">입금−지출</div></div>
     </div>
     <div class="cal-tools">
@@ -603,11 +633,6 @@ export function render(state) {
     </div>
     <div class="cal-layout">
       <div class="cal-wrap cal-card">
-        <div class="cal-nav">
-          <button class="btn icon ghost" type="button" data-act="cal-prev" aria-label="이전 달">◀</button>
-          <div class="cal-nav-title">${y}년 ${m}월 <button class="link-btn" type="button" data-act="cal-today" style="margin-left:6px">오늘</button></div>
-          <button class="btn icon ghost" type="button" data-act="cal-next" aria-label="다음 달">▶</button>
-        </div>
         <div class="cal-weekdays" data-week-start="${weekStart}">${weekdaysHTML}</div>
         ${badgesHTML}
         <div class="cal-grid" role="grid" data-week-start="${weekStart}">${grid}</div>
@@ -1065,13 +1090,34 @@ function openMemorySheet(state, ctx, date, memoryId = null) {
   });
 }
 
+// v1.2.19: 날짜를 고르면 그날 일정이 화면에 바로 보이게 한다 — 이미 상세 카드 머리(날짜+버튼)와 첫 일정이
+//  하단 탭 위에 보이면 가만히 두고, 안 보이면(짧은 화면·6행 달·320px) 상세 카드를 상단바 아래로 부드럽게 올린다.
+function revealSelectedDay() {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+  if (window.matchMedia('(min-width: 700px)').matches) return; // 폴드 2열(≥700px)은 상세가 오른쪽에 항상 보인다
+  requestAnimationFrame(() => {
+    const d = document.querySelector('.detail-panel');
+    if (!d) return;
+    const nav = document.querySelector('.bottomnav');
+    const navH = nav ? nav.getBoundingClientRect().height : 76;
+    const tb = document.getElementById('topbar');
+    const tbH = tb ? tb.getBoundingClientRect().height : 56;
+    const limit = window.innerHeight - navH;
+    const r = d.getBoundingClientRect();
+    if (r.top >= tbH && r.top + 132 <= limit) return; // 머리(44)+라벨+첫 일정 한 줄이 이미 보임
+    const y = window.scrollY + r.top - tbH - 4;
+    window.scrollTo({ top: Math.max(0, y), behavior: 'smooth' });
+  });
+}
+
 export const actions = {
   'cal-prev': (ds, el, e, ctx) => { import('./store.js').then(({ store }) => { store.state.settings.calendar_month = addMonths(store.state.settings.calendar_month || currentMonthKST(), -1); store.save('month'); }); },
   'cal-next': (ds, el, e, ctx) => { import('./store.js').then(({ store }) => { store.state.settings.calendar_month = addMonths(store.state.settings.calendar_month || currentMonthKST(), 1); store.save('month'); }); },
+  // v1.2.19(검수): '오늘'은 달을 오늘로 되돌리는 이동 버튼 — 짧은 화면에서 달력이 밀려 올라가지 않게 자동 스크롤을 하지 않는다
   'cal-today': () => { import('./store.js').then(({ store }) => { store.state.settings.calendar_month = currentMonthKST(); store.state.settings.selected_date = todayKST(); store.save('today'); }); },
   'cal-filter': (ds) => { import('./store.js').then(({ store }) => { store.state.settings.calendar_filter = ds.filter; store.save('filter'); }); },
   'cal-cycle-layer': () => { import('./store.js').then(({ store }) => { store.state.settings.show_cycle_layer = !(store.state.settings.show_cycle_layer !== false); store.save('cycle-layer'); }); },
-  'cal-select': (ds) => { import('./store.js').then(({ store }) => { store.state.settings.selected_date = ds.date; if (monthOf(ds.date) !== store.state.settings.calendar_month) store.state.settings.calendar_month = monthOf(ds.date); store.save('select'); }); },
+  'cal-select': (ds) => { import('./store.js').then(({ store }) => { store.state.settings.selected_date = ds.date; if (monthOf(ds.date) !== store.state.settings.calendar_month) store.state.settings.calendar_month = monthOf(ds.date); store.save('select'); revealSelectedDay(); }); },
   'memory-add': (ds, el, e, ctx) => openMemorySheet(import_store().state, ctx, ds.date, null),
   'memory-edit': (ds, el, e, ctx) => openMemorySheet(import_store().state, ctx, null, ds.id),
   'memory-polaroid': (ds) => {

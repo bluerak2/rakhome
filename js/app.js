@@ -1,4 +1,4 @@
-// 락홈(RakHome) v1.2.18 — 앱 셸: 라우터(하단 4탭: 홈·달력·자산·케어)·테마/포인트·잠금·전역 액션
+// 락홈(RakHome) v1.2.19 — 앱 셸: 라우터(하단 4탭: 홈·달력·자산·케어)·테마/포인트·잠금·전역 액션
 import { store } from './store.js';
 import { APP_VERSION, todayKST, prettyDate, esc, sha256Hex, processImageSquare, processImageCover, isLikelyImageFile, photoErrorMessage, memberName, memberInitial } from './util.js';
 import { openSheet, closeSheet, toast, confirmSheet, resetSheetHistory } from './ui.js';

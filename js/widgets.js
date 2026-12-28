@@ -93,6 +93,43 @@ export function compactCalendarChipTitle(title, profile, max = 4, opts = {}) {
   return chars.length > max ? chars.slice(0, Math.max(2, lim)).join('') : pick;
 }
 
+// v1.2.19 — 달력 칸용 짧은 제목(낱말 하나만 3자로 남기던 것을 문구 앞부분 max자까지 유지).
+//  '영화 관람(○○시네마)' → '영화 관람', '아내 생일' → '아내 생일', '2026-12 관리비 납부' → '관리비'.
+//  실제 칸 폭에 맞는 줄임은 CSS(text-overflow: ellipsis)가 맡는다 — title 속성에 원래 제목을 그대로 둔다.
+export function calendarCellTitle(title, profile, max = 10) {
+  let t = String(title == null ? '' : title).replace(/\s+/g, ' ').trim();
+  if (!t) return '';
+  const raw = t;                              // v1.2.19(검수): 정리 후 빈 문자열이 되면 원문 앞부분으로 복구
+  t = t.replace(/\[[^\]]*\]/g, ' ');          // [개봉] 같은 태그 제거
+  t = t.replace(/\([^)]*\)/g, ' ');           // (2027-02-28) · (○○시네마) 같은 괄호 제거
+  t = compactWidgetTitle(t);                  // 연도 접두 · 납부/자동이체/만기·갱신/해지 예정 · 확인 · 종료/시작 꼬리 정리
+  const names = [memberName(profile, 'me'), memberName(profile, 'wife'), '본인', '아내', '공동']
+    .map(x => String(x || '').trim()).filter(Boolean).sort((a, b) => b.length - a.length);
+  for (const n of names) {
+    if (t === n) { t = ''; break; }
+    if (t.startsWith(n + ' ')) {
+      const rest = t.slice(n.length + 1).trim();
+      // '아내 생일' · '본인 생일' 처럼 남는 말이 생일/생신뿐이면 소유자 표기를 남긴다
+      if (rest && !/^(생일|생신)$/.test(rest)) { t = rest; break; }
+    }
+  }
+  t = t.replace(/^\d{1,2}월\s+/, ''); // '11월 관리비' → '관리비'
+  // v1.2.19(검수): 꼬리말은 결제성 단어만·앞에 공백이 있을 때만 떼어 낸다 —
+  //  '자격시험'/'제주 여행'/'병원 진료'/'병원 예약'처럼 뜻이 되는 낱말은 그대로 둔다(제목이 그것뿐이어도 사라지지 않는다)
+  t = t.replace(/(\s+(결제|납부|자동이체|이체|만기|갱신|해지|예정|마감))+$/, '');
+  t = t.replace(/\s+/g, ' ').trim();
+  if (!t) return [...raw].slice(0, max).join('');
+  const chars = [...t];
+  if (chars.length <= max) return t;
+  let out = '';
+  for (const w of t.split(' ').filter(Boolean)) {
+    const next = out ? out + ' ' + w : w;
+    if ([...next].length > max) break;
+    out = next;
+  }
+  return out || chars.slice(0, max).join('');
+}
+
 // v1.2.8 — 연속(다일) 일정 분류: 2~14일 = 다일 바/밴드, 15일 이상 = 긴 기간 배지(칸에 반복하지 않음)
 export function isMultiDayEvent(ev) { const n = eventSpanDays(ev); return n >= 2 && n < LONG_PERIOD_MIN_DAYS; }
 export function isLongEvent(ev) { return eventSpanDays(ev) >= LONG_PERIOD_MIN_DAYS; }
