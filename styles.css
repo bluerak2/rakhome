@@ -1,8 +1,8 @@
-/* 락홈(RakHome) v1.2.17 「오늘 한 장」 — 라이트(기본)·다크 · 코랄(기본)·에메랄드 포인트
-   폰트 2종 로컬 번들(OFL): 본문·숫자 Wanted Sans Variable · 날짜·화면 제목 전용 고운바탕 Bold (금액에는 사용 금지)
+/* 락홈(RakHome) v1.2.18 — 라이트(기본)·다크 · 코랄(기본)·에메랄드 포인트
+   폰트 2종 로컬 번들(OFL): 본문·숫자 Wanted Sans Variable · 날짜·화면 제목 전용 마루부리(MaruBuri) Bold (금액에는 사용 금지)
    타입 스케일 6단계 12 / 14 / 16 / 20 / 28 / 40px (최소 12px) · 그림자는 FAB만 · 라운드 10px · 목록은 구분선 */
 @font-face { font-family: "Wanted Sans"; src: url("./fonts/WantedSansVariable.woff2") format("woff2"); font-weight: 100 900; font-style: normal; font-display: swap; }
-@font-face { font-family: "Gowun Batang"; src: url("./fonts/GowunBatang-700.woff2") format("woff2"); font-weight: 700; font-style: normal; font-display: swap; }
+@font-face { font-family: "MaruBuri"; src: url("./fonts/MaruBuri-Bold.woff2") format("woff2"); font-weight: 700; font-style: normal; font-display: swap; }
 :root {
   /* v1.2.17 「오늘 한 장」 컬러 토큰 */
   --bg: #F6F7F8; --s1: #FFFFFF; --s2: #ECEEF1; --text: #1B1D21; --text-sub: #565D68;
@@ -22,7 +22,7 @@
   --shadow: none;
   --radius: 10px; --tabbar: 76px;
   --font: "Wanted Sans", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
-  --serif: "Gowun Batang", "Noto Sans KR", serif;
+  --serif: "MaruBuri", "Noto Sans KR", serif;
   --fs-12: 12px; --fs-14: 14px; --fs-16: 16px; --fs-20: 20px; --fs-28: 28px; --fs-40: 40px;
 }
 html[data-accent="emerald"] {
@@ -720,7 +720,7 @@ details.set-card[open] > summary { margin-bottom: 2px; }
    · 라이트 기본 · 다크 대응 · 에메랄드 포인트 유지
    · 그림자는 FAB만 · 라운드 10px 유지 · 목록은 1px 가로선 중심
    · 코랄(포인트)과 위험 색이 가까우므로 위험·삭제·초과 상태는 항상 문구·아이콘을 함께 표시
-   · 날짜·화면 제목만 고운바탕 Bold(28/20px) — 금액·숫자에는 쓰지 않는다(tabular-nums는 Wanted Sans)
+   · 날짜·화면 제목만 마루부리 Bold(28/20px) — 금액·숫자에는 쓰지 않는다(tabular-nums는 Wanted Sans)
    ══════════════════════════════════════════════════════════════ */
 html, body { background: var(--bg); color: var(--text); }
 body { font-family: var(--font); font-size: 16px; line-height: 1.5; letter-spacing: -.01em; }

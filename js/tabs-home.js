@@ -197,7 +197,7 @@ export function render(state) {
   const missing = getMissingCount(state);
   const profile = state.profile;
 
-  // v1.2.17 「오늘 한 장」 — 날짜 제목(고운바탕 Bold 28px)
+  // v1.2.17 「오늘 한 장」 — 날짜 제목(마루부리 Bold 28px, v1.2.18)
   const dt = parseDate(today);
   const wdKR = dt ? '일월화수목금토'[dt.getUTCDay()] : '';
   const dateTitle = `<div class="home-date"><small>${today.slice(0, 4)}년 ${+today.slice(5, 7)}월</small><h1 class="date-title">${+today.slice(8, 10)}일 ${wdKR}요일</h1></div>`;
