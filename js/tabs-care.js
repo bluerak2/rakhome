@@ -238,8 +238,8 @@ function renderAppliances(state) {
       const info = tk.next_due_on ? ddayInfo(tk.next_due_on, today) : null;
       return `<div class="task-row">
         <div class="task-main">
-          <div class="task-name">${esc(tk.name)} <span class="badge tone-${SRC_TONE[tk.cycle_source] || 'muted'}">${esc(SRC_LABEL[tk.cycle_source] || '표준')}</span></div>
-          <div class="task-meta">${tk.cycle_days ? `${tk.cycle_days}일마다${tk.season_month ? ` · ${tk.season_month}월 권장` : ''}` : '<span class="chip-unknown">주기 미확인</span>'}${tk.last_done_on ? ' · 마지막 ' + esc(tk.last_done_on) : ''}</div>
+          <div class="task-name">${esc(tk.name)}</div>
+          <div class="task-meta">${tk.cycle_days ? `${tk.cycle_days}일마다${tk.season_month ? ` · ${tk.season_month}월 권장` : ''}` : '<span class="meta-warn">주기 미확인</span>'} · ${esc(SRC_LABEL[tk.cycle_source] || '표준')}${tk.last_done_on ? ' · 마지막 ' + esc(tk.last_done_on) : ''}</div>
         </div>
         <div class="task-actions">
           ${tk.next_due_on ? `<span class="dday tone-${info.tone}">${esc(info.label)}</span>` : ''}
@@ -248,7 +248,7 @@ function renderAppliances(state) {
         </div>
       </div>`;
     }).join('');
-    const routineHTML = isRobot ? `<div class="routine-box">
+    const routineHTML = isRobot ? `<div class="routine-box routine-section">
       <div class="row between"><span class="small bold">SmartThings 자동 청소 루틴</span><button class="link-btn" type="button" data-act="routine-add" data-ap="${esc(ap.id)}">+ 루틴 추가</button></div>
       ${routines.length ? routines.map(rt => `<div class="routine-row"><span class="grow">${esc(rt.routine_name)} · ${(rt.days_of_week || []).map(d => ['일', '월', '화', '수', '목', '금', '토'][d]).join('·')} ${esc(rt.run_time || '')}${rt.zones ? ' · ' + esc(rt.zones) : ''}${rt.mode ? ' · ' + esc(rt.mode) : ''} ${rt.is_active ? '' : '<span class="badge tone-muted">꺼짐</span>'}</span><button type="button" class="btn icon ghost" data-act="routine-edit" data-ap="${esc(ap.id)}" data-id="${esc(rt.id)}" aria-label="루틴 수정">✏️</button></div>`).join('') : '<div class="tiny muted">미입력 — 본체 SmartThings QR/앱의 루틴(요일·시간·구역·모드)을 등록하세요</div>'}
       ${robot ? `<div class="tiny muted" style="margin-top:4px">다음 자동 청소: ${esc(robot.isToday ? '오늘' : robot.isTomorrow ? '내일' : prettyDate(robot.date, false))} ${esc(robot.time)}${robot.routes || ''}${robot.zones ? ' · ' + esc(robot.zones) : ''}</div>` : ''}
@@ -257,8 +257,8 @@ function renderAppliances(state) {
       <div class="item-head">
         <div class="grow">
           <div class="item-title">${esc(ap.brand || '')} ${esc(ap.kind || '')}</div>
-          <div class="item-sub">${esc(ap.model_name || '모델명 미입력')} ${ap.model_confirmed ? '<span class="badge tone-ok">모델 확인</span>' : '<span class="check-need">후보 · 라벨 확인</span>'}</div>
-          <div class="item-line"><span class="badge tone-muted">${ap.ownership_type === 'rental' ? '렌탈' : '구매'}</span>${ap.location ? `<span>${esc(ap.location)}</span>` : ''}${ap.installed_on ? `<span>설치 ${esc(ap.installed_on)}</span>` : ''}${ap.filter_part_no ? `<span>품번 ${esc(ap.filter_part_no)}</span>` : ''}</div>
+          <div class="item-sub">${esc(ap.model_name || '모델명 미입력')} · ${ap.model_confirmed ? '모델 확인' : '<span class="meta-warn">후보 · 라벨 확인</span>'}</div>
+          <div class="item-line">${ap.ownership_type === 'rental' ? '렌탈' : '구매'}${ap.location ? ` · ${esc(ap.location)}` : ''}${ap.installed_on ? ` · 설치 ${esc(ap.installed_on)}` : ''}${ap.filter_part_no ? ` · 품번 ${esc(ap.filter_part_no)}` : ''}</div>
         </div>
         <button type="button" class="btn soft sq" data-act="model-replace" data-id="${esc(ap.id)}">모델 교체</button>
       </div>
@@ -733,7 +733,7 @@ function renderHealth(state) {
         <span class="small bold">${esc(x.label)}${x.unit ? ` <span class="muted" style="font-weight:600">(${esc(x.unit)})</span>` : ''}</span>
         <span class="row" style="gap:6px"><span class="small num bold">${esc(x.value)}</span>${x.delta != null && x.delta !== 0 ? `<span class="tiny bold muted">${x.delta > 0 ? '▲' : '▼'}${Math.abs(x.delta)}</span>` : ''}<span class="badge tone-${hStatusTone(x.status)}">${hStatusLabel(x.status)}</span></span></div>`).join('');
       const tips = [...new Set(an.abnormal.map(x => x.tip).filter(Boolean))];
-      return `<div class="card soft tight mt8">
+      return `<div class="sub-panel mt8">
         <div class="row between"><span class="bold small">🩺 ${esc(r.date)}${r.overall ? ` · ${esc(r.overall)}` : ''}</span><button type="button" class="link-btn" data-act="health-edit-record" data-member="${m.member}" data-id="${esc(r.id)}">수정</button></div>
         ${prev ? `<div class="tiny muted">직전 검진(${esc(prev.date)}) 대비 변화 표시</div>` : '<div class="tiny muted">직전 검진 기록 없음 — 첫 분석</div>'}
         <div class="mt4">${rows || '<div class="empty">저장된 검사 수치가 없어요</div>'}</div>
@@ -827,22 +827,22 @@ function renderCycle(state) {
       ${ongoing ? `<div class="small mt8">🩸 생리 중 — ${esc(ongoing.start)} 시작 (${diffDays(ongoing.start, today) + 1}일째)</div>` : ''}
     </div>
     <div class="card">
-      <div class="row between"><div class="section-title" style="font-size:15px">주기 요약</div><button type="button" class="link-btn" data-act="cycle-luteal">황체기 ${a.adjustedLuteal}일 변경</button></div>
+      <div class="row between"><div class="section-title" style="font-size:16px">주기 요약</div><button type="button" class="link-btn" data-act="cycle-luteal">황체기 ${a.adjustedLuteal}일 변경</button></div>
       <div class="mt8">${summary}</div>
       <div class="check-need mt8">${esc(CYCLE_DISCLAIMER)}</div>
     </div>
     <div class="grid2">
       <div class="stack">
-        <div class="section-head"><h3 class="section-title" style="font-size:14px">생리 기록 ${periodsSorted.length}건</h3><button class="link-btn" type="button" data-act="cycle-period-add">+ 기록 추가</button></div>
+        <div class="section-head"><h3 class="section-title" style="font-size:16px">생리 기록 ${periodsSorted.length}건</h3><button class="link-btn" type="button" data-act="cycle-period-add">+ 기록 추가</button></div>
         ${periodRows || '<div class="empty">기록이 없어요</div>'}
-        <div class="section-head" style="flex-wrap:wrap"><h3 class="section-title" style="font-size:14px">관계일 기록 ${intercourseSorted.length}건</h3><span class="row" style="gap:10px"><button class="link-btn" type="button" data-act="cycle-intimacy-today">+ 관계일(오늘)</button><button class="link-btn" type="button" data-act="cycle-intimacy-add">날짜 지정</button></span></div>
+        <div class="section-head" style="flex-wrap:wrap"><h3 class="section-title" style="font-size:16px">관계일 기록 ${intercourseSorted.length}건</h3><span class="row" style="gap:10px"><button class="link-btn" type="button" data-act="cycle-intimacy-today">+ 관계일(오늘)</button><button class="link-btn" type="button" data-act="cycle-intimacy-add">날짜 지정</button></span></div>
         ${intimacyRows || '<div class="empty">관계일 기록이 없어요 — 오늘 기록하거나 날짜를 지정해 남길 수 있어요</div>'}
         <div class="tiny muted">관계일은 캘린더 [생리·주기 ON]일 때 💗 점으로 표시되고 홈에는 노출되지 않아요.</div>
       </div>
       <div class="stack">
-        <div class="section-head"><h3 class="section-title" style="font-size:14px">확인 배란일 (LH·초음파)</h3><button class="link-btn" type="button" data-act="cycle-ovul-add">+ 입력</button></div>
+        <div class="section-head"><h3 class="section-title" style="font-size:16px">확인 배란일 (LH·초음파)</h3><button class="link-btn" type="button" data-act="cycle-ovul-add">+ 입력</button></div>
         ${ovulRows || '<div class="empty">확인 배란일이 없어요 — 입력하면 예상 배란일보다 우선 반영돼요</div>'}
-        <div class="section-head"><h3 class="section-title" style="font-size:14px">경구 피임약 복용 기간</h3><button class="link-btn" type="button" data-act="cycle-pill-add">+ 기록</button></div>
+        <div class="section-head"><h3 class="section-title" style="font-size:16px">경구 피임약 복용 기간</h3><button class="link-btn" type="button" data-act="cycle-pill-add">+ 기록</button></div>
         ${pillRows || '<div class="empty">피임약 복용 기록이 없어요</div>'}
       </div>
     </div>

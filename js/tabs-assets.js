@@ -149,7 +149,7 @@ function renderMonthSeg(state) {
     return `<div class="row between" style="padding:3px 0"><span class="small bold">${esc(b.label)}</span><span class="small num" style="white-space:nowrap">${Math.round(c)}% → <b>${Math.round(t)}%</b> <span style="color:${dp > 0 ? 'var(--ok-text)' : 'var(--danger-text)'}">${sign}${Math.abs(dp).toFixed(1)}%p · ${sign}${esc(fmtMan(Math.abs(dAmt)))}</span></span></div>`;
   }).join('');
 
-  const fixedList = alloc.fixed.activeFixed.map(r => `<div class="row between" style="padding:4px 0;font-size:12.5px"><span class="ellipsis">${esc(KIND_ICON[r.kind] || '')} ${esc(r.name)}${r.amount == null ? ' <span class="chip-unknown">금액 미확인</span>' : ''}</span><span class="num bold">${r.amount != null ? esc(fmtWon(monthlyAmount(r))) : '—'}</span></div>`).join('');
+  const fixedList = alloc.fixed.activeFixed.map(r => `<div class="row between" style="padding:4px 0;font-size:12px"><span class="ellipsis">${esc(KIND_ICON[r.kind] || '')} ${esc(r.name)}${r.amount == null ? ' <span class="chip-unknown">금액 미확인</span>' : ''}</span><span class="num bold">${r.amount != null ? esc(fmtWon(monthlyAmount(r))) : '—'}</span></div>`).join('');
 
   // 월 수입 분할 입력 — 본 급여(월 중순) · 복리후생비/수당(월 초) · 추가 수입을 각각 저장해도 합산 누적
   const fmtInput = v => v != null && v !== '' ? Number(v).toLocaleString('ko-KR') : '';
@@ -208,7 +208,7 @@ function renderMonthSeg(state) {
         <div class="row between mt4">
           <span class="mini muted small">${alloc.fixed.pausedCount ? `정지 ${alloc.fixed.pausedCount} · ` : ''}${alloc.fixed.missingAmountCount ? `미확인 ${alloc.fixed.missingAmountCount}` : ''}</span>
           <span class="row" style="gap:8px">
-            ${hasIncome ? '' : '<button class="btn primary sq" type="button" data-act="income-focus">급여 입력</button>'}
+            ${hasIncome ? '' : '<button class="link-btn" type="button" data-act="income-focus">급여 입력 ›</button>'}
             <button class="link-btn" type="button" data-act="go-assets-seg" data-seg="fixed">고정 탭 ›</button>
             <button class="link-btn" type="button" data-act="toggle-fixed-list">${fixedOpen ? '고정 내역 접기' : '고정 내역'}</button>
           </span>
@@ -219,7 +219,7 @@ function renderMonthSeg(state) {
       <div class="card">
         <div class="row between"><div class="section-title">쓰임새</div>${!hasIncome ? '<span class="badge tone-muted">급여 미입력</span>' : partialIncome ? '<span class="badge tone-muted">1명 미입력</span>' : `<span class="badge ${alloc.scenario === 1 ? 'tone-ok' : 'tone-danger'}">${alloc.scenario === 1 ? '여유' : '적자 주의'}</span>`}</div>
         ${hasIncome ? `
-        <div class="small bold mt4" style="font-size:13.5px">${esc(alloc.reasonShort)}</div>
+        <div class="small bold mt4" style="font-size:14px">${esc(alloc.reasonShort)}</div>
         <div class="mt8 small bold">비중${sameRatio ? ' <span class="tiny muted" style="font-weight:600">현재 = 추천</span>' : ''}</div>
         ${sameRatio
           ? `${bucketBar(alloc.currentPct)}${bucketLegend(alloc.currentPct)}`
@@ -236,7 +236,7 @@ function renderMonthSeg(state) {
         <div class="row between">
           <div class="section-title">나누기</div>
           <div class="row" style="gap:6px;align-items:center">
-            <span class="num bold" style="white-space:nowrap;font-size:13px">${hasIncome ? esc(balanceLabel(alloc.balance)) : '잔액 —'}</span>
+            <span class="num bold" style="white-space:nowrap;font-size:14px">${hasIncome ? esc(balanceLabel(alloc.balance)) : '잔액 —'}</span>
             <button class="btn soft sq" type="button" data-act="open-budget-edit">예산 수정</button>
           </div>
         </div>
@@ -247,7 +247,7 @@ function renderMonthSeg(state) {
         <div class="small muted mt8">${esc(alloc.brief)}</div>
         ${alloc.birth.flag ? `<div class="check-need mt8">${esc(alloc.birth.flag)}</div>` : ''}
         ${whyPanelHTML(alloc)}
-        <button class="btn primary block big mt12" type="button" data-act="apply-plan">${partialIncome ? '입력된 급여로 적용' : '적용'}</button>
+        <button class="btn soft block big mt12" type="button" data-act="apply-plan">${partialIncome ? '입력된 급여로 적용' : '적용'}</button>
         ` : `
         <div class="empty mt8">급여를 입력하면 이번 달 나누기를 계산해 드려요.</div>
         <div class="tiny muted">앱에 정해진 규칙으로 추천 금액을 계산해요 — [예산 수정]에서 생활비·예비비를 바로 바꿀 수 있어요.</div>
@@ -258,15 +258,11 @@ function renderMonthSeg(state) {
           <button class="link-btn" type="button" data-act="plan-history">이력 ›</button>
         </div>
       </div>
-      <div class="card tight">
-        <div class="row between"><span class="small bold">이번 달 의료비</span><span class="small num bold">${esc(fmtWon(alloc.medicalSpent))} <span class="muted" style="font-weight:600">/ 예비비 ${esc(fmtWon(alloc.bufferTarget))}</span></span></div>
-        ${alloc.medicalSpent > alloc.bufferTarget ? '<div class="check-need mt4">예비비 초과</div>' : `<div class="progress mt4"><i style="width:${alloc.bufferTarget ? Math.min(100, Math.round(alloc.medicalSpent / alloc.bufferTarget * 100)) : 0}%"></i></div>`}
-      </div>
-      <div class="card tight">
-        <div class="row between"><span class="small bold">🎁 혜택</span><button class="btn soft sq" type="button" data-act="open-benefits">보기</button></div>
-      </div>
-      <div class="card tight">
-        <div class="row between"><span class="small bold">📈 금리·물가 <span class="muted" style="font-weight:600">${esc(REGIME_LABEL[alloc.macro.regime] || alloc.macro.regime)}${alloc.macro.as_of ? ` · ${esc(alloc.macro.as_of)}` : ''}</span></span><button class="btn ghost sq" type="button" data-act="open-macro">입력</button></div>
+      <div class="card tight asset-mini">
+        <div class="kv-row" style="min-height:44px"><div class="kv-k">이번 달 의료비</div><div class="kv-v num">${esc(fmtWon(alloc.medicalSpent))} <span class="muted" style="font-weight:600;font-size:12px">/ 예비비 ${esc(fmtWon(alloc.bufferTarget))}</span></div></div>
+        ${alloc.medicalSpent > alloc.bufferTarget ? '<div class="check-need mt4">예비비 초과</div>' : `<div class="progress" style="margin-top:0"><i style="width:${alloc.bufferTarget ? Math.min(100, Math.round(alloc.medicalSpent / alloc.bufferTarget * 100)) : 0}%"></i></div>`}
+        <div class="kv-row" style="min-height:44px"><div class="kv-k">🎁 혜택</div><button class="link-btn" type="button" data-act="open-benefits">보기</button></div>
+        <div class="kv-row" style="min-height:44px"><div class="kv-k">📈 금리·물가 <span class="muted">${esc(REGIME_LABEL[alloc.macro.regime] || alloc.macro.regime)}${alloc.macro.as_of ? ` · ${esc(alloc.macro.as_of)}` : ''}</span></div><button class="link-btn" type="button" data-act="open-macro">입력</button></div>
       </div>
       ${renderStockCard(state)}
     </div>
@@ -544,7 +540,7 @@ export function openBudgetEditSheet(state) {
     <div class="tiny muted">앱에 정해진 규칙으로 예산을 추천해요. 금액을 바꾸면 남는 돈과 쓰임새가 바로 다시 계산돼요.</div>
     <div class="card tight">
       ${moneyField('be-living', '생활비 (월 총액 · 관리비 포함)', cur.living)}
-      <div class="section-head mt8"><h3 class="section-title" style="font-size:13.5px">생활비 4분할</h3><span class="tiny muted">합계가 생활비 이하여야 해요</span></div>
+      <div class="section-head mt8"><h3 class="section-title" style="font-size:14px">생활비 4분할</h3><span class="tiny muted">합계가 생활비 이하여야 해요</span></div>
       <div class="form-grid mt4">
         ${moneyField('be-housing', '주거·관리비', cur.housing)}
         ${moneyField('be-food', '식비', cur.food)}
@@ -719,7 +715,7 @@ export function renderStockCard(state) {
   const snaps = stockSnaps(state);
   const latest = snaps.length ? snaps[snaps.length - 1] : null;
   const sumLine = latest ? `총 평가 ${fmtWon(latest.total_value)} · 수익률 ${latest.return_pct != null ? (latest.return_pct >= 0 ? '+' : '') + latest.return_pct + '%' : '—'} · 최근 ${latest.date}` : '기록 없음 · 잔고 캡처 또는 직접 입력으로 시작';
-  const histRows = snaps.slice().reverse().map(s => `<div class="row between" style="padding:5px 0;font-size:12.5px;border-bottom:1px solid var(--line);gap:6px">
+  const histRows = snaps.slice().reverse().map(s => `<div class="row between" style="padding:5px 0;font-size:12px;border-bottom:1px solid var(--line);gap:6px">
       <span class="grow"><b>${esc(s.date)}</b>${s.account_type ? ` · ${esc(s.account_type)}` : ''} <span class="tiny muted">예수금 ${s.cash != null ? esc(fmtWon(s.cash)) : '—'}</span></span>
       <span class="num bold">${esc(fmtWon(s.total_value))} ${s.return_pct != null ? `<span style="color:${s.return_pct >= 0 ? 'var(--ok-text)' : 'var(--danger-text)'}">${s.return_pct >= 0 ? '+' : ''}${s.return_pct}%</span>` : ''}</span>
       <button type="button" class="btn icon ghost" data-act="stock-edit" data-id="${esc(s.id)}" aria-label="수정">✏️</button>
@@ -765,8 +761,8 @@ export function renderStockCard(state) {
       ${spark ? `<div class="tiny muted mt4">총 평가금액 추이 (${snaps.length}회)</div>${spark}` : ''}
       <div class="mt4">${histRows}</div>` : '<div class="empty">아직 투자 기록이 없어요 — [📷 잔고 캡처로 추가] 또는 [직접 입력]</div>'}
       <div class="row wrap mt8" style="gap:6px">
-        <button type="button" class="btn primary sq grow" data-act="stock-scan">📷 잔고 캡처로 추가</button>
-        <button type="button" class="btn soft sq grow" data-act="stock-add">직접 입력</button>
+        <button type="button" class="btn soft sq grow" data-act="stock-scan">📷 잔고 캡처로 추가</button>
+        <button type="button" class="btn ghost sq grow" data-act="stock-add">직접 입력</button>
       </div>
       <div class="row wrap mt4" style="gap:6px">
         <button type="button" class="btn ghost sq grow" data-act="stock-copy-questions" ${latest ? '' : 'disabled'}>AI 질문 복사</button>

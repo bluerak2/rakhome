@@ -86,7 +86,7 @@ export function openScanModal(preset = null, ctx = {}) {
     <div class="small muted">사진을 찍거나 캡처를 올리면 이 기기에서 글자를 자동으로 읽어요. 사진은 밖으로 보내지 않아요.</div>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
       ${TARGETS.map(t => `<button type="button" class="card tight" style="display:flex;align-items:center;gap:8px;text-align:left;min-height:60px" data-scan-target="${t.id}">
-        <span class="summary-ico" aria-hidden="true">${t.icon}</span><span class="grow"><span class="bold" style="font-size:13.5px">${esc(t.label)}</span><br><span class="tiny muted">${esc(t.sub)}</span></span>
+        <span class="summary-ico" aria-hidden="true">${t.icon}</span><span class="grow"><span class="bold" style="font-size:14px">${esc(t.label)}</span><br><span class="tiny muted">${esc(t.sub)}</span></span>
       </button>`).join('')}
     </div>
     <div class="tiny muted">애매하거나 흐린 값은 비워 두거나 노란 <b>확인 필요</b> 배지로 표시해요. 날짜·금액을 지어내지 않아요.</div>

@@ -255,7 +255,7 @@ export async function openBenefitsSheet(state, ctx) {
           <details class="basis-details mt4" id="bn-basis-details" ${basisOpen ? 'open' : ''}>
             <summary class="basis-summary"><span class="basis-more">기준 안내</span></summary>
             ${est.source === 'estimated' ? `<div class="tiny muted mt4">${Number(bp.households || 2)}인 기준 중위소득 100% = ${esc(fmtWon(est.median))}${est.usingNet ? ' (세후 실수령 기준)' : ' (세전 기준)'}</div>` : ''}
-            ${!est.tableConfirmed ? `<div class="row wrap mt4" style="gap:6px"><span class="tiny muted">${esc(est.medianNote || '')}</span>${Number(bp.households || 2) === 2 ? `<span class="row" style="gap:4px"><input class="input" id="bn-median" inputmode="numeric" style="min-height:40px;width:130px;font-size:13px" value="${med.value != null ? Number(med.value).toLocaleString('ko-KR') : ''}" aria-label="2인 기준 중위소득 100% 수정"><button class="btn ghost sq" type="button" data-bn="save-median">기준값 수정</button></span>` : ''}</div>` : `<div class="tiny muted mt4">${esc(est.medianSource || '')}</div>`}
+            ${!est.tableConfirmed ? `<div class="row wrap mt4" style="gap:6px"><span class="tiny muted">${esc(est.medianNote || '')}</span>${Number(bp.households || 2) === 2 ? `<span class="row" style="gap:4px"><input class="input" id="bn-median" inputmode="numeric" style="min-height:40px;width:130px;font-size:14px" value="${med.value != null ? Number(med.value).toLocaleString('ko-KR') : ''}" aria-label="2인 기준 중위소득 100% 수정"><button class="btn ghost sq" type="button" data-bn="save-median">기준값 수정</button></span>` : ''}</div>` : `<div class="tiny muted mt4">${esc(est.medianSource || '')}</div>`}
           </details>
         </div>
         ${isHoliday ? '<div class="check-need mt8">휴직 중에는 실수령액과 건강보험료 부과 기준(보수월액)이 다를 수 있어요 — 최종 신청 전 실제 건강보험료 본인부담금 확인 권장</div>' : ''}
@@ -361,8 +361,8 @@ export async function openBenefitsSheet(state, ctx) {
 function openBenefitsGuideSheet() {
   const html = `<div class="stack">
     <div class="card">
-      <div class="section-title" style="font-size:15px">건강보험료 본인부담금 조회 (직장가입자)</div>
-      <ol style="margin:8px 0 0;padding-left:20px;font-size:13.5px;line-height:1.7">
+      <div class="section-title" style="font-size:16px">건강보험료 본인부담금 조회 (직장가입자)</div>
+      <ol style="margin:8px 0 0;padding-left:20px;font-size:14px;line-height:1.7">
         <li><b>The건강보험</b> 앱(또는 <b>nhis.or.kr</b>)에 로그인 (간편인증·공동인증서)</li>
         <li><b>민원여기요</b> → <b>조회</b> → <b>보험료 조회</b> → <b>직장보험료</b></li>
         <li>본인부담 건강보험료를 확인하세요. <b>장기요양보험료 제외</b> 금액인지 꼭 확인!</li>
@@ -370,17 +370,17 @@ function openBenefitsGuideSheet() {
       </ol>
     </div>
     <div class="card">
-      <div class="section-title" style="font-size:15px">공무원 급여명세서로 확인</div>
+      <div class="section-title" style="font-size:16px">공무원 급여명세서로 확인</div>
       <div class="small mt4" style="line-height:1.7"><b>나이스(교육)</b> 또는 <b>인사랑(e-사람)</b> 급여명세서의 공제 항목 중 <b>건강보험료</b> 칸을 확인하세요. (노인장기요양보험료 제외)</div>
     </div>
     <div class="card">
-      <div class="section-title" style="font-size:15px">중위소득 구간 · 소득·재산 모의계산 (공식)</div>
+      <div class="section-title" style="font-size:16px">중위소득 구간 · 소득·재산 모의계산 (공식)</div>
       <div class="small mt4" style="line-height:1.7"><b>복지로(bokjiro.go.kr)</b> → <b>복지서비스</b> → <b>모의계산</b>에서 가구원 수·소득·재산을 넣으면 내 가구의 기준 중위소득 대비 비율과 받을 수 있는 서비스를 확인할 수 있어요.</div>
       <a class="btn soft block mt8" href="https://www.bokjiro.go.kr" target="_blank" rel="noopener noreferrer">복지로 모의계산 열기 ↗</a>
       <a class="btn ghost block mt4" href="https://www.nhis.or.kr" target="_blank" rel="noopener noreferrer">국민건강보험공단 열기 ↗</a>
     </div>
     <div class="card">
-      <div class="section-title" style="font-size:15px">📷 캡처로 자동 채우기</div>
+      <div class="section-title" style="font-size:16px">📷 캡처로 자동 채우기</div>
       <div class="small mt4" style="line-height:1.7">급여명세서나 건강보험료 조회 화면을 캡처해서 <b>📷 사진으로 추가 → 급여명세서·건강보험료</b>에 올리면 로컬 OCR로 금액 후보를 읽어 입력을 도와줘요. 인식값은 항상 <b>확인 필요</b> 표시 후 검증해야 저장돼요.</div>
     </div>
     <div class="card soft tight small">휴직(질병·난임 등) 중에는 실수령액과 건강보험료 부과 기준(보수월액)이 달라질 수 있어요. 최종 신청 전 실제 건강보험료 본인부담금을 꼭 확인하세요.</div>
@@ -402,10 +402,10 @@ function openBenefitDetailSheet(r, bracket) {
       ${r.reasons.length ? `<div class="tiny mt4">${r.reasons.map(x => `· ${esc(x)}`).join('<br>')}</div>` : ''}
     </div>
     <div class="card tight"><div class="small bold muted">신청 방법</div>
-      <ol style="margin:6px 0 0;padding-left:20px;font-size:13.5px;line-height:1.7">${(it.apply_method || []).map(s => `<li>${esc(s)}</li>`).join('')}</ol>
+      <ol style="margin:6px 0 0;padding-left:20px;font-size:14px;line-height:1.7">${(it.apply_method || []).map(s => `<li>${esc(s)}</li>`).join('')}</ol>
     </div>
     <div class="card tight"><div class="small bold muted">준비 서류</div>
-      <ul style="margin:6px 0 0;padding-left:20px;font-size:13.5px;line-height:1.7">${(it.required_docs || []).map(s => `<li>${esc(s)}</li>`).join('')}</ul>
+      <ul style="margin:6px 0 0;padding-left:20px;font-size:14px;line-height:1.7">${(it.required_docs || []).map(s => `<li>${esc(s)}</li>`).join('')}</ul>
     </div>
     <a class="btn primary block big" href="${esc(it.official_url)}" target="_blank" rel="noopener noreferrer">공식 신청·안내 페이지 열기 ↗</a>
     <div class="tiny muted">${esc(it.note || '')} · 정책 데이터 기준일 ${esc(it.updated_at || '미확인')}</div>
@@ -1149,7 +1149,7 @@ export function openWidgetsSheet(ctx) {
       <div class="row wrap between" style="gap:6px"><div class="seg" style="max-width:300px;width:100%"><button type="button" class="${style === 'transparent' ? 'active' : ''}" data-wg-style="transparent">투명</button><button type="button" class="${style === 'light' ? 'active' : ''}" data-wg-style="light">라이트</button><button type="button" class="${style === 'dark' ? 'active' : ''}" data-wg-style="dark">다크</button></div><button class="btn primary sq" type="button" data-wg-export>위젯 파일 내보내기</button></div>
       <div class="small bold muted wg-keep">① 4×2 다가오는 4일 일정 + 오늘 지출·남은 생활비 + 빠른 입력</div>
       <div class="${w()}" data-widget="upcoming_4x2">
-        <div class="row between"><b style="font-size:13.5px">${esc(up.title)}</b><span class="widget-sub">4×2</span></div>
+        <div class="row between"><b style="font-size:14px">${esc(up.title)}</b><span class="widget-sub">4×2</span></div>
         ${up.days.map(d => `<div class="widget-day"><b>${esc(d.label)}</b><span class="grow">${d.items.length ? d.items.map(i => esc(i.title)).join(' · ') : '<span class="widget-sub">일정 없음</span>'}${d.more ? ` <span class="widget-sub">+${d.more}</span>` : ''}</span></div>`).join('')}
         <div class="row between" style="margin-top:6px"><span class="widget-sub">오늘 지출 ${esc(fmtWon(up.today_spent))} · 남은 생활비 ${esc(fmtWon(up.remaining_living))}</span><span class="widget-chip">+ 빠른 입력</span></div>
       </div>

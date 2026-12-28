@@ -1,4 +1,4 @@
-// 락홈(RakHome) v1.2.16 — 앱 셸: 라우터(하단 4탭: 홈·달력·자산·케어)·테마/포인트·잠금·전역 액션
+// 락홈(RakHome) v1.2.17 — 앱 셸: 라우터(하단 4탭: 홈·달력·자산·케어)·테마/포인트·잠금·전역 액션
 import { store } from './store.js';
 import { APP_VERSION, todayKST, prettyDate, esc, sha256Hex, processImageSquare, processImageCover, isLikelyImageFile, photoErrorMessage, memberName, memberInitial } from './util.js';
 import { openSheet, closeSheet, toast, confirmSheet, resetSheetHistory } from './ui.js';
@@ -73,7 +73,7 @@ export function applyTheme() {
   html.dataset.accent = accent;
   html.dataset.themeSetting = s.theme || 'light';
   const isLight = theme !== 'dark';
-  const barBg = isLight ? '#F8F9FB' : '#121417';
+  const barBg = isLight ? '#F6F7F8' : '#131417';
   const meta = document.getElementById('meta-theme');
   if (meta) meta.setAttribute('content', barBg);
   // v1.2.0: 휴대폰 상태표시줄(시계·배터리)·하단 내비게이션 바 배경도 테마에 맞춘다 (Android APK 브리지)

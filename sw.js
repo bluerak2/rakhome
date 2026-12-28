@@ -1,7 +1,8 @@
-// 락홈(RakHome) v1.2.16 — Service Worker (오프라인 앱 셸 · 데이터 JSON network-first)
-const CACHE_NAME = 'rakhome-v1.2.16';
+// 락홈(RakHome) v1.2.17 — Service Worker (오프라인 앱 셸 · 데이터 JSON network-first)
+const CACHE_NAME = 'rakhome-v1.2.17';
 const STATIC_ASSETS = [
   './', './index.html', './styles.css', './manifest.json', './robots.txt',
+  './fonts/WantedSansVariable.woff2', './fonts/GowunBatang-700.woff2', './fonts/OFL-WantedSans.txt', './fonts/OFL-GowunBatang.txt',
   './icons/icon-192.png', './icons/icon-512.png', './icons/icon-512-maskable.png', './icons/apple-touch-icon.png',
   './js/app.js', './js/util.js', './js/categories.js', './js/store.js', './js/engine.js', './js/ui.js',
   './js/parsers.js', './js/benefits.js', './js/cycle.js', './js/health.js', './js/widgets.js', './js/scan.js', './js/supplements.js', './js/baby.js', './js/polaroid.js',

@@ -115,7 +115,7 @@ export function clearToasts() {
 }
 
 export function confirmSheet({ title, lines = [], confirmText = '적용', cancelText = '취소', onConfirm, tone = 'primary' }) {
-  const html = `<div class="stack">${lines.map(l => `<div class="card soft tight" style="font-size:13.5px;font-weight:600">${l}</div>`).join('')}</div>`;
+  const html = `<div class="stack">${lines.map(l => `<div class="card soft tight" style="font-size:14px;font-weight:600">${l}</div>`).join('')}</div>`;
   const foot = `<button class="btn ghost" type="button" data-cancel>${esc(cancelText)}</button><button class="btn ${tone}" type="button" data-ok>${esc(confirmText)}</button>`;
   openSheet({
     title, html, foot, nested: true,

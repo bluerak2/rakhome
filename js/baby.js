@@ -95,7 +95,7 @@ export async function openBabyJournalSheet() {
           <div class="field"><label for="bg-head">머리둘레(cm)</label><input class="input" id="bg-head" inputmode="decimal" placeholder="예: 35"></div>
         </div>
         <button type="button" class="btn primary sq" data-bj-growth-save>성장 기록 저장</button>
-        <div class="card tight">${b.growth.slice().sort((x, y) => (y.date || '').localeCompare(x.date || '')).map(g => `<div class="row between" style="padding:4px 0;font-size:13px"><span class="bold">${esc(g.date)}</span><span class="num">키 ${g.height != null ? esc(String(g.height)) + 'cm' : '—'} · 몸무게 ${g.weight != null ? esc(String(g.weight)) + 'kg' : '—'} · 머리 ${g.head != null ? esc(String(g.head)) + 'cm' : '—'}</span></div>`).join('') || '<div class="tiny muted">성장 기록이 없어요</div>'}</div>
+        <div class="card tight">${b.growth.slice().sort((x, y) => (y.date || '').localeCompare(x.date || '')).map(g => `<div class="row between" style="padding:4px 0;font-size:14px"><span class="bold">${esc(g.date)}</span><span class="num">키 ${g.height != null ? esc(String(g.height)) + 'cm' : '—'} · 몸무게 ${g.weight != null ? esc(String(g.weight)) + 'kg' : '—'} · 머리 ${g.head != null ? esc(String(g.head)) + 'cm' : '—'}</span></div>`).join('') || '<div class="tiny muted">성장 기록이 없어요</div>'}</div>
       </div>`;
     } else if (tab === 'quick') {
       body = `<div class="stack">
@@ -105,7 +105,7 @@ export async function openBabyJournalSheet() {
           <div class="field full"><label for="bq-memo">메모</label><input class="input" id="bq-memo" placeholder="예: 120ml / 좌측 15분 / 대변 정상"></div>
         </div>
         <button type="button" class="btn primary sq" data-bj-quick-save>빠른 기록 저장</button>
-        <div class="card tight">${b.quick_logs.slice().reverse().slice(0, 30).map(q => `<div class="row between" style="padding:4px 0;font-size:13px"><span><b>${esc(q.type)}</b> ${esc(q.memo || '')}</span><span class="tiny muted">${esc(q.date)} ${esc(q.time || '')}</span></div>`).join('') || '<div class="tiny muted">빠른 기록이 없어요</div>'}</div>
+        <div class="card tight">${b.quick_logs.slice().reverse().slice(0, 30).map(q => `<div class="row between" style="padding:4px 0;font-size:14px"><span><b>${esc(q.type)}</b> ${esc(q.memo || '')}</span><span class="tiny muted">${esc(q.date)} ${esc(q.time || '')}</span></div>`).join('') || '<div class="tiny muted">빠른 기록이 없어요</div>'}</div>
       </div>`;
     } else if (tab === 'vacc') {
       const done = new Set(b.vaccines.map(v => v.key));

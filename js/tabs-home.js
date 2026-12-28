@@ -1,5 +1,5 @@
-// ① 홈 대시보드 — 남은 생활비 Hero · D-day 배지 · 1줄 요약 4개 · 다음 자동 청소
-import { esc, fmtWon, fmtSignedMan, todayKST, prettyDate, ddayInfo, monthOf, diffDays, memberInitial, memberName, visibleAppliances } from './util.js';
+// ① 홈 대시보드 v1.2.17 「오늘 한 장」 — 날짜 제목 · 급여 알림 · 남은 생활비 Hero(40px) · 날짜순 목록(오늘·결제·케어) · 부부 사진 · 혜택/달력
+import { esc, fmtWon, fmtSignedMan, todayKST, prettyDate, ddayInfo, monthOf, diffDays, memberInitial, memberName, visibleAppliances, parseDate } from './util.js';
 import { getHomeSummary, getUpcoming, getCareSummary, getNextRobotRun, getMissingCount, getFixedSummary, getActivePlan, getLeaveSummary, isUpcomingCheckType, isUpcomingDone, setUpcomingDone } from './engine.js';
 import { openSheet, toast } from './ui.js';
 import { completeCare, toggleCareDone, undoCareComplete } from './tabs-care.js';
@@ -182,6 +182,12 @@ export function openMissingSheet(state, ctx) {
   openSheet({ title: `미확인 항목 ${getMissingCount(state)}개`, html, wide: true });
 }
 
+function heroWon(n) {
+  const s = fmtWon(n);
+  const m = /^(.*?)(원)$/.exec(s);
+  return m ? `${esc(m[1])}<small>원</small>` : esc(s);
+}
+
 export function render(state) {
   const hs = getHomeSummary(state);
   const today = hs.today;
@@ -191,54 +197,87 @@ export function render(state) {
   const missing = getMissingCount(state);
   const profile = state.profile;
 
-  const cover = profile.cover_photo ? `<button type="button" class="couple-hero" data-act="photo-open" data-kind="cover" aria-label="부부 사진 변경 (이 기기에만 저장)">
+  // v1.2.17 「오늘 한 장」 — 날짜 제목(고운바탕 Bold 28px)
+  const dt = parseDate(today);
+  const wdKR = dt ? '일월화수목금토'[dt.getUTCDay()] : '';
+  const dateTitle = `<div class="home-date"><small>${today.slice(0, 4)}년 ${+today.slice(5, 7)}월</small><h1 class="date-title">${+today.slice(8, 10)}일 ${wdKR}요일</h1></div>`;
+
+  const cover = profile.cover_photo ? `<button type="button" class="couple-hero home-photo" data-act="photo-open" data-kind="cover" aria-label="부부 사진 변경 (이 기기에만 저장)">
     <img src="${esc(profile.cover_photo)}" alt="부부 사진" style="object-position:center 20%">
     <span class="couple-scrim"></span>
-    <span class="couple-top"><span class="avatars"><span class="avatar sm">${profile.me_photo ? `<img src="${esc(profile.me_photo)}" alt="">` : esc(memberInitial(profile, 'me'))}</span><span class="avatar sm">${profile.wife_photo ? `<img src="${esc(profile.wife_photo)}" alt="">` : esc(memberInitial(profile, 'wife'))}</span></span><span class="couple-actions"><span class="couple-pill">${esc(prettyDate(today))}</span><span class="couple-edit" aria-hidden="true">${iconSvg('camera', 13)} 변경</span></span></span>
-    <span class="couple-cap"><span class="couple-title" style="display:block">오늘도 함께</span><span class="couple-sub" style="display:block">남은 생활비 ${esc(fmtWon(hs.remaining))}${(() => { const pet = (profile.pets || [])[0]; if (!pet || !pet.birth_date) return ''; const b = pet.birth_date; const y = +today.slice(0, 4); let next = `${y}-${b.slice(5)}`; if (next < today) next = `${y + 1}-${b.slice(5)}`; const d = diffDays(today, next); return ` · 🐾 ${esc(pet.name || '반려동물')} 생일 ${d === 0 ? '오늘' : 'D-' + d}`; })()}</span></span>
-  </button>` : `<button type="button" class="couple-hero cover-empty" data-act="photo-open" data-kind="cover" aria-label="부부 사진 추가">${iconSvg('camera', 16)} 부부 사진 추가</button>`;
+    <span class="couple-top"><span class="avatars"><span class="avatar sm">${profile.me_photo ? `<img src="${esc(profile.me_photo)}" alt="">` : esc(memberInitial(profile, 'me'))}</span><span class="avatar sm">${profile.wife_photo ? `<img src="${esc(profile.wife_photo)}" alt="">` : esc(memberInitial(profile, 'wife'))}</span></span><span class="couple-actions"><span class="couple-edit" aria-hidden="true">${iconSvg('camera', 13)} 변경</span></span></span>
+    <span class="couple-cap"><span class="couple-title" style="display:block">오늘도 함께</span>${(() => { const pet = (profile.pets || [])[0]; if (!pet || !pet.birth_date) return ''; const b = pet.birth_date; const y = +today.slice(0, 4); let next = `${y}-${b.slice(5)}`; if (next < today) next = `${y + 1}-${b.slice(5)}`; const d = diffDays(today, next); return `<span class="couple-sub" style="display:block">🐾 ${esc(pet.name || '반려동물')} 생일 ${d === 0 ? '오늘' : 'D-' + d}</span>`; })()}</span>
+  </button>` : `<button type="button" class="couple-hero cover-empty home-photo" data-act="photo-open" data-kind="cover" aria-label="부부 사진 추가">${iconSvg('camera', 20)} 부부 사진 추가</button>`;
 
-  // 조건부 액션 배너
+  // 조건부 알림 (급여 미입력 / 월급 나누기 전) — 있을 때만
   let banner = '';
   if (!hs.hasIncomeInput) {
-    banner = `<div class="banner"><span aria-hidden="true">${iconSvg('coins', 18)}</span><span class="banner-txt">이번 달 급여 미입력</span><button class="btn primary sq" type="button" data-act="go-assets">입력</button></div>`;
+    banner = `<div class="alert"><span class="alert-ico" aria-hidden="true">${iconSvg('coins', 20)}</span><span class="alert-txt"><b>이번 달 급여 미입력</b><span>입력하면 남은 예산을 계산해 드려요</span></span><button class="btn primary sq" type="button" data-act="go-assets">입력</button></div>`;
   } else if (!hs.plan) {
-    banner = `<div class="banner"><span aria-hidden="true">${iconSvg('chart', 18)}</span><span class="banner-txt">월급 나누기 전</span><button class="btn soft sq" type="button" data-act="go-assets">보기</button></div>`;
+    banner = `<div class="alert"><span class="alert-ico" aria-hidden="true">${iconSvg('chart', 20)}</span><span class="alert-txt"><b>월급 나누기 전</b><span>이번 달 예산을 먼저 나눠 두면 좋아요</span></span><button class="btn primary sq" type="button" data-act="go-assets">보기</button></div>`;
   }
 
-  // Hero
+  // Hero — 남은 생활비 (40px · tabular-nums)
   const pct = hs.livingBudget > 0 ? Math.min(100, Math.max(0, hs.livingPct)) : 0;
   const neg = hs.remaining < 0;
   const incomeLine = hs.hasIncomeInput
     ? `급여 <b>${fmtWon(hs.income.total)}</b> · 쓸 돈 <b>${fmtWon(hs.available)}</b> · 남는 돈 <b>${hs.remainder >= 0 ? '+' : '−'}${fmtWon(Math.abs(hs.remainder)).replace('원', '')}원</b>`
     : `급여 <b>미입력</b> · 쓸 돈 <b>—</b> · 남는 돈 <b>—</b>`;
+  const moneyBlock = `<section class="home-money" aria-label="남은 생활비">
+    <div class="hero-label">남은 생활비</div>
+    <div class="hero-num num ${neg ? 'neg' : ''}">${heroWon(hs.remaining)}</div>
+    <div class="progress ${hs.livingPct > 100 ? 'over' : ''}" role="progressbar" aria-label="생활비 예산 사용률" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.min(100, Math.round(hs.livingPct))}"><i style="width:${pct}%"></i></div>
+    <details class="basis-details">
+      <summary class="basis-summary hero-sub"><span class="hs-main"><b class="num">${hs.leftDays}</b>일 남음 · 하루 <b class="num">${esc(fmtWon(hs.perDay))}</b></span><span class="basis-more">급여·쓸 돈·남는 돈 ›</span></summary>
+      <div class="basis-body"><div class="small muted" style="margin-bottom:2px">쓴 생활비 <b class="num" style="color:var(--text)">${esc(fmtWon(hs.livingSpent))}</b> / 예산 <b class="num" style="color:var(--text)">${esc(fmtWon(hs.livingBudget))}</b> (${Math.round(hs.livingPct)}%)</div>
+      <div class="hero-sub" style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap">
+        <span style="min-width:0;word-break:keep-all;overflow-wrap:anywhere">${incomeLine}</span>
+        ${banner ? '' : '<button type="button" class="link-btn" style="flex:none" data-act="go-assets">월급 나누기 ›</button>'}
+      </div></div>
+    </details>
+  </section>`;
 
-  // D-day 배지 (임박 1~2개) + 같은 줄 오른쪽 '더보기 ›' — 아래 4행 요약과 겹치는 유형(결제·케어)은 빼고 일정·기념일·휴직만
-  const SUMMARY_ROW_TYPES = ['payment', 'maturity', 'cancel', 'bill', 'reminder', 'care'];
-  const badges = ups.filter(u => u.dday && u.dday.days <= 14 && !SUMMARY_ROW_TYPES.includes(u.type)).slice(0, 2);
-  const badgeHTML = badges.length ? `<div class="dday-badges">${badges.map(u => `<button class="dday-pill" type="button" data-act="open-upcoming" data-type="all"><span class="dday tone-${u.dday.tone}">${esc(u.dday.label)}</span><span class="dday-ellipsis">${esc(u.title)}</span></button>`).join('')}<button class="dday-pill dday-more" type="button" data-act="open-upcoming" data-type="all" aria-label="임박 항목 전체 보기 (${ups.length}개)">더보기 ›</button></div>` : '';
-
-  // 1줄 요약 4개
+  // 날짜순 목록 — 오늘 일정 · 결제 · 케어 (D-day는 행 왼쪽 열에 통합, 제목–D-day 사이 nbsp로 고아 줄바꿈 방지)
   const todayEvents = ups.filter(u => u.type === 'event');
   const paySoon = ups.filter(u => ['payment', 'maturity', 'cancel', 'bill', 'reminder'].includes(u.type) && u.dday && u.dday.days <= 30);
   const careSoon = ups.filter(u => u.type === 'care' && u.dday && u.dday.days <= 7);
-  const row = (actType, icon, title, arr, fmt) => {
-    if (!arr.length) return ''; // v1.2.0 미니멀: 빈 행은 숨긴다(있을 때만 나타나는 살아있는 홈)
-    const text = `${esc(fmt(arr[0]))}${arr.length > 1 ? ` <span class="muted">외 ${arr.length - 1}건</span>` : ''}`;
-    return `<button class="summary-row" type="button" data-act="open-upcoming" data-type="${actType}">
-      <span class="summary-ico" aria-hidden="true">${iconSvg(icon, 16)}</span>
-      <span class="summary-text"><span class="st-title">${title}</span>${text}</span>
+  const rows = [];
+  if (todayEvents.length) {
+    const u = todayEvents[0];
+    rows.push({
+      type: 'today', icon: 'event', whenTop: '오늘', whenSub: u.time || '일정', tone: '', days: -1,
+      main: `${esc(u.title)}${todayEvents.length > 1 ? ` <span class="muted">외 ${todayEvents.length - 1}건</span>` : ''}`,
+      sub: [memberName(profile, u.owner || 'shared'), u.sub || '일정'].filter(Boolean).join(' · '),
+    });
+  }
+  if (paySoon.length) {
+    const u = paySoon[0]; const d = u.dday; const lbl = d.days === 0 ? '오늘' : d.label;
+    rows.push({
+      type: 'pay', icon: 'payment', whenTop: lbl, whenSub: '결제', tone: d.tone, days: d.days,
+      main: `${esc(u.title)}\u00a0${lbl}${paySoon.length > 1 ? ` <span class="muted">외 ${paySoon.length - 1}건</span>` : ''}`,
+      sub: [UP_LABEL[u.type] || '결제', u.sub || ''].filter(Boolean).join(' · '),
+    });
+  }
+  if (careSoon.length) {
+    const u = careSoon[0]; const d = u.dday; const lbl = d.days === 0 ? '오늘' : d.label;
+    const subTxt = [u.sub ? memberName(profile, u.sub) : '', u.cycleDays != null ? `주기 ${u.cycleDays}일` : '', UP_LABEL[u.type] || '케어'].filter(Boolean).join(' · ');
+    rows.push({
+      type: 'care', icon: 'broom', whenTop: lbl, whenSub: '케어', tone: d.tone, days: d.days,
+      main: `${esc(u.title)}${careSoon.length > 1 ? ` <span class="muted">외 ${careSoon.length - 1}건</span>` : ''}`,
+      sub: subTxt,
+    });
+  }
+  rows.sort((a, b) => a.days - b.days);
+  const listHTML = rows.length ? `<div class="home-list">${rows.map(r => `<button class="summary-row list-row" type="button" data-act="open-upcoming" data-type="${r.type}">
+      <span class="row-when"><span class="summary-ico" aria-hidden="true">${iconSvg(r.icon, 16)}</span><b class="num${r.tone ? ' when-' + r.tone : ''}">${esc(r.whenTop)}</b><span>${esc(r.whenSub)}</span></span>
+      <span class="summary-text"><span class="st-title">${esc(UP_LABEL[r.type === 'pay' ? 'payment' : r.type === 'care' ? 'care' : 'event'] || '')}</span><span class="list-what">${r.main}</span><span class="list-sub">${esc(r.sub)}</span></span>
       <span class="summary-arrow" aria-hidden="true">›</span>
-    </button>`;
-  };
-  const fmtUp = u => `${u.title}${u.dday ? ' ' + (u.dday.days === 0 ? '오늘' : u.dday.label) : ''}`;
-  const summaryRows = [
-    row('today', 'event', '오늘 일정', todayEvents, u => `${u.time ? u.time + ' ' : ''}${u.title}`),
-    // 제목과 D-day 사이는 줄바꿈 없는 공백(\u00a0) — 좁은 화면에서 'D-18'만 다음 줄로 떨어지지 않게
-    row('pay', 'payment', '결제', paySoon, u => `${u.title}\u00a0${u.dday.days === 0 ? '오늘' : u.dday.label}`),
-    row('care', 'broom', '케어', careSoon, u => `${u.title}${u.dday ? '\u00a0' + (u.dday.days === 0 ? '오늘' : u.dday.label) : ''}`),
-  ].join('');
-  const summaryHTML = summaryRows ? `<div class="card tight" style="padding-top:2px;padding-bottom:2px">${summaryRows}</div>` : '';
+    </button>`).join('')}</div>` : '';
+
+  // D-day 배지 (임박 1~2개) + 같은 줄 오른쪽 '더보기 ›' — 아래 목록과 겹치는 유형(결제·케어)은 빼고 일정·기념일·휴직만
+  const SUMMARY_ROW_TYPES = ['payment', 'maturity', 'cancel', 'bill', 'reminder', 'care'];
+  const badges = ups.filter(u => u.dday && u.dday.days <= 14 && !SUMMARY_ROW_TYPES.includes(u.type) && !(u.type === 'event' && u.dday.days <= 0)).slice(0, 2);
+  const badgeHTML = badges.length ? `<div class="dday-badges">${badges.map(u => `<button class="dday-pill" type="button" data-act="open-upcoming" data-type="all"><span class="dday tone-${u.dday.tone}">${esc(u.dday.label)}</span><span class="dday-ellipsis">${esc(u.title)}</span></button>`).join('')}<button class="dday-pill dday-more" type="button" data-act="open-upcoming" data-type="all" aria-label="임박 항목 전체 보기 (${ups.length}개)">더보기 ›</button></div>` : '';
 
   // 최하단 보조 1줄
   let robotLine;
@@ -260,49 +299,32 @@ export function render(state) {
   const showCycleHome = state.settings.show_cycle_home !== false;
   const cycleLines = showCycleHome ? cycleHomeLines(state, today) : [];
   const lifeLines = [...leaveLines, ...cycleLines];
-  const lifeCard = (leaveLines.length || cycleLines.length) ? `<div class="card tight">
+  const lifeCard = (leaveLines.length || cycleLines.length) ? `<div class="card tight life-card">
     ${lifeLines.length ? lifeLines.map(l => `<div class="small bold" style="padding:3px 0">${esc(l)}</div>`).join('') : `<div class="small muted">휴직·주기 요약 없음</div>`}
     ${cycleLines.length ? `<div class="tiny muted" style="margin-top:4px">${esc(CYCLE_DISCLAIMER)}</div>` : ''}
     <div class="row between mt4"><button type="button" class="link-btn" data-act="cycle-home-toggle">주기 표시 ${showCycleHome ? 'ON' : 'OFF'}</button><button type="button" class="link-btn" data-act="go-care-cycle">주기 기록 ›</button></div>
   </div>` : '';
 
-  return `<div class="stack">
+  // 하단 보조: 혜택 · 달력 보기 (48px 2열) + 자동 청소·미확인 한 줄
+  const actionsHTML = `<div class="home-actions">
+    <button class="btn soft sq" type="button" data-act="open-benefits">${iconSvg('gift', 18)} 혜택</button>
+    <button class="btn ghost sq" type="button" data-act="go-calendar-today">${iconSvg('calendar', 18)} 달력 보기</button>
+  </div>`;
+  const footHTML = `<div class="card tight home-foot"><div class="meta-line">
+    ${robotLine}
+    ${missing > 0 ? `<button type="button" data-act="open-missing" style="flex:none">미확인 항목 ${missing}개 ›</button>` : '<span>미확인 항목 없음</span>'}
+  </div></div>`;
+
+  return `<div class="stack home-stack">
+    ${dateTitle}
+    ${banner}
+    ${moneyBlock}
+    ${badgeHTML}
+    ${listHTML}
+    ${lifeCard}
     ${cover}
-    ${banner ? `<div class="grid2 span2">${banner}</div>` : ''}
-    <div class="grid2">
-      <div class="stack">
-        <div class="card">
-          <div class="hero-label">남은 생활비</div>
-          <div class="hero-num ${neg ? 'neg' : ''}">${esc(fmtWon(hs.remaining))}</div>
-          <div class="progress ${hs.livingPct > 100 ? 'over' : ''}" aria-label="생활비 예산 사용률 ${Math.round(hs.livingPct)}%"><i style="width:${pct}%"></i></div>
-          <div class="hero-sub">${hs.leftDays}일 · 하루 ${esc(fmtWon(hs.perDay))} · ${esc(fmtWon(hs.livingSpent))} / ${esc(fmtWon(hs.livingBudget))} (${Math.round(hs.livingPct)}%)</div>
-          <details class="basis-details mt4">
-            <summary class="basis-summary"><span class="basis-line tiny muted">급여·쓸 돈·남는 돈</span><span class="basis-more">보기</span></summary>
-            <div class="hero-sub" style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap">
-              <span style="min-width:0;word-break:keep-all;overflow-wrap:anywhere">${incomeLine}</span>
-              ${banner ? '' : '<button type="button" class="link-btn" style="flex:none" data-act="go-assets">월급 나누기 ›</button>'}
-            </div>
-          </details>
-        </div>
-        ${badgeHTML}
-        ${summaryHTML}
-        ${lifeCard}
-      </div>
-      <div class="stack">
-        <div class="card tight">
-          <div class="row wrap" style="gap:6px">
-            <button class="btn soft sq grow" type="button" data-act="open-benefits">${iconSvg('gift', 17)} 혜택</button>
-            <button class="btn ghost sq grow" type="button" data-act="go-calendar-today">${iconSvg('calendar', 17)} 달력 보기</button>
-          </div>
-        </div>
-        <div class="card tight">
-          <div class="meta-line">
-            ${robotLine}
-            ${missing > 0 ? `<button type="button" data-act="open-missing" style="flex:none">미확인 항목 ${missing}개 ›</button>` : '<span>미확인 항목 없음</span>'}
-          </div>
-        </div>
-      </div>
-    </div>
+    ${actionsHTML}
+    ${footHTML}
   </div>`;
 }
 

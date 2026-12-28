@@ -178,7 +178,7 @@ export function calendarChipItems(state, date, data) {
   if (filter === 'all' || filter === 'plan') {
     for (const p of (planMap[date] || [])) {
       if (p.cls !== 'plan') continue;
-      add({ kind: 'plan', cls: 'plan', rank: 0, time: '', ownerRank: 0, title: compactCalendarChipTitle(p.label, profile, 4) || '예정', full: p.label });
+      add({ kind: 'plan', cls: 'plan', rank: 0, time: '', ownerRank: 0, title: compactCalendarChipTitle(p.label, profile, 3) || '예정', full: p.label });
     }
   }
   if (filter === 'all' || filter === 'event') {
@@ -189,13 +189,13 @@ export function calendarChipItems(state, date, data) {
     for (const ev of evs) {
       // v1.2.8: 2~14일 연속 일정은 아래 '연속 바'가 그리고, 15일 이상 긴 기간은 아래 시작/끝 칩으로만 표시한다
       if (isMultiDayEvent(ev) || isLongEvent(ev)) continue;
-      add({ kind: 'event', cls: OWNER_CLASS[ev.owner] || 'shared', rank: ev.time ? 0 : 1, time: ev.time || '', ownerRank: ownerRank[ev.owner] ?? 1, title: compactCalendarChipTitle(ev.title, profile, 4), full: ev.title, timed: !!ev.time });
+      add({ kind: 'event', cls: OWNER_CLASS[ev.owner] || 'shared', rank: ev.time ? 0 : 1, time: ev.time || '', ownerRank: ownerRank[ev.owner] ?? 1, title: compactCalendarChipTitle(ev.title, profile, 3), full: ev.title, timed: !!ev.time });
     }
     for (const l of (ll.longStart[date] || [])) add({ kind: 'leave', cls: 'leave', rank: 1, time: '', ownerRank: 0, title: '휴직 시작', full: `${l.memberLabel} ${l.label} 시작` });
     for (const l of (ll.longEnd[date] || [])) add({ kind: 'leave', cls: 'leave', rank: 1, time: '', ownerRank: 0, title: '휴직 끝', full: `${l.memberLabel} ${l.label} 종료` });
-    for (const l of (ll.shortStart[date] || [])) add({ kind: 'leave', cls: 'leave', rank: 2, time: '', ownerRank: 0, title: compactCalendarChipTitle(l.label, profile, 4) || '휴직', full: `${l.memberLabel} ${l.label} 시작` });
+    for (const l of (ll.shortStart[date] || [])) add({ kind: 'leave', cls: 'leave', rank: 2, time: '', ownerRank: 0, title: compactCalendarChipTitle(l.label, profile, 3) || '휴직', full: `${l.memberLabel} ${l.label} 시작` });
     // v1.2.8: 15일 이상 긴 기간 일정(휴직과 같은 규칙) — 시작일·종료일 칸에만 짧은 칩
-    for (const e of ((evLongStart || {})[date] || [])) add({ kind: 'event', cls: OWNER_CLASS[e.owner] || 'shared', rank: 1, time: '', ownerRank: ownerRank[e.owner] ?? 1, title: compactCalendarChipTitle(e.title, profile, 4) || '시작', full: `${e.title} 시작` });
+    for (const e of ((evLongStart || {})[date] || [])) add({ kind: 'event', cls: OWNER_CLASS[e.owner] || 'shared', rank: 1, time: '', ownerRank: ownerRank[e.owner] ?? 1, title: compactCalendarChipTitle(e.title, profile, 3) || '시작', full: `${e.title} 시작` });
     for (const e of ((evLongEnd || {})[date] || [])) add({ kind: 'event', cls: OWNER_CLASS[e.owner] || 'shared', rank: 1, time: '', ownerRank: ownerRank[e.owner] ?? 1, title: '끝', full: `${e.title} 종료` });
   }
   // 예정은 시간 있는 일정과 같은 우선순위(0)이되 시간 있는 일정 뒤에 — time '99:99' 처리
@@ -220,7 +220,7 @@ export function calendarBarItems(state, date, data) {
       id: ev.id,
       cls: OWNER_CLASS[ev.owner] || 'shared',
       label,
-      text: label ? (compactCalendarChipTitle(ev.title, profile, 4) || '일정') : '',
+      text: label ? (compactCalendarChipTitle(ev.title, profile, 3) || '일정') : '',
       title: `${ev.title} (${String(ev.date).slice(5).replace('-', '/')}~${String(end).slice(5).replace('-', '/')}, ${eventSpanDays(ev)}일)`,
       leftCont: date > ev.date && col > 0,
       rightCont: date < end && col < 6,
@@ -265,7 +265,8 @@ function renderCalendarCell(state, date, inMonth, today, data) {
     const items = calendarChipItems(state, date, data);
     let shown = [], rest = 0;
     if (bars.length === 0) {
-      shown = items.length <= 2 ? items : items.slice(0, 1);
+      // v1.2.17: 칸 밀도 완화 — 1줄에 칩 1개 + 나머지는 +N (12px 최소 글자에서 4글자 칩이 넘치지 않게)
+      shown = items.length ? items.slice(0, 1) : [];
       rest = items.length - shown.length;
     } else if (bars.length === 1) {
       shown = items.slice(0, 1);
@@ -594,12 +595,14 @@ export function render(state) {
       <div class="sb-cell"><div class="sb-label">지출</div><div class="sb-val">${esc(fmtWon(expense))}</div><div class="sb-sub" style="${budgetPct > 100 ? 'color:var(--danger-text)' : ''}">예산 ${budgetPct}%</div></div>
       <div class="sb-cell"><div class="sb-label">잔액</div><div class="sb-val" style="${balance < 0 ? 'color:var(--danger-text)' : ''}">${esc(fmtWon(balance))}</div><div class="sb-sub">입금−지출</div></div>
     </div>
-    <div class="chip-row" role="tablist" aria-label="달력 필터">
-      ${Object.entries(FILTER_LABEL).map(([k, v]) => `<button type="button" class="chip${filter === k ? ' active' : ''}" data-act="cal-filter" data-filter="${k}"${filter === k ? ' aria-pressed="true"' : ''}>${v}</button>`).join('')}
-      <button type="button" class="chip${showCycle ? ' active' : ''}" data-act="cal-cycle-layer" aria-pressed="${showCycle}">🌸 주기 ${showCycle ? 'ON' : 'OFF'}</button>
+    <div class="cal-tools">
+      <div class="chip-row cal-filters" role="group" aria-label="달력 필터">
+        ${Object.entries(FILTER_LABEL).map(([k, v]) => `<button type="button" class="cal-filter-chip${filter === k ? ' active' : ''}" data-act="cal-filter" data-filter="${k}" aria-pressed="${filter === k ? 'true' : 'false'}">${v}</button>`).join('')}
+      </div>
+      <button type="button" class="cal-cycle-toggle${showCycle ? ' active' : ''}" data-act="cal-cycle-layer" aria-pressed="${showCycle}">🌸 주기 ${showCycle ? 'ON' : 'OFF'}</button>
     </div>
     <div class="cal-layout">
-      <div class="cal-wrap card tight">
+      <div class="cal-wrap cal-card">
         <div class="cal-nav">
           <button class="btn icon ghost" type="button" data-act="cal-prev" aria-label="이전 달">◀</button>
           <div class="cal-nav-title">${y}년 ${m}월 <button class="link-btn" type="button" data-act="cal-today" style="margin-left:6px">오늘</button></div>
