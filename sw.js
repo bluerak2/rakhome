@@ -1,5 +1,5 @@
-// 락홈(RakHome) v1.2.23 — Service Worker (오프라인 앱 셸 · 데이터 JSON network-first)
-const CACHE_NAME = 'rakhome-v1.2.23';
+// 락홈(RakHome) v1.2.24 — Service Worker (오프라인 앱 셸 · 데이터 JSON network-first)
+const CACHE_NAME = 'rakhome-v1.2.24';
 const STATIC_ASSETS = [
   './', './index.html', './styles.css', './manifest.json', './robots.txt',
   './fonts/WantedSansVariable.woff2', './fonts/MaruBuri-Bold.woff2', './fonts/OFL-WantedSans.txt', './fonts/OFL-MaruBuri.txt',

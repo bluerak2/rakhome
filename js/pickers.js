@@ -179,44 +179,139 @@ export function openDatePickerSheet(textInput) {
 
 function nowHM() { return new Date(Date.now() + 9 * 3600e3).toISOString().slice(11, 16); }
 
-// ── v1.2.10: 커스텀 시간 선택 시트 (기본 <input type="time"> 대체) ───────────────
-//  · 상단 현재값(32px) · 시 24칸(6×4, 44px) · 분 5분 칩 12개(6×2, 44px) · 정밀 −1분/+1분 스테퍼
-//  · [적용] 으로 확정(input.value='HH:MM' + input·change 이벤트), 닫기는 취소 · [지금]은 값만 채우고 유지
+// ── v1.2.24: 3열 휠 다이얼 시간 선택 시트 (오전/오후 · 1~12시 · 00~59분) ─────────────
+//  · 값 형식은 기존 그대로 24시간제 'HH:MM' — 자정 00:xx = 오전 12:xx, 정오 12:xx = 오후 12:xx, 13:xx~23:xx = 오후 1~11:xx
+//  · scroll-snap 3열 휠(중앙 선택 하이라이트 밴드 + 위/아래 페이드) · 항목 탭 즉시 선택+스무스 이동 · 마우스 휠 · 키보드 ↑/↓/Home/End
+//  · [적용] 확정(input.value='HH:MM' + input·change 이벤트), 닫기는 취소 · [지금]은 초안만 채우고 유지
 //  · [비우기]는 비울 수 있는 필드(data-time-empty="1")에만 노출 → '' 확정 후 닫기
+export const TP_ITEM_H = 44;   // 휠 항목 한 칸 높이(px) — CSS --tp-item-h 와 일치
+
+export function timeStrToWheel(hm) {
+  const v = String(hm == null ? '' : hm).trim();
+  if (!isValidTimeStr(v)) return null;
+  const h = Number(v.slice(0, 2));
+  const m = Number(v.slice(3, 5));
+  return { ampm: h < 12 ? 0 : 1, h12: (h % 12) || 12, m };
+}
+export function wheelToTimeStr(ampm, h12, m) {
+  const hh = (Number(h12) % 12) + (ampm ? 12 : 0);
+  const mm = Math.max(0, Math.min(59, Math.trunc(Number(m)) || 0));
+  return `${pad2(hh)}:${pad2(mm)}`;
+}
+export function formatTimeKo(ampm, h12, m) {
+  const mm = Math.max(0, Math.min(59, Math.trunc(Number(m)) || 0));
+  return `${ampm ? '오후' : '오전'} ${Number(h12) || 12}:${pad2(mm)}`;
+}
+
 export function openTimePickerSheet(input) {
   if (!input || input.disabled) return;
-  const now = nowHM();
-  const cur = String(input.value || '').trim();
-  let draftH = isValidTimeStr(cur) ? Number(cur.slice(0, 2)) : Number(now.slice(0, 2));
-  let draftM = isValidTimeStr(cur) ? Number(cur.slice(3, 5)) : Number(now.slice(3, 5));
-  let side = 'h'; // 편집 중인 쪽(밑줄) — 시를 고르면 분으로 이동
+  const init = timeStrToWheel(input.value) || timeStrToWheel(nowHM()) || { ampm: 0, h12: 12, m: 0 };
+  const draft = { ampm: init.ampm, h12: init.h12, m: init.m };
   const canClear = input.dataset.timeEmpty === '1';
-  const hours = Array.from({ length: 24 }, (_, i) => i);
-  const mins = Array.from({ length: 12 }, (_, i) => i * 5);
+  const COLS = ['ampm', 'hour', 'min'];
+  const KEY_OF = { ampm: 'ampm', hour: 'h12', min: 'm' };
+  const LEN_OF = { ampm: 2, hour: 12, min: 60 };
+  const itemRows = {
+    ampm: [[0, '오전'], [1, '오후']],
+    hour: Array.from({ length: 12 }, (_, i) => [i, String(i + 1)]),
+    min: Array.from({ length: 60 }, (_, i) => [i, pad2(i)]),
+  };
+  const colHTML = (col, label, rows) => `<div class="tp-col" role="listbox" tabindex="0" aria-label="${esc(label)}" data-tp-col="${col}">
+      <div class="tp-pad" aria-hidden="true"></div>${rows.map(([idx, text]) => `<button type="button" class="tp-item" role="option" tabindex="-1" id="tp-${col}-${idx}" data-tp-idx="${idx}" aria-selected="false">${text}</button>`).join('')}<div class="tp-pad" aria-hidden="true"></div>
+    </div>`;
   const html = `<div class="stack tp-wrap">
-    <div class="tp-now" aria-live="polite"><span class="tp-num" data-tp-cur-h>${pad2(draftH)}</span><span class="tp-colon">:</span><span class="tp-num" data-tp-cur-m>${pad2(draftM)}</span></div>
-    <div class="tp-grid tp-hours" role="group" aria-label="시">${hours.map(h => `<button type="button" class="tp-cell${h === draftH ? ' sel' : ''}" data-tp-hour="${h}" aria-pressed="${h === draftH ? 'true' : 'false'}">${pad2(h)}</button>`).join('')}</div>
-    <div class="tp-label" aria-hidden="true">분</div>
-    <div class="tp-grid tp-mins" role="group" aria-label="분">${mins.map(m => `<button type="button" class="tp-cell${m === draftM ? ' sel' : ''}" data-tp-min="${m}" aria-pressed="${m === draftM ? 'true' : 'false'}">${pad2(m)}</button>`).join('')}</div>
-    <div class="tp-step-row">
-      <button type="button" class="btn ghost sq tp-step" data-tp-step="-1" aria-label="1분 빼기">−1분</button>
-      <span class="tp-step-val" data-tp-step-val>${pad2(draftM)}분</span>
-      <button type="button" class="btn ghost sq tp-step" data-tp-step="1" aria-label="1분 더하기">+1분</button>
+    <div class="tp-now" aria-live="polite"><span class="tp-now-main" data-tp-preview>${formatTimeKo(draft.ampm, draft.h12, draft.m)}</span><span class="tp-now-24" data-tp-preview24>${wheelToTimeStr(draft.ampm, draft.h12, draft.m)}</span></div>
+    <div class="tp-heads" aria-hidden="true"><span>오전/오후</span><span>시</span><span>분</span></div>
+    <div class="tp-cols">
+      <div class="tp-band" aria-hidden="true"></div>
+      ${colHTML('ampm', '오전 오후', itemRows.ampm)}
+      ${colHTML('hour', '시', itemRows.hour)}
+      ${colHTML('min', '분', itemRows.min)}
+      <div class="tp-fade tp-fade-top" aria-hidden="true"></div>
+      <div class="tp-fade tp-fade-bottom" aria-hidden="true"></div>
     </div>
   </div>`;
   const foot = `${canClear ? '<button class="btn ghost sq" type="button" data-tp-clear>비우기</button>' : ''}<button class="btn soft sq" type="button" data-tp-now>지금</button><button class="btn primary tp-apply" type="button" data-tp-apply>적용</button>`;
   openSheet({
     title: '시간 선택', html, foot, nested: true, wide: false, id: 'rk-time-picker',
     onMount(sheet) {
-      const curH = sheet.querySelector('[data-tp-cur-h]'), curM = sheet.querySelector('[data-tp-cur-m]');
-      const stepVal = sheet.querySelector('[data-tp-step-val]');
-      const sync = () => {
-        curH.textContent = pad2(draftH); curM.textContent = pad2(draftM);
-        curH.classList.toggle('on', side === 'h'); curM.classList.toggle('on', side === 'm');
-        sheet.querySelectorAll('[data-tp-hour]').forEach(b => { const on = Number(b.dataset.tpHour) === draftH; b.classList.toggle('sel', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); });
-        sheet.querySelectorAll('[data-tp-min]').forEach(b => { const on = Number(b.dataset.tpMin) === draftM; b.classList.toggle('sel', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); });
-        stepVal.textContent = `${pad2(draftM)}분`;
+      const cols = {};
+      COLS.forEach(c => { cols[c] = sheet.querySelector(`[data-tp-col="${c}"]`); });
+      const preview = sheet.querySelector('[data-tp-preview]');
+      const preview24 = sheet.querySelector('[data-tp-preview24]');
+      const locks = { ampm: 0, hour: 0, min: 0 };
+      const lockTimers = { ampm: 0, hour: 0, min: 0 };
+      const idxOf = (col) => { const v = draft[KEY_OF[col]]; return col === 'hour' ? v - 1 : v; };
+      const valOf = (col, idx) => (col === 'hour' ? idx + 1 : idx);
+      const paint = (only = null) => {
+        preview.textContent = formatTimeKo(draft.ampm, draft.h12, draft.m);
+        preview24.textContent = wheelToTimeStr(draft.ampm, draft.h12, draft.m);
+        (only ? [only] : COLS).forEach(col => {
+          const cur = idxOf(col), c = cols[col];
+          c.querySelectorAll('.tp-item').forEach(b => {
+            const on = Number(b.dataset.tpIdx) === cur;
+            b.classList.toggle('sel', on);
+            b.setAttribute('aria-selected', on ? 'true' : 'false');
+          });
+          c.setAttribute('aria-activedescendant', `tp-${col}-${cur}`);
+        });
       };
+      const setColFromScroll = (col) => {
+        const c = cols[col];
+        const idx = Math.max(0, Math.min(LEN_OF[col] - 1, Math.round(c.scrollTop / TP_ITEM_H)));
+        const v = valOf(col, idx), k = KEY_OF[col];
+        if (draft[k] !== v) { draft[k] = v; paint(col); }
+      };
+      const finishProg = (col) => {
+        if (!locks[col]) return;
+        locks[col] = 0;
+        clearTimeout(lockTimers[col]);
+        setColFromScroll(col);
+      };
+      let reduceMotion = false;
+      try { reduceMotion = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) {}
+      const scrollToIdx = (col, idx, smooth) => {
+        const c = cols[col];
+        const top = idx * TP_ITEM_H;
+        clearTimeout(lockTimers[col]);
+        if (!smooth || reduceMotion) { locks[col] = 0; c.scrollTop = top; return; }
+        locks[col] = Date.now();
+        try { c.scrollTo({ top, behavior: 'smooth' }); } catch (e) { c.scrollTop = top; finishProg(col); return; }
+        lockTimers[col] = setTimeout(() => finishProg(col), 600);
+      };
+      const selectIdx = (col, idx, smooth) => {
+        const n = LEN_OF[col];
+        idx = ((idx % n) + n) % n;
+        draft[KEY_OF[col]] = valOf(col, idx);
+        paint();
+        scrollToIdx(col, idx, smooth);
+      };
+      COLS.forEach(col => {
+        const c = cols[col];
+        c.addEventListener('scroll', () => {
+          if (locks[col]) { clearTimeout(lockTimers[col]); lockTimers[col] = setTimeout(() => finishProg(col), 160); return; }
+          setColFromScroll(col);
+        }, { passive: true });
+        c.addEventListener('scrollend', () => { if (locks[col]) finishProg(col); });
+        c.addEventListener('keydown', (e) => {
+          const step = { ArrowUp: -1, ArrowDown: 1, PageUp: -5, PageDown: 5 }[e.key];
+          let target = null;
+          if (step != null) target = idxOf(col) + step;
+          else if (e.key === 'Home') target = 0;
+          else if (e.key === 'End') target = LEN_OF[col] - 1;
+          if (target == null) return;
+          e.preventDefault(); e.stopPropagation();
+          selectIdx(col, target, true);
+        });
+        c.scrollTop = idxOf(col) * TP_ITEM_H;
+      });
+      sheet.addEventListener('click', (e) => {
+        const item = e.target.closest ? e.target.closest('.tp-item') : null;
+        if (!item) return;
+        const colEl = item.closest('.tp-col');
+        if (!colEl) return;
+        selectIdx(colEl.dataset.tpCol, Number(item.dataset.tpIdx), true);
+      });
       const apply = (value) => {
         const v = String(value == null ? '' : value).trim();
         if (v && !isValidTimeStr(v)) return;
@@ -225,25 +320,21 @@ export function openTimePickerSheet(input) {
         try { input.dispatchEvent(new Event('input', { bubbles: true })); } catch (e) {}
         try { input.dispatchEvent(new Event('change', { bubbles: true })); } catch (e) {}
       };
-      sheet.addEventListener('click', (e) => {
-        const hb = e.target.closest('[data-tp-hour]');
-        if (hb) { draftH = Number(hb.dataset.tpHour) || 0; side = 'm'; sync(); try { sheet.querySelector('.tp-mins').scrollIntoView({ block: 'nearest' }); } catch (er) {} return; }
-        const mb = e.target.closest('[data-tp-min]');
-        if (mb) { draftM = Number(mb.dataset.tpMin) || 0; side = 'm'; sync(); return; }
-        const st = e.target.closest('[data-tp-step]');
-        if (st) { const d = Number(st.dataset.tpStep) || 0; draftM = ((draftM + d) % 60 + 60) % 60; side = 'm'; sync(); return; }
-      });
       sheet.querySelector('[data-tp-apply]').addEventListener('click', () => {
-        const val = `${pad2(draftH)}:${pad2(draftM)}`;
+        const val = wheelToTimeStr(draft.ampm, draft.h12, draft.m);
         if (!isValidTimeStr(val)) return;
         apply(val); closeSheet();
       });
       sheet.querySelector('[data-tp-now]').addEventListener('click', () => {
-        const hm = nowHM(); draftH = Number(hm.slice(0, 2)); draftM = Number(hm.slice(3, 5)); side = 'h'; sync();
+        const w = timeStrToWheel(nowHM());
+        if (!w) return;
+        draft.ampm = w.ampm; draft.h12 = w.h12; draft.m = w.m;
+        paint();
+        COLS.forEach(col => scrollToIdx(col, idxOf(col), true));
       });
       const clearBtn = sheet.querySelector('[data-tp-clear]');
       if (clearBtn) clearBtn.addEventListener('click', () => { apply(''); closeSheet(); });
-      sync();
+      paint();
     },
   });
 }
