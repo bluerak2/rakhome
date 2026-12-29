@@ -1,6 +1,6 @@
 // 공통 유틸 — 날짜(KST 기준), 금액 포맷, DOM/파일 도우미
 import { iconSvg } from './icons.js';
-export const APP_VERSION = '1.2.22';
+export const APP_VERSION = '1.2.23';
 
 // ── 대칭 호칭 — 고정 '본인/아내' 없이 설정한 표시 이름을 모든 화면에서 사용 ──
 export const DEFAULT_MEMBER_NAMES = { me: 'A', wife: 'B', shared: '공동' };
@@ -235,13 +235,59 @@ export function readFileDataURL(file) {
 // ④ HEIC 여부는 확장자·MIME·magic byte로 판단하되 디코드는 먼저 시도(내용이 JPEG인 .heic 등) →
 // ⑤ 디코드 다중 폴백: createImageBitmap(메모리 Blob) → blob: URL Image → 1.5MB 이하만 data: URL Image →
 // ⑥ 캔버스 리사이즈(정사각 크롭/비율 유지) → ⑦ 실패 시 실제 형식·용량·실패 단계를 담은 정확한 진단.
+// v1.2.23 — 내용이 실제 HEIC/HEIF이고 Android APK 네이티브 디코더(window.RakHomePhoto)가 있으면
+//  먼저 네이티브로 변환한다(ImageDecoder API 28+ / BitmapFactory 폴백 · 배경 스레드 · 장변 1600px JPEG).
+//  결과 JPEG는 Blob → createImageBitmap/blob URL로 디코드해 기존 640px 캔버스 리사이즈로 이어진다.
+//  웹(아이폰 Safari·데스크톱)은 이 다리가 없어 기존 경로 그대로(브라우저가 HEIC를 읽으면 성공, 아니면 안내).
 // Android content:// 파일은 blob: URL·큰 data: URL을 img.src에 넣으면 WebView가 읽지 못하는 경우가 있어,
 // 원본 바이트를 한 번 읽어 새 메모리 Blob으로 다시 감싼 뒤 디코드한다(원본 File은 파이프라인이 끝난 뒤에만 비운다).
 const PHOTO_MAX_BYTES = 25 * 1024 * 1024;
 const PHOTO_DATAURL_MAX = 1.5 * 1024 * 1024; // data: URL Image 폴백은 작은 파일만(URL 길이·OOM 방지)
 const PHOTO_STEP_TIMEOUT = 12000;            // 단계별 제한(ms)
 const PHOTO_MAX_PIXELS = 60 * 1000 * 1000;   // 6000만 화소 초과 해상도는 메모리 보호를 위해 거절
+export const PHOTO_NATIVE_MAXDIM = 1600;      // v1.2.23: 네이티브 HEIC 변환 장변 상한(px) — 16:9도 640 정사각 크롭에 충분한 해상도
+export const PHOTO_NATIVE_MAX_BYTES = 15 * 1024 * 1024; // 네이티브로 넘기는 HEIC 원본 최대 15MB(base64 약 20MB)
+const PHOTO_NATIVE_TIMEOUT = 20000;          // 네이티브 변환 대기(ms) — 초과 시 실패 처리 후 JS 폴백 시도
+let photoNativeSeq = 0;
+const photoNativePending = new Map();
+// 네이티브(Java) 결과 콜백 — window.onRakHomePhotoResult(id, jsonString)
+if (typeof window !== 'undefined' && !window.__rakhomePhotoHook) {
+  window.__rakhomePhotoHook = true;
+  window.onRakHomePhotoResult = function (id, json) {
+    const p = photoNativePending.get(id);
+    if (!p) return;
+    photoNativePending.delete(id);
+    clearTimeout(p.timer);
+    try {
+      const res = typeof json === 'string' ? JSON.parse(json) : json;
+      if (res && res.ok) p.resolve(res);
+      else p.reject(photoError('native', res && res.code ? String(res.code) : 'failed'));
+    } catch (e) { p.reject(photoError('native', 'bad_result')); }
+  };
+}
 function photoError(code, diag) { const e = new Error(code); e.code = code; if (diag) e.diag = diag; return e; }
+export function photoNativeSupported() {
+  try {
+    return !!(typeof window !== 'undefined' && window.RakHomePhoto
+      && typeof window.RakHomePhoto.isSupported === 'function' && window.RakHomePhoto.isSupported()
+      && typeof window.RakHomePhoto.decodeBase64 === 'function'
+      && typeof window.onRakHomePhotoResult === 'function');
+  } catch (e) { return false; }
+}
+function photoNativeDecode(u8, maxDim) {
+  return new Promise((resolve, reject) => {
+    if (!photoNativeSupported()) { reject(photoError('native', 'unavailable')); return; }
+    const id = 'h' + (++photoNativeSeq) + '_' + Date.now().toString(36);
+    let b64;
+    try { b64 = photoBytesToB64(u8); } catch (e) { reject(photoError('native', 'base64')); return; }
+    const timer = setTimeout(() => {
+      if (photoNativePending.has(id)) { photoNativePending.delete(id); reject(photoError('native', 'timeout')); }
+    }, PHOTO_NATIVE_TIMEOUT);
+    photoNativePending.set(id, { resolve, reject, timer });
+    try { window.RakHomePhoto.decodeBase64(b64, maxDim || PHOTO_NATIVE_MAXDIM, id); }
+    catch (e) { photoNativePending.delete(id); clearTimeout(timer); reject(photoError('native', 'call')); }
+  });
+}
 function photoWithTimeout(promise, ms) {
   return new Promise((resolve, reject) => {
     let done = false;
@@ -295,23 +341,31 @@ export function photoSniffBytes(u8) {
 }
 function photoDiagText(d) {
   const head = `${d.typeTxt || '사진'}${d.sizeTxt ? ' ' + d.sizeTxt : ''}`;
-  const stageMap = { size: '25MB 초과', pixels: '해상도 초과(6000만 화소)', read: '읽기 실패', empty: '빈 파일', type: '이미지 형식 아님', decode: '디코드 실패', heic: 'HEIC 디코드 불가', encode: '인코딩 실패' };
+  const stageMap = { size: '25MB 초과', pixels: '해상도 초과(6000만 화소)', read: '읽기 실패', empty: '빈 파일', type: '이미지 형식 아님', decode: '디코드 실패', heic: 'HEIC 디코드 불가', native: 'HEIC 변환 실패', encode: '인코딩 실패' };
   const st = stageMap[d.stage] || '처리 실패';
-  const tried = (d.steps || []).filter(s => s === 'bitmap' || s === 'blob' || s === 'data' || s === 'data-skip');
-  const tries = tried.length ? ` (${tried.map(s => (s === 'data-skip' ? 'data 생략' : s)).join('·')})` : '';
+  const tried = (d.steps || []).filter(s => s === 'native' || s === 'bitmap' || s === 'blob' || s === 'data' || s === 'data-skip');
+  const label = s => (s === 'native' ? ('native' + (d.native ? ':' + d.native : '')) : (s === 'data-skip' ? 'data 생략' : s));
+  const tries = tried.length ? ` (${tried.map(label).join('·')})` : '';
   return `${head} · ${st}${tries}`;
 }
 // 짧은 토스트용 — 예: "JPEG 4.2MB · 디코드 실패"
 export function photoErrorShort(err) {
   const d = err && err.diag;
   if (!d) { const m = photoErrorMessage(err); return m.split(' — ')[0]; }
-  return `${d.typeTxt || '사진'}${d.sizeTxt ? ' ' + d.sizeTxt : ''} · ${{ size: '용량 초과', pixels: '해상도 초과', read: '읽기 실패', empty: '빈 파일', type: '이미지 형식 아님', decode: '디코드 실패', heic: 'HEIC 변환 필요', encode: '인코딩 실패' }[d.stage] || '처리 실패'}`;
+  return `${d.typeTxt || '사진'}${d.sizeTxt ? ' ' + d.sizeTxt : ''} · ${{ size: '용량 초과', pixels: '해상도 초과', read: '읽기 실패', empty: '빈 파일', type: '이미지 형식 아님', decode: '디코드 실패', heic: 'HEIC 변환 필요', native: 'HEIC 변환 실패', encode: '인코딩 실패' }[d.stage] || '처리 실패'}`;
 }
 export function photoErrorMessage(err) {
   const code = err && err.code;
   const diag = (err && err.diag) ? ` [진단: ${photoDiagText(err.diag)}]` : '';
   if (code === 'too_large') return '사진 용량이 너무 커요 — 다른 사진이나 JPG로 줄여서 다시 시도해 주세요' + diag;
-  if (code === 'heic') return 'HEIC 사진은 여기서 바로 열 수 없어요 — JPG로 바꿔 다시 골라 주세요' + diag;
+  if (code === 'heic') {
+    // v1.2.23: Android 네이티브 변환까지 실패한 경우와, 네이티브가 없는 웹(안내만)을 구분한다
+    if (err.diag && err.diag.stage === 'native') {
+      if (err.diag.native === 'too_large') return 'HEIC 사진이 너무 커서 변환하지 못했어요 — 용량을 줄이거나 JPG로 바꿔 주세요' + diag;
+      return 'HEIC 사진을 변환하지 못했어요 — 다시 시도하거나 JPG로 바꿔 주세요' + diag;
+    }
+    return 'HEIC 사진은 여기서 바로 열 수 없어요 — JPG로 바꿔 다시 골라 주세요' + diag;
+  }
   if (code === 'empty') return '사진 파일이 비어 있어요 — 기기에 내려받은 뒤 다시 골라 주세요' + diag;
   if (code === 'read') return '사진을 읽지 못했어요 — 다른 사진으로 다시 시도해 주세요' + diag;
   if (code === 'encode_failed') return '사진을 저장할 수 있게 변환하지 못했어요 — 다른 사진으로 시도해 주세요' + diag;
@@ -399,6 +453,16 @@ async function photoDecodeBytes(u8, mime) {
   err.steps = steps;
   throw err;
 }
+// v1.2.23: 네이티브가 돌려준 JPEG data URL → 바이트 → 메모리 Blob → createImageBitmap / blob URL Image로 디코드
+async function photoDecodeNativeResult(dataUrl) {
+  const m = /^data:image\/jpeg;base64,([A-Za-z0-9+/=\s]+)$/.exec(String(dataUrl || ''));
+  if (!m) throw new Error('bad-dataurl');
+  const bin = atob(m[1].replace(/\s+/g, ''));
+  const u8 = new Uint8Array(bin.length);
+  for (let k = 0; k < bin.length; k++) u8[k] = bin.charCodeAt(k);
+  if (!u8.length) throw new Error('empty-native');
+  return await photoDecodeBytes(u8, 'image/jpeg');
+}
 async function decodePhotoFile(file) {
   const info = file ? photoFileInfo(file) : { type: '', name: '', bytes: 0, sizeTxt: '', heic: false, typeTxt: '사진' };
   if (!file) throw photoError('unsupported', { typeTxt: '사진', sizeTxt: '', stage: 'type', steps: ['type'] });
@@ -413,7 +477,27 @@ async function decodePhotoFile(file) {
   const typeTxt = photoKindLabel(kind.kind === 'unknown' ? '' : kind.kind, isHeic ? 'image/heic' : (kind.mime || info.type));
   const diag = { typeTxt, sizeTxt: info.sizeTxt };
   if (kind.kind === 'unknown' && !isHeic && !/^image\//.test(info.type)) throw photoError('unsupported', { ...diag, stage: 'type', steps: ['type'] });
-  // HEIC라도 먼저 디코드를 시도한다(내용이 JPEG인 .heic · HEIC를 읽는 브라우저). 실패했을 때만 HEIC 안내.
+  // v1.2.23: 내용이 실제 HEIC/HEIF이고 Android 네이티브 디코더가 있으면 먼저 네이티브로 변환한다.
+  let nativeCode = '';
+  if (kind.kind === 'heic' && photoNativeSupported()) {
+    if (u8.length > PHOTO_NATIVE_MAX_BYTES) {
+      nativeCode = 'too_large';
+    } else {
+      let nat = null;
+      try { nat = await photoNativeDecode(u8, PHOTO_NATIVE_MAXDIM); }
+      catch (e) { nativeCode = (e && e.code === 'native' && e.diag) ? String(e.diag) : 'failed'; }
+      if (nat) {
+        try {
+          const nd = (typeof nat.dataUrl === 'string') ? await photoDecodeNativeResult(nat.dataUrl) : null;
+          if (nd && nd.w && nd.h) {
+            return { src: nd.src, w: nd.w, h: nd.h, step: 'native', steps: ['native'], release: nd.release, kind: 'heic', typeTxt: 'HEIC', sizeTxt: info.sizeTxt, isHeic: true, native: true };
+          }
+        } catch (e2) {}
+        if (!nativeCode) nativeCode = 'bad_image';
+      }
+    }
+  }
+  // HEIC라도 먼저 디코드를 시도한다(내용이 JPEG인 .heic · HEIC를 읽는 브라우저 · 네이티브 실패 시 폴백). 실패했을 때만 HEIC 안내.
   let dec = null, steps = [];
   try { dec = await photoDecodeBytes(u8, kind.mime || (isHeic ? 'image/heic' : (info.type || 'image/jpeg'))); steps = dec.steps || []; }
   catch (e) { steps = (e && e.steps) ? e.steps : ['decode']; }
@@ -421,7 +505,10 @@ async function decodePhotoFile(file) {
     if (dec.w * dec.h > PHOTO_MAX_PIXELS) { try { dec.release(); } catch (e1) {} throw photoError('too_large', { typeTxt, sizeTxt: `${dec.w}×${dec.h}`, stage: 'pixels', steps: ['pixels'] }); }
     return { ...dec, kind: kind.kind, typeTxt, sizeTxt: info.sizeTxt, isHeic };
   }
-  if (isHeic) throw photoError('heic', { ...diag, stage: 'heic', steps: [...steps, 'heic'] });
+  if (isHeic) {
+    if (nativeCode) throw photoError('heic', { ...diag, stage: 'native', steps: ['native', ...steps, 'heic'], native: nativeCode });
+    throw photoError('heic', { ...diag, stage: 'heic', steps: [...steps, 'heic'] });
+  }
   throw photoError('unsupported', { ...diag, stage: 'decode', steps });
 }
 function canvasDataUrl(canvas, quality) {
