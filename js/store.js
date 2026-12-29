@@ -17,7 +17,8 @@ export function freshState() {
       housing_budget: null, medical_budget: null,
       payday_remind_day: 1, notify_time: '08:00',
       pin_hash: null,
-      calendar_filter: 'all', care_filter: 'appliance', assets_segment: 'month', fridge_filter: 'all',
+      calendar_filter: 'event', care_filter: 'appliance', assets_segment: 'month', fridge_filter: 'all',
+      cal_week_collapsed: false, // v1.2.20: 선택한 날이 있는 주 한 줄만 접어 보기
       week_start: 'sun', // 달력 시작 요일: 'sun' | 'mon'
       calendar_month: currentMonthKST(), selected_date: todayKST(),
       supabase: { url: '', anon_key: '', connected: false },

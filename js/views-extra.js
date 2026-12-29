@@ -88,9 +88,9 @@ const SEARCH_INDEX = [
   { id: 'event-add', name: '일정 추가', path: '달력 › 일정', icon: 'event', kw: ['일정', '약속', '캘린더', '기념일', '추가'], run: (ctx) => { if (ctx && ctx.openEventSheet) ctx.openEventSheet({ date: todayKST() }); } },
   { id: 'scan', name: '사진으로 추가 (OCR)', path: '＋ 추가', icon: 'camera', kw: ['사진', '스캔', '영수증', 'ocr', '라벨', '캡처', '사진으로 추가', '명세서', '급여명세서', '월급명세서'], run: (ctx) => { if (ctx && ctx.openScanModal) ctx.openScanModal(null); } },
   // 달력·가계부
-  { id: 'bill-analysis', name: '관리비 분석', path: '달력 › 관리비', icon: 'chart', kw: ['관리비', '아파트', '납부', '분석'], run: (ctx) => searchGoTab(ctx, 'calendar', null, () => searchScroll('#bill-analysis-card')) },
+  { id: 'bill-analysis', name: '관리비 분석', path: '달력 › 관리비', icon: 'chart', kw: ['관리비', '아파트', '납부', '분석'], run: (ctx) => searchGoTab(ctx, 'calendar', null, () => { import('./tabs-calendar.js').then(m => m.openBillAnalysisSheet()); }) },
   { id: 'bill-scan', name: '관리비 스캔', path: '달력 › 관리비', icon: 'payment', kw: ['관리비', '아파트아이', '스캔', '캡처', '청구서'], run: (ctx) => { if (ctx && ctx.openScanModal) ctx.openScanModal('bill'); } },
-  { id: 'cal-stats', name: '월 통계', path: '달력 › 통계', icon: 'chart', kw: ['통계', '결산', '분류별', '지출 통계', '카테고리'], run: (ctx) => { import('./tabs-calendar.js').then(m => { m.setCalendarStatsOpen(true); searchGoTab(ctx, 'calendar', null, () => searchScroll('#cal-stats-card')); }); } },
+  { id: 'cal-stats', name: '월 통계', path: '달력 › 통계', icon: 'chart', kw: ['통계', '결산', '분류별', '지출 통계', '카테고리'], run: (ctx) => searchGoTab(ctx, 'calendar', null, () => { import('./tabs-calendar.js').then(m => m.openStatsSheet()); }) },
   { id: 'categories', name: '분류 관리', path: '달력 › 통계 › 분류', icon: 'checklist', kw: ['분류', '카테고리', '항목', '관리'], run: () => { import('./tabs-calendar.js').then(m => m.openCategoryManagerSheet(store().state)); } },
   // 더보기 — 돈·기한
   { id: 'benefits', name: '받을 혜택', path: '더보기 › 돈·기한', icon: 'gift', kw: ['혜택', '정책', '지원금', '보조금', '복지', '매칭'], run: (ctx) => openBenefitsSheet(store().state, ctx) },

@@ -12,6 +12,7 @@ import {
   isRecurringEntryDone, isBillPaid, syncBillFromEvent,
 } from './engine.js';
 import { openSheet, closeSheet, toast, confirmSheet } from './ui.js';
+import { iconSvg } from './icons.js';
 import { KEYWORD_ALIASES, GROUP_KEYWORDS, KEYWORD_SUB_FILTERS } from './categories.js';
 import { openScanModal } from './scan.js';
 import { openBenefitsSheet } from './views-extra.js';
@@ -164,8 +165,14 @@ function leaveCovering(state, date) {
 //  우선순위: 1) 예정(결제·만기)과 시간 있는 일정 → 2) 시간 없는 단발 일정·휴직 시작/끝 → 3) 짧은 다일 일정.
 //  같은 순위 안에서는 시간순, 다음으로 소유자 순서(공동 → 나 → 배우자).
 //  긴 기간(15일+) 일정은 진행 중인 날짜에 칩을 반복하지 않는다 (상단 슬림 배지가 담당).
+// v1.2.20 — 달력 칸 텍스트 칩 목록 (일정 모드 = 일정 + 흡수된 예정).
+//  우선순위: 1) 시간 있는 일정 → 2) 시간 없는 단발 일정·휴직 시작/끝 → 3) 짧은 다일 일정 → 4) 예정(구독·카드·케어·관리비·알림, 회색 칩).
+//  같은 순위 안에서는 시간순, 다음으로 소유자 순서(공동 → 나 → 배우자).
+//  긴 기간(15일+) 일정은 진행 중인 날짜에 칩을 반복하지 않는다 (상단 슬림 배지가 담당).
 export function calendarChipItems(state, date, data) {
   const { evMap, planMap, filter, leaveLayout: ll, profile, evLongStart, evLongEnd } = data;
+  const mode = data.mode || (filter === 'ledger' ? 'ledger' : 'event');
+  if (mode === 'ledger') return [];
   const items = [];
   const seen = new Set();
   // v1.2.19(최종검수): 줄인 제목만으로 중복을 판정하면 '하늘 운동'·'바다 운동'처럼 칸 제목이 같아지는 다른 일정이 합쳐져 사라진다.
@@ -180,40 +187,37 @@ export function calendarChipItems(state, date, data) {
     items.push(it);
   };
   const ownerRank = { shared: 0, me: 1, wife: 2 };
-  if (filter === 'all' || filter === 'plan') {
-    for (const p of (planMap[date] || [])) {
-      if (p.cls !== 'plan') continue;
-      add({ kind: 'plan', cls: 'plan', rank: 0, time: '', ownerRank: 0, title: calendarCellTitle(p.label, profile, 10) || '예정', full: p.label });
-    }
+  // v1.2.20: 예정(구독·카드·케어·관리비·알림)은 「일정」 모드 칸에 회색 칩(care)으로 흡수한다
+  for (const p of (planMap[date] || [])) {
+    if (p.cls !== 'plan') continue;
+    add({ kind: 'plan', cls: 'care', rank: 3, time: '', ownerRank: 0, title: calendarCellTitle(p.label, profile, 10) || '예정', full: p.label });
   }
-  if (filter === 'all' || filter === 'event') {
-    const evs = (evMap[date] || []).slice().sort((a, b) => {
-      const ta = a.time ? String(a.time) : '99:99', tb = b.time ? String(b.time) : '99:99';
-      return ta.localeCompare(tb) || (ownerRank[a.owner] ?? 1) - (ownerRank[b.owner] ?? 1);
-    });
-    for (const ev of evs) {
-      // v1.2.8: 2~14일 연속 일정은 아래 '연속 바'가 그리고, 15일 이상 긴 기간은 아래 시작/끝 칩으로만 표시한다
-      if (isMultiDayEvent(ev) || isLongEvent(ev)) continue;
-      add({ kind: 'event', cls: OWNER_CLASS[ev.owner] || 'shared', rank: ev.time ? 0 : 1, time: ev.time || '', ownerRank: ownerRank[ev.owner] ?? 1, title: calendarCellTitle(ev.title, profile, 10), full: ev.title, timed: !!ev.time });
-    }
-    for (const l of (ll.longStart[date] || [])) add({ kind: 'leave', cls: 'leave', rank: 1, time: '', ownerRank: 0, title: '휴직 시작', full: `${l.memberLabel} ${l.label} 시작` });
-    for (const l of (ll.longEnd[date] || [])) add({ kind: 'leave', cls: 'leave', rank: 1, time: '', ownerRank: 0, title: '휴직 끝', full: `${l.memberLabel} ${l.label} 종료` });
-    for (const l of (ll.shortStart[date] || [])) add({ kind: 'leave', cls: 'leave', rank: 2, time: '', ownerRank: 0, title: calendarCellTitle(l.label, profile, 10) || '휴직', full: `${l.memberLabel} ${l.label} 시작` });
-    // v1.2.8: 15일 이상 긴 기간 일정(휴직과 같은 규칙) — 시작일·종료일 칸에만 짧은 칩
-    for (const e of ((evLongStart || {})[date] || [])) add({ kind: 'event', cls: OWNER_CLASS[e.owner] || 'shared', rank: 1, time: '', ownerRank: ownerRank[e.owner] ?? 1, title: calendarCellTitle(e.title, profile, 10) || '시작', full: `${e.title} 시작` });
-    for (const e of ((evLongEnd || {})[date] || [])) add({ kind: 'event', cls: OWNER_CLASS[e.owner] || 'shared', rank: 1, time: '', ownerRank: ownerRank[e.owner] ?? 1, title: '끝', full: `${e.title} 종료` });
+  const evs = (evMap[date] || []).slice().sort((a, b) => {
+    const ta = a.time ? String(a.time) : '99:99', tb = b.time ? String(b.time) : '99:99';
+    return ta.localeCompare(tb) || (ownerRank[a.owner] ?? 1) - (ownerRank[b.owner] ?? 1);
+  });
+  for (const ev of evs) {
+    // v1.2.8: 2~14일 연속 일정은 아래 '연속 바'가 그리고, 15일 이상 긴 기간은 아래 시작/끝 칩으로만 표시한다
+    if (isMultiDayEvent(ev) || isLongEvent(ev)) continue;
+    add({ kind: 'event', cls: OWNER_CLASS[ev.owner] || 'shared', rank: ev.time ? 0 : 1, time: ev.time || '', ownerRank: ownerRank[ev.owner] ?? 1, title: calendarCellTitle(ev.title, profile, 10), full: ev.title, timed: !!ev.time });
   }
-  // 예정은 시간 있는 일정과 같은 우선순위(0)이되 시간 있는 일정 뒤에 — time '99:99' 처리
+  for (const l of (ll.longStart[date] || [])) add({ kind: 'leave', cls: 'leave', rank: 1, time: '', ownerRank: 0, title: '휴직 시작', full: `${l.memberLabel} ${l.label} 시작` });
+  for (const l of (ll.longEnd[date] || [])) add({ kind: 'leave', cls: 'leave', rank: 1, time: '', ownerRank: 0, title: '휴직 끝', full: `${l.memberLabel} ${l.label} 종료` });
+  for (const l of (ll.shortStart[date] || [])) add({ kind: 'leave', cls: 'leave', rank: 2, time: '', ownerRank: 0, title: calendarCellTitle(l.label, profile, 10) || '휴직', full: `${l.memberLabel} ${l.label} 시작` });
+  // v1.2.8: 15일 이상 긴 기간 일정(휴직과 같은 규칙) — 시작일·종료일 칸에만 짧은 칩
+  for (const e of ((evLongStart || {})[date] || [])) add({ kind: 'event', cls: OWNER_CLASS[e.owner] || 'shared', rank: 1, time: '', ownerRank: ownerRank[e.owner] ?? 1, title: calendarCellTitle(e.title, profile, 10) || '시작', full: `${e.title} 시작` });
+  for (const e of ((evLongEnd || {})[date] || [])) add({ kind: 'event', cls: OWNER_CLASS[e.owner] || 'shared', rank: 1, time: '', ownerRank: ownerRank[e.owner] ?? 1, title: '끝', full: `${e.title} 종료` });
   items.sort((a, b) => a.rank - b.rank || String(a.time || '99:98').localeCompare(String(b.time || '99:98')) || a.ownerRank - b.ownerRank);
   return items;
 }
 
-// v1.2.8 — 연속(2~14일) 일정 바: 한 칸 안의 조그만 조각이지만 칸 여백+간격을 넘어 이어져 한 줄 띠처럼 보인다.
+// v1.2.8 — 연속(2~14일) 일정 바: 한 칸 안의 조그만 조각이지만 칸 여백을 넘어 이어져 한 줄 띠처럼 보인다.
 //  · 시작 칸과 주 첫 칸(col 0)에만 제목 라벨, 중간/끝 칸은 색 띠만
 //  · 같은 칸에 바가 있으면 바가 항상 첫 줄(들)을 차지한다
 export function calendarBarItems(state, date, data) {
   const { evMap, filter, profile } = data;
-  if (filter !== 'all' && filter !== 'event') return [];
+  const mode = data.mode || (filter === 'ledger' ? 'ledger' : 'event');
+  if (mode !== 'event') return [];
   const col = (data.colMap && data.colMap[date] != null) ? data.colMap[date] : 0;
   const ownerRank = { shared: 0, me: 1, wife: 2 };
   const list = (evMap[date] || []).filter(ev => isMultiDayEvent(ev)).slice().sort((a, b) =>
@@ -233,101 +237,113 @@ export function calendarBarItems(state, date, data) {
   });
 }
 
-function renderCalendarCell(state, date, inMonth, today, data) {
-  const { sums, evMap, planMap, filter, selected, leaveLayout: ll, cycleMap, showCycle, memMap } = data;
+// v1.2.20 — 칸(일정 모드: 날짜 원 + 칩/연속 바 + 하단 주기 띠 · 가계부 모드: 날짜 원 + 금액)
+//  · 오늘 = 테두리 원, 선택 = 채움 원(검정/다크 흰색), 오늘+선택 = 강조색 채움 원 — 지름 20px로 두 자리 숫자(29·16)도 겹침 0
+function renderCalendarCell(state, date, inMonth, today, data, opt = {}) {
+  const { sums, filter, selected, leaveLayout: ll, cycleMap, showCycle, memMap, narrow } = data;
+  const mode = data.mode || (filter === 'ledger' ? 'ledger' : 'event');
   const dnum = +date.slice(8, 10);
   const dt = parseDate(date);
   const dow = dt ? dt.getUTCDay() : 0;
   const hol = HOLIDAYS[date];
   const isToday = date === today;
   const isSel = date === selected;
-  const evs = evMap[date] || [];
-  const plans = planMap[date] || [];
-  const lStart = (ll.longStart[date] || []).length + (ll.shortStart[date] || []).length;
-  const lEnd = (ll.longEnd[date] || []).length + (ll.shortEnd[date] || []).length;
-  const lCover = ll.shortCover[date] || [];
   const cyc = showCycle ? (cycleMap[date] || []) : [];
   const day = sums.byDay[date] || { exp: 0, inc: 0, count: 0 };
-  const dots = [];
-  // v1.2.1: 같은 종류의 점은 하나로 합친다(색+종류 1개씩)
-  // v1.2.8: 일정·예정·휴직은 칸의 칩/연속 바로 표시되므로 날짜 옆 점을 중복으로 찍지 않는다 — 점은 칩/바로 표시되지 않는 주기·관계일·추억만
-  const addDot = (cls, label = '') => { if (!dots.some(d => d.cls === cls)) dots.push({ cls, label }); };
-  if (memMap && memMap[date] && memMap[date].length) addDot('memory', '추억');
-  if (cyc.some(c => c.type === 'intimacy')) addDot('intimacy', '관계일');
-  if (cyc.some(c => c.type === 'period') || cyc.some(c => c.type === 'predicted')) addDot('cycle');
-  else if (cyc.some(c => c.type === 'ovulation' || c.type === 'ovulation_confirmed')) addDot('ovul');
-  else if (cyc.some(c => c.type === 'fertile')) addDot('fertile');
-  if (cyc.some(c => c.type === 'pill_day' || c.type === 'pill_off')) addDot('pill');
-  // 최대 4개 점 (관계일 하트 점이 우선 포함되도록 상한을 조정)
-  const dotsHTML = dots.length ? `<span class="cal-dots">${dots.slice(0, 4).map(d => `<span class="dot ${d.cls}"${d.label ? ` aria-label="${d.label}"` : ''}></span>`).join('')}${dots.length > 4 ? `<span class="cal-more-x" aria-label="외 ${dots.length - 4}개">+${dots.length - 4}</span>` : ''}</span>` : '';
-  // v1.2.8: 연속(2~14일) 일정 바 — 칸마다 같은 슬롯에 조각을 놓고 좌우 여백+칸 간격을 넘어 이어 붙인다
-  const bars = calendarBarItems(state, date, data);
-  const barsHTML = bars.map(b => `<span class="cal-bar ${b.cls}${b.leftCont ? ' bl' : ''}${b.rightCont ? ' br' : ''}${b.label ? '' : ' n'}" title="${esc(b.title)}">${b.label ? esc(b.text) : ''}</span>`).join('');
-  // v1.2.19: 칸 정보량 확대 — 최대 2줄. 연속 바가 먼저 줄을 차지하고 남은 줄에 텍스트 칩(최대 2개)을 둔다.
-  //  칸에 다 못 넣은 칩은 마지막 칩 안의 +N(외 N개)으로 접고, 제목은 10자까지 유지한 뒤 CSS ellipsis로 줄인다.
-  const MAX_LINES = 2;
-  const items = (filter !== 'ledger') ? calendarChipItems(state, date, data) : [];
-  const chipCap = Math.max(0, MAX_LINES - bars.length);
-  const chipShown = items.slice(0, chipCap);
-  const rest = items.length - chipShown.length;
-  let chipsHTML = '';
-  let linesUsed = 0;
-  // v1.2.19(검수): +N은 날짜·점 바로 뒤(날짜 줄)에 둔다 — 칸 오른쪽 끝에 붙이면 다음 칸 숫자와 붙어 보이고,
-  //  칩 안에 넣으면 좁은 칸에서 '영… +1'처럼 뜻이 흐려진다. 점이 2개 이상이면 줄 폭이 모자라 마지막 칩 안에 둔다.
-  const moreInTop = rest > 0 && dots.length <= 1;
-  if (filter !== 'ledger') {
-    let inner = barsHTML;
-    inner += chipShown.map((it, i) => {
-      const isLast = i === chipShown.length - 1;
-      const more = isLast && rest > 0 && !moreInTop ? `<span class="cal-more" aria-label="외 ${rest}개">+${rest}</span>` : '';
-      return `<span class="cal-chip ${it.cls}${it.timed ? ' timed' : ''}" title="${esc(it.full || it.title)}"><span class="cci-t">${esc(it.title)}</span>${more}</span>`;
-    }).join('');
-    // 바가 이미 2줄을 차지해 칩 자리가 없을 때만 +N을 따로 한 줄로 둔다(드문 경우)
-    if (rest > 0 && chipShown.length === 0) inner += `<span class="cal-more cal-more-line" aria-label="외 ${rest}개">+${rest}</span>`;
-    if (inner) chipsHTML = `<span class="cal-chips">${inner}</span>`;
-    linesUsed = bars.length + chipShown.length + ((rest > 0 && chipShown.length === 0) ? 1 : 0);
-  } else if (barsHTML) {
-    chipsHTML = `<span class="cal-chips">${barsHTML}</span>`;
-    linesUsed = bars.length;
-  }
-  // 짧은 다일 일정이 이어지는 날 — 칸 아래 얇은 색 선
-  const multiHTML = (lCover.length && (filter === 'all' || filter === 'event')) ? '<span class="cal-multi" aria-hidden="true"></span>' : '';
-  // v1.2.19: 가계부 합계는 칸에 줄이 남을 때(0~1줄)만 — 일정이 두 줄을 채우면 상세·시트에서 확인한다
-  let amt = '';
-  const showAmt = linesUsed <= 1;
-  if (showAmt && (filter === 'all' || filter === 'ledger')) {
-    if (day.inc > 0 && day.exp > 0) amt = `<div class="cal-amt inc">+</div>`;
-    else if (day.inc > 0) amt = `<div class="cal-amt inc">${esc(fmtCellAmount(day.inc))}</div>`;
-    else if (day.exp > 0) amt = `<div class="cal-amt exp">${esc(fmtCellAmount(-day.exp))}</div>`;
-  } else if (showAmt && filter === 'plan' && plans.length) {
-    amt = `<div class="cal-amt" style="display:flex;justify-content:flex-end"><span class="dot plan"></span></div>`;
-  }
   const dcls = `${hol ? 'hol' : dow === 0 ? 'sun' : dow === 6 ? 'sat' : ''}`;
   const cycCls = cyc.some(c => c.type === 'period') ? ' period-day' : cyc.some(c => c.type === 'predicted') ? ' predicted-day' : cyc.some(c => c.type === 'fertile') ? ' fertile-day' : cyc.some(c => c.type === 'ovulation' || c.type === 'ovulation_confirmed') ? ' ovul-day' : '';
-  const topMoreHTML = (moreInTop && filter !== 'ledger') ? `<span class="cal-top-more" aria-label="외 ${rest}개">+${rest}</span>` : '';
-  // v1.2.19(검수): 날짜 버튼의 aria-label이 자식 내용을 덮어쓰므로 보이는 칩·외 N개·점을 라벨에 요약해 넣는다
-  const shownTitles = [...bars.filter(b => b.label && b.text).map(b => b.text), ...chipShown.map(it => it.title)].filter(Boolean);
+  const cls = `cal-cell${inMonth ? '' : ' out'}${isToday ? ' today' : ''}${isSel ? ' sel' : ''}${cycCls}${opt.inSelWeek ? ' in-sel-week' : ''}${opt.hide ? ' cal-hide' : ''}`;
+  const selAria = isSel ? ' aria-pressed="true"' : '';
+
+  if (mode === 'ledger') {
+    let amt = '';
+    if (inMonth) {
+      if (day.exp > 0) amt = `<span class="cal-amt exp">${day.inc > 0 ? '<i class="cal-incdot" aria-hidden="true"></i>' : ''}${esc(fmtCellAmount(-day.exp, narrow))}</span>`;
+      else if (day.inc > 0) amt = `<span class="cal-amt inc">${esc(fmtCellAmount(day.inc, narrow))}</span>`;
+    }
+    const bits = [date];
+    if (hol) bits.push(hol);
+    if (inMonth && day.exp > 0) bits.push(`지출 ${fmtWon(day.exp)}`);
+    if (inMonth && day.inc > 0) bits.push(`입금 ${fmtWon(day.inc)}`);
+    return `<button type="button" class="${cls}" data-act="cal-select" data-date="${date}" aria-label="${esc(bits.join(' · '))}"${selAria}>
+    <span class="cal-top"><span class="cal-d ${dcls}">${dnum}</span></span>${amt}
+  </button>`;
+  }
+
+  // 일정 모드 점 — 주기(생리·가임기·배란)는 아래 3px 띠로, 점은 관계일·피임약·추억만
+  const dots = [];
+  const addDot = (c, label = '') => { if (!dots.some(d => d.cls === c)) dots.push({ cls: c, label }); };
+  if (memMap && memMap[date] && memMap[date].length) addDot('memory', '추억');
+  if (cyc.some(c => c.type === 'intimacy')) addDot('intimacy', '관계일');
+  if (cyc.some(c => c.type === 'pill_day' || c.type === 'pill_off')) addDot('pill', '피임약');
+  const dotsHTML = dots.length ? `<span class="cal-dots">${dots.slice(0, 4).map(d => `<span class="dot ${d.cls}"${d.label ? ` aria-label="${d.label}"` : ''}></span>`).join('')}</span>` : '';
+
+  // 하단 주기 띠 — 생리(실선) · 생리 예정(점선) · 가임기(채선) · 배란(짧은 막대)
+  let bandType = '';
+  if (cyc.some(c => c.type === 'period')) bandType = 'period';
+  else if (cyc.some(c => c.type === 'predicted')) bandType = 'pred';
+  else if (cyc.some(c => c.type === 'ovulation' || c.type === 'ovulation_confirmed')) bandType = 'ovul';
+  else if (cyc.some(c => c.type === 'fertile')) bandType = 'fertile';
+  let bandHTML = '';
+  if (bandType) {
+    const col = (data.colMap && data.colMap[date] != null) ? data.colMap[date] : 0;
+    const prev = showCycle ? (cycleMap[addDays(date, -1)] || []) : [];
+    const next = showCycle ? (cycleMap[addDays(date, 1)] || []) : [];
+    const pType = (arr) => arr.some(c => c.type === 'period') ? 'period' : arr.some(c => c.type === 'predicted') ? 'pred' : '';
+    if (bandType === 'period' || bandType === 'pred') {
+      const pt = pType(prev), nt = pType(next);
+      const cont = (t) => !!t && !(bandType === 'period' && t === 'pred' ) && !(bandType === 'pred' && t === 'period');
+      const l = cont(pt) && col !== 0;
+      const r = cont(nt) && col !== 6;
+      bandHTML = `<span class="cal-band ${bandType}${l ? ' l' : ''}${r ? ' r' : ''}" aria-hidden="true"></span>`;
+    } else bandHTML = `<span class="cal-band ${bandType}" aria-hidden="true"></span>`;
+  }
+
+  const bars = calendarBarItems(state, date, data);
+  const items = calendarChipItems(state, date, data);
+  const maxLines = data.collapsed ? 2 : (data.maxLines || 3);
+  const lineBudget = maxLines - (bandType ? 1 : 0);
+  const barShown = bars.slice(0, lineBudget);
+  const cap = Math.max(0, lineBudget - barShown.length);
+  const shown = items.slice(0, cap);
+  // (2차 검수 반영) 줄이 모자라 잘린 연속 바도 '+N'에 포함
+  const rest = (bars.length - barShown.length) + (items.length - shown.length);
+  const barsHTML = barShown.map(b => `<span class="cal-bar ${b.cls}${b.leftCont ? ' bl' : ''}${b.rightCont ? ' br' : ''}${b.label ? '' : ' n'}" title="${esc(b.title)}">${b.label ? esc(b.text) : ''}</span>`).join('');
+  const chipsHTML = shown.map(it => `<span class="cal-chip ${it.cls}${it.timed ? ' timed' : ''}" title="${esc(it.full || it.title)}"><span class="cci-t">${esc(it.title)}</span></span>`).join('');
+  const inner = barsHTML + chipsHTML;
+  const topMore = rest > 0 ? `<span class="cal-top-more" aria-label="외 ${rest}개">+${rest}</span>` : '';
+  // 짧은 다일 휴직이 이어지는 날 — 칸 아래 얇은 색 선
+  const multiHTML = ((ll.shortCover[date] || []).length) ? '<span class="cal-multi" aria-hidden="true"></span>' : '';
+
+  // 날짜 버튼 aria-label: 보이는 칩·연속 바·외 N개·점 요약
+  const shownTitles = [...barShown.filter(b => b.label && b.text).map(b => b.text), ...shown.map(it => it.title)].filter(Boolean);
   const dotLabels = dots.map(d => d.label).filter(Boolean);
   const ariaBits = [];
   if (hol) ariaBits.push(hol);
   if (dotLabels.length) ariaBits.push(dotLabels.join(' '));
   if (shownTitles.length) ariaBits.push(`${shownTitles.join(', ')}${rest > 0 ? ` 외 ${rest}개` : ''}`);
   else if (rest > 0) ariaBits.push(`일정 외 ${rest}개`);
-  const cellAria = `${date}${ariaBits.length ? ' ' + ariaBits.join(' · ') : ''}`;
-  return `<button type="button" class="cal-cell${inMonth ? '' : ' out'}${isToday ? ' today' : ''}${isSel ? ' sel' : ''}${cycCls}" data-act="cal-select" data-date="${date}" aria-label="${esc(cellAria)}"${isSel ? ' aria-pressed="true"' : ''}>
-    <span class="cal-top"><span class="cal-d ${dcls}">${dnum}</span>${dotsHTML}${topMoreHTML}</span>
-    ${chipsHTML}${multiHTML}${amt}
+  const cellAria = `${date}${ariaBits.length ? ' · ' + ariaBits.join(' · ') : ''}`;
+  return `<button type="button" class="${cls}" data-act="cal-select" data-date="${date}" aria-label="${esc(cellAria)}"${selAria}>
+    <span class="cal-top"><span class="cal-d ${dcls}">${dnum}</span>${dotsHTML}${topMore}</span>
+    ${inner || multiHTML ? `<span class="cal-chips">${inner}</span>${multiHTML}` : ''}${bandHTML}
   </button>`;
 }
 
-function renderDetail(state, date, sums) {
+// v1.2.20 — 고정 분할 선택일 패널 (일정 모드: 일정·휴직·예정·주기·추억 + 지출 구획 · 가계부 모드: 지출·수입 내역 + 일정 구획)
+function renderDetail(state, date, sums, opt = {}) {
   const today = todayKST();
+  const mode = opt.mode || 'event';
+  const planMap = opt.planMap || {};
+  const collapsed = !!opt.collapsed;
+  const daysLong = opt.longBadges || [];
   // v1.2.8: 선택한 날짜를 걸쳐 있는 연속 일정도 함께 보여 준다 (날짜순 → 시작일 첫 번째)
   const evs = state.events.filter(e => eventCovers(e, date))
     .sort((a, b) => (a.date === date ? 0 : 1) - (b.date === date ? 0 : 1) || String(a.date).localeCompare(String(b.date)));
   const leaves = leaveCovering(state, date);
   const txs = state.transactions.filter(t => t.entry_date === date).sort((a, b) => (b.created_at || '').localeCompare(a.created_at || ''));
   const memories = (state.memories || []).filter(m => m.date === date);
+  const plans = (planMap[date] || []).filter(p => p.cls === 'plan');
   const cycState = state.cycles || { periods: [], pills: [], ovulations: [], luteal: 14, intercourse: [] };
   const cycleAn = computeCycleAnalysis({ periods: cycState.periods, pills: cycState.pills, ovulations: cycState.ovulations, luteal: cycState.luteal, today });
   const cycMap = state.settings.show_cycle_layer === false ? {} : cycleCalendarMap(cycleAn, cycState.intercourse || []);
@@ -336,51 +352,62 @@ function renderDetail(state, date, sums) {
   const PROTC_LABEL = { none: '피임 미사용', used: '피임 사용', unknown: '피임 미입력' };
   const intimacyItems = cycItems.filter(c => c.type === 'intimacy');
   const cycleOnlyItems = cycItems.filter(c => c.type !== 'intimacy');
-  // v1.2.1: 달력 셀 점과 같은 색 변수(var(--cal-*))를 쓰는 목록 앞 점
   const cycDotOf = (t) => (t === 'period' || t === 'predicted') ? 'cycle' : (t === 'ovulation' || t === 'ovulation_confirmed') ? 'ovul' : t === 'fertile' ? 'fertile' : t === 'pill_day' ? 'pill' : '';
   const cycDots = [...new Set(cycleOnlyItems.map(c => cycDotOf(c.type)).filter(Boolean))];
   const cycDotsHTML = cycDots.map(cls => `<span class="dot entry-dot ${cls}" aria-hidden="true"></span>`).join('');
-  const leaveHTML = leaves.map(l => {
+  const cycHTML = (cycleOnlyItems.length ? `<div class="cal-row cal-cycle-row"><span class="cal-vbar cyc"><i></i></span><span class="cal-rmain"><span class="cal-rtitle">${cycDotsHTML}${cycleOnlyItems.map(c => esc(cycLabel[c.type] || c.label)).filter((v, i, arr) => arr.indexOf(v) === i).join(' · ')}</span><span class="cal-rsub">${cycleAn.pill && cycleAn.pill.active ? '피임약 복용 기간' : '추정'} · 참고용</span></span></div>` : '')
+    + (intimacyItems.length ? intimacyItems.map(c => `<div class="cal-row cal-cycle-row"><span class="cal-vbar cyc"><i></i></span><span class="cal-rmain"><span class="cal-rtitle"><span class="dot entry-dot intimacy" aria-hidden="true"></span>관계일</span><span class="cal-rsub">${esc(PROTC_LABEL[c.protection || 'unknown'] || '피임 미입력')}${c.memo ? ' · ' + esc(c.memo) : ''}</span></span></div>`).join('') : '');
+
+  const mdw = (ds) => { const d = parseDate(ds); return d ? `${d.getUTCMonth() + 1}/${d.getUTCDate()} (${weekdayKR(ds)})` : ds; };
+  const evRows = evs.map(ev => {
+    const ocls = OWNER_CLASS[ev.owner] || 'shared';
+    const span = eventSpanDays(ev);
+    const end = eventEndDate(ev);
+    const multiRange = span >= 2 ? `${mdw(ev.date)} ~ ${mdw(end)} · ${span}일` : '';
+    return `<div class="cal-row cal-event-row${ev.done ? ' is-done' : ''}" data-drag-item data-id="${esc(ev.id)}">
+      <button type="button" class="cal-vbar ${ocls}" data-drag-handle aria-label="끌어서 순서 바꾸기" title="끌어서 순서 바꾸기"><i></i></button>
+      <button type="button" class="cal-chk ${ocls}${ev.done ? ' done' : ''}" data-act="event-toggle" data-id="${esc(ev.id)}" aria-label="${ev.done ? '완료 해제' : '완료 확인'}"></button>
+      <button type="button" class="cal-rmain" data-act="edit-event" data-id="${esc(ev.id)}">
+        <span class="cal-rtitle">${esc(ev.title)}</span>
+        <span class="cal-rsub">${ev.kind === 'todo' ? '할 일' : '일정'} · <span class="cal-ob ${ocls}">${esc(ownerName(state, ev.owner))}</span>${multiRange ? ' · ' + esc(multiRange) : ''}</span>
+      </button>
+      <span class="cal-rtime${ev.time ? '' : ' mut'}">${ev.time ? esc(ev.time) : '종일'}</span>
+    </div>`;
+  }).join('');
+  const leaveRows = leaves.map(l => {
     const endD = l.end_date ? diffDays(today, l.end_date) : null;
     const ml = memberName(state.profile, l.member);
     const kl = LEAVE_KIND_LABEL[l.kind] || '휴직';
     let note = '';
     if (l.end_date && l.end_date === date) note = endD != null ? ` · 복직 ${endD === 0 ? '오늘' : 'D-' + endD}${endD < 0 ? ' (종료됨)' : ''}` : '';
     else if (l.start_date === date) note = ' · 시작';
-    else note = '';
-    return `<button type="button" class="entry-row tappable" data-act="edit-leave" data-id="${esc(l.id)}" aria-label="${esc(ml)} ${esc(kl)} 기간 수정"><span class="summary-ico">🏖️</span><div class="entry-main"><div class="entry-title"><span class="dot entry-dot leave" aria-hidden="true"></span>${esc(ml)} ${esc(kl)}</div><div class="entry-sub">${esc(l.start_date || '시작일 미입력')} ~ ${esc(l.end_date || '종료일 미정')}${esc(note)}</div></div><span class="entry-edit-cue">수정 ›</span></button>`;
+    return `<button type="button" class="cal-row cal-row-btn cal-leave-row" data-act="edit-leave" data-id="${esc(l.id)}" aria-label="${esc(ml)} ${esc(kl)} 기간 수정">
+      <span class="cal-vbar leave"><i></i></span>
+      <span class="cal-rmain"><span class="cal-rtitle"><span class="dot entry-dot leave" aria-hidden="true"></span>${esc(ml)} ${esc(kl)}</span><span class="cal-rsub">${esc(l.start_date || '시작일 미입력')} ~ ${esc(l.end_date || '종료일 미정')}${esc(note)}</span></span>
+      <span class="cal-redit">수정 ›</span>
+    </button>`;
   }).join('');
-  const cycHTML = (cycleOnlyItems.length ? `<div class="entry-row"><span class="summary-ico">🌸</span><div class="entry-main"><div class="entry-title">${cycDotsHTML}${cycleOnlyItems.map(c => esc(cycLabel[c.type] || c.label)).filter((v, i, arr) => arr.indexOf(v) === i).join(' · ')}</div><div class="entry-sub">${cycleAn.pill && cycleAn.pill.active ? '피임약 복용 기간' : '추정'} · 참고용</div></div></div>` : '') + (intimacyItems.length ? intimacyItems.map(c => `<div class="entry-row"><span class="summary-ico">💗</span><div class="entry-main"><div class="entry-title"><span class="dot entry-dot intimacy" aria-hidden="true"></span>관계일</div><div class="entry-sub">${esc(PROTC_LABEL[c.protection || 'unknown'] || '피임 미입력')}${c.memo ? ' · ' + esc(c.memo) : ''}</div></div></div>`).join('') : '');
-  const evHTML = evs.length ? evs.map(ev => {
-    const ocls = OWNER_CLASS[ev.owner] || 'shared';
-    const span = eventSpanDays(ev);
-    const end = eventEndDate(ev);
-    const mdw = (ds) => { const d = parseDate(ds); return d ? `${d.getUTCMonth() + 1}/${d.getUTCDate()} (${weekdayKR(ds)})` : ds; };
-    const multiRange = span >= 2 ? `${mdw(ev.date)} ~ ${mdw(end)} · ${span}일` : '';
-    return `<div class="entry-row drag-item" data-drag-item data-id="${esc(ev.id)}">
-      <button type="button" class="drag-handle" data-drag-handle aria-label="끌어서 순서 바꾸기" title="끌어서 순서 바꾸기">⋮⋮</button>
-      <button type="button" class="check-circle${ev.done ? ' done' : ''}" data-act="event-toggle" data-id="${esc(ev.id)}" aria-label="완료 확인">${ev.done ? '✓' : ''}</button>
-      <div class="entry-main">
-        <div class="entry-title" ${ev.done ? 'style="text-decoration:line-through;color:var(--muted)"' : ''}><span class="dot entry-dot ${ocls}" aria-hidden="true"></span>${esc(ev.title)}</div>
-        <div class="entry-sub">${ev.time ? esc(ev.time) + ' · ' : ''}${ev.kind === 'todo' ? '할 일' : '일정'}${multiRange ? ' · ' + esc(multiRange) : ''} · <span class="badge tone-${ocls}">${esc(ownerName(state, ev.owner))}</span></div>
-      </div>
-      <button type="button" class="btn icon ghost" data-act="edit-event" data-id="${esc(ev.id)}" aria-label="일정 수정" title="일정 수정">✏️</button>
-    </div>`;
-  }).join('') : (leaves.length ? '' : `<div class="empty">일정 없음</div>`);
-  const txHTML = txs.length ? txs.map(t => {
+  const planRows = plans.map(p => `<div class="cal-row cal-plan-row">
+      <span class="cal-vbar plan"><i></i></span>
+      <span class="cal-rmain"><span class="cal-rtitle">${esc(p.label)}</span><span class="cal-rsub">예정</span></span>
+      <span class="cal-rtime mut">예정</span>
+    </div>`).join('');
+  const txRows = txs.map(t => {
     const cat = catById(state, t.category_id);
     const ocls = OWNER_CLASS[t.member] || 'shared';
-    const sign = t.kind === 'income' ? '+' : t.kind === 'transfer' ? '↔' : '−';
-    return `<button type="button" class="entry-row" style="width:100%;border-left:0;border-right:0;border-top:0;background:transparent;text-align:left" data-act="edit-tx" data-id="${esc(t.id)}">
-      <span class="summary-ico" aria-hidden="true">${esc(cat ? (cat.icon || '🏷️') : '🏷️')}</span>
-      <div class="entry-main">
-        <div class="entry-title"><span class="dot entry-dot tx" aria-hidden="true"></span>${esc(cat ? cat.sub_name : '분류 미정')}${t.memo ? ' <span class="muted" style="font-weight:500">· ' + esc(t.memo) + '</span>' : ''}</div>
-        <div class="entry-sub">${esc(cat ? cat.group_name : '')} · <span class="badge tone-${ocls}">${esc(ownerName(state, t.member))}</span>${t.payment_method ? ' · ' + esc(t.payment_method) : ''}${t.needs_check ? ' <span class="check-need">확인</span>' : ''}</div>
-      </div>
-      <span class="entry-amt ${t.kind === 'income' ? 'inc' : t.kind === 'transfer' ? 'trf' : ''}">${sign}${esc(fmtWon(t.amount))}</span>
+    const sign = t.kind === 'income' ? '+' : t.kind === 'transfer' ? '↔' : '-';
+    const title = t.memo || (cat ? cat.sub_name : '분류 미정');
+    const subBits = [esc(cat ? cat.group_name : '분류 미정'), `<span class="cal-ob ${ocls}">${esc(ownerName(state, t.member))}</span>`];
+    if (t.payment_method) subBits.push(esc(t.payment_method));
+    return `<button type="button" class="cal-row cal-row-btn cal-tx-row" data-act="edit-tx" data-id="${esc(t.id)}">
+      <span class="cal-rmain">
+        <span class="cal-rtitle">${esc(title)}${t.needs_check ? ' <span class="check-need">확인</span>' : ''}</span>
+        <span class="cal-rsub">${subBits.join(' · ')}</span>
+      </span>
+      <span class="cal-ramt${t.kind === 'income' ? ' inc' : t.kind === 'transfer' ? ' trf' : ''}">${sign}${esc(fmtWon(t.amount))}</span>
     </button>`;
-  }).join('') : `<div class="empty">내역 없음</div>`;
-  const memHTML = memories.length ? `<div class="mem-list mt8">${memories.map(m => `<div class="mem-card" data-memory-id="${esc(m.id)}">
+  }).join('');
+  const memHTML = memories.length ? `<div class="mem-list cal-mem-list">${memories.map(m => `<div class="mem-card" data-memory-id="${esc(m.id)}">
       <img src="${esc(m.photo)}" alt="">
       <div class="grow" style="min-width:0">
         <div class="small bold ellipsis"><span class="dot entry-dot memory" aria-hidden="true"></span>${esc(m.title || '추억')}</div>
@@ -392,20 +419,60 @@ function renderDetail(state, date, sums) {
         </div>
       </div>
     </div>`).join('')}</div>` : '';
-  return `<div class="card detail-panel">
-    <div class="detail-head">
-      <div class="detail-date">${esc(prettyDate(date))}</div>
-      <div class="row" style="gap:4px">
-        <button class="btn icon ghost" type="button" data-act="memory-add" data-date="${date}" aria-label="추억 사진">📷</button>
-        <button class="btn soft sq" type="button" data-act="add-event" data-date="${date}">+ 일정</button>
-        <button class="btn primary sq" type="button" data-act="add-tx" data-date="${date}">+ 지출</button>
-      </div>
+
+  const expDay = txs.filter(t => t.kind === 'expense').reduce((a, t) => a + t.amount, 0);
+  const incDay = txs.filter(t => t.kind === 'income').reduce((a, t) => a + t.amount, 0);
+  const evCount = evs.length + plans.length;
+
+  // 머리줄 — 날짜(누르면 선택 주만 접기) · 휴직 D-day 칩 · 다른 모드 교차 링크 · 합계 · 추억 사진
+  const activeLeave = daysLong.find(b => b.phase === 'active') || daysLong[0] || null;
+  const leaveChip = (mode === 'event' && activeLeave) ? `<span class="cal-leavechip" title="${esc(activeLeave.long)}">휴직 ${esc(activeLeave.ddayText)}</span>` : '';
+  let linkHTML = '';
+  if (mode === 'event') {
+    if (txs.length) {
+      const txt = expDay > 0 ? `지출 ${fmtWon(expDay)}` : incDay > 0 ? `입금 ${fmtWon(incDay)}` : `내역 ${txs.length}건`;
+      linkHTML = `<button type="button" class="cal-plink" data-act="cal-filter" data-filter="ledger" aria-label="${esc(txt)} · 가계부로 보기">${esc(txt)} ›</button>`;
+    }
+  } else if (evCount > 0) {
+    linkHTML = `<button type="button" class="cal-plink" data-act="cal-filter" data-filter="event" aria-label="일정 ${evCount}건 · 일정으로 보기">일정 ${evCount}건 ›</button>`;
+  }
+  const sumHTML = mode === 'ledger'
+    ? (expDay > 0 ? `<span class="cal-psum">-${esc(fmtWon(expDay))}</span>` : incDay > 0 ? `<span class="cal-psum inc">+${esc(fmtWon(incDay))}</span>` : '')
+    : '';
+
+  // 다른 모드 구획
+  let secHTML = '';
+  if (mode === 'event') {
+    if (txs.length) {
+      const expCnt = txs.filter(t => t.kind === 'expense').length;
+      const headTxt = expDay > 0 ? `지출 ${expCnt}건 · ${fmtWon(expDay)}` : `내역 ${txs.length}건`;
+      secHTML = `<div class="cal-sec-head" id="cal-other-sec"><span>${esc(headTxt)}</span><button type="button" class="cal-seclink" data-act="cal-filter" data-filter="ledger">가계부 보기 ›</button></div>${txRows}`;
+    }
+  } else if (evCount > 0) {
+    secHTML = `<div class="cal-sec-head" id="cal-other-sec"><span>일정 ${evCount}건</span><button type="button" class="cal-seclink" data-act="cal-filter" data-filter="event">일정 보기 ›</button></div><div class="cal-drag" data-drag-sort="day-events">${evRows}</div>${leaveRows}${planRows}`;
+  }
+
+  let mainHTML = '';
+  if (mode === 'event') {
+    const hasAny = evs.length || leaves.length || plans.length || cycItems.length || memories.length;
+    const dragWrap = (evs.length ? `<div class="cal-drag" data-drag-sort="day-events">${evRows}</div>` : '');
+    const empty = !hasAny ? '<div class="cal-empty">일정 없음</div>' : '';
+    mainHTML = `${memHTML}${dragWrap}${leaveRows}${planRows}${cycHTML}${empty}`;
+  } else {
+    mainHTML = `${memHTML}${txs.length ? txRows : '<div class="cal-empty">내역 없음</div>'}`;
+  }
+
+  return `<div class="cal-panel detail-panel" data-mode="${mode}">
+    <span class="cal-grab" aria-hidden="true"><i></i></span>
+    <div class="cal-phead">
+      <button type="button" class="cal-pdate" data-act="cal-week-toggle" aria-expanded="${collapsed ? 'false' : 'true'}" aria-label="${esc(prettyDate(date))} · ${collapsed ? '이번 주만 보기 해제' : '선택한 주만 보기'} · ${esc(prettyDate(date))}">${esc(prettyDate(date))}</button>
+      ${leaveChip}
+      ${linkHTML}
+      <span class="cal-pspacer"></span>
+      ${sumHTML}
+      <button type="button" class="cal-icbtn cal-pic" data-act="memory-add" data-date="${date}" aria-label="추억 사진" title="추억 사진">${iconSvg('camera', 20)}</button>
     </div>
-    ${memHTML}
-    <div class="mt8"><div class="small bold muted">일정</div>${evs.length ? `<div data-drag-sort="day-events">${evHTML}</div>` : evHTML}${leaveHTML}</div>
-    ${cycHTML ? `<hr class="divider"><div><div class="small bold muted">주기</div>${cycHTML}</div>` : ''}
-    <hr class="divider">
-    <div><div class="small bold muted">내역</div>${txHTML}</div>
+    <div class="cal-plist">${mainHTML}${secHTML}</div>
   </div>`;
 }
 
@@ -528,11 +595,16 @@ function renderBillAnalysis(state, ctx) {
   </div>`;
 }
 
+let lastLegendHTML = ''; // v1.2.20: 월 선택 시트 아래 '이 달의 색' 범례 (render에서 매번 갱신)
+let calPickerYear = null; // 월 선택 시트에서 보고 있는 해
+
 export function render(state) {
   const today = todayKST();
   const month = state.settings.calendar_month || currentMonthKST();
   const selected = state.settings.selected_date || today;
-  const filter = state.settings.calendar_filter || 'all';
+  const rawFilter = state.settings.calendar_filter;
+  const mode = rawFilter === 'ledger' ? 'ledger' : 'event'; // v1.2.20: 「일정 | 가계부」 2모드 (예전 all·plan 값은 일정으로)
+  const filter = mode;
   const sums = getTxSums(state, month);
   const inc = getMonthIncome(state, month);
   const livingBudget = getLivingBudget(state, month);
@@ -569,7 +641,7 @@ export function render(state) {
   const weekdays = weekStart === 'mon' ? ['월', '화', '수', '목', '금', '토', '일'] : ['일', '월', '화', '수', '목', '금', '토'];
   const weekdaysHTML = weekdays.map(w => `<span class="${w === '일' ? 'sun' : w === '토' ? 'sat' : ''}">${w}</span>`).join('');
   const colMap = {}; cells.forEach((c, i) => { colMap[c.date] = i % 7; });
-  // v1.2.8: 15일 이상 긴 기간 일정 — 칸에는 시작/끝 칩만, 달력 위 슬림 배지로 진행 상태를 알린다 (휴직과 같은 규칙)
+  // v1.2.8: 15일 이상 긴 기간 일정 — 칸에는 시작/끝 칩만, 패널 머리의 칩/배지로 진행 상태를 알린다 (휴직과 같은 규칙)
   const longEv = longEventBadges(state, today, month);
   const evLongStart = {}, evLongEnd = {};
   for (const b of longEv) {
@@ -577,25 +649,28 @@ export function render(state) {
     if (b.start_date && monthOf(b.start_date) === month) (evLongStart[b.start_date] = evLongStart[b.start_date] || []).push(item);
     if (b.end_date && monthOf(b.end_date) === month) (evLongEnd[b.end_date] = evLongEnd[b.end_date] || []).push(item);
   }
-  const data = { sums, evMap, planMap, filter, selected, leaveLayout: leaveLayoutData, cycleMap, showCycle, memMap, profile: state.profile, colMap, evLongStart, evLongEnd };
-  const grid = cells.map(c => renderCalendarCell(state, c.date, c.inMonth, today, data)).join('');
-  // v1.2.7 — 긴 기간 일정(15일+)은 달력 위 1줄 슬림 배지로만 알린다 (예: '휴직 A 진행 중 · 종료까지 D-70')
-  const badges = [...(leaveLayoutData.longBadges || []), ...longEv]
-    .sort((a, b) => a.days - b.days || String(a.start_date).localeCompare(String(b.start_date)));
-  const badgesHTML = (badges.length && (filter === 'all' || filter === 'event'))
-    ? `<div class="cal-periods" role="list" aria-label="긴 기간 일정">${badges.slice(0, 1).map(b => `<div class="cal-period-badge" role="listitem" ${b.isEvent ? `data-event-id="${esc(b.eventId || b.id || '')}"` : `data-leave-id="${esc(b.id || '')}"`} title="${esc(b.long)}"><span class="cpb-dot ${b.phase === 'active' ? 'on' : ''}" aria-hidden="true"></span><span class="cpb-text">${esc(b.long)}</span></div>`).join('')}${badges.length > 1 ? `<span class="cpb-more" title="${esc(badges.slice(1).map(b => b.long).join(' / '))}">+${badges.length - 1}</span>` : ''}</div>`
-    : '';
-  const selDate = parseDate(selected) ? selected : today;
-  // v1.2.1: 달력 셀 색과 1:1 대웅하는 1줄 색 범례 — 이 달에 실제로 쓰인 색만 보여 준다.
+  const selDateRaw = parseDate(selected) ? selected : today;
+  // v1.2.20(검수 반영): 보고 있는 달과 선택일이 어긋나면(월만 바꾼 경우) 그 달의 오늘, 오늘이 없으면 1일을 선택일로 쓴다
+  const selDate = monthOf(selDateRaw) === month ? selDateRaw : (monthOf(today) === month ? today : `${month}-01`);
+  const selIdx = cells.findIndex(c => c.date === selDate);
+  const selWeek = selIdx >= 0 ? Math.floor(selIdx / 7) : -1;
+  const collapsed = !!state.settings.cal_week_collapsed && selWeek >= 0;
+  const short = typeof window !== 'undefined' && window.innerHeight <= 700;
+  const narrow = typeof window !== 'undefined' && window.innerWidth <= 360;
+  const maxLines = short ? 2 : 3;
+  const data = { sums, evMap, planMap, mode, filter, selected: selDate, leaveLayout: leaveLayoutData, cycleMap, showCycle, memMap, profile: state.profile, colMap, evLongStart, evLongEnd, maxLines, narrow, collapsed };
+  const grid = cells.map((c, i) => renderCalendarCell(state, c.date, c.inMonth, today, data, { inSelWeek: Math.floor(i / 7) === selWeek, hide: collapsed && Math.floor(i / 7) !== selWeek })).join('');
+
+  // 1줄 색 범례 — 이 달에 실제로 쓰인 색만 (월 선택 시트 안에 표시)
   const legend = [];
   const lg = (cls, label) => legend.push(`<span class="cal-legend-item"><span class="dot ${cls}" aria-hidden="true"></span>${esc(label)}</span>`);
   const evOwnerSeen = { me: false, wife: false, shared: false };
-  Object.values(evMap).forEach(list => list.forEach(ev => { const c = OWNER_CLASS[ev.owner] || 'shared'; if (filter === 'all' || filter === 'event') evOwnerSeen[c] = true; }));
+  Object.values(evMap).forEach(list => list.forEach(ev => { const c = OWNER_CLASS[ev.owner] || 'shared'; evOwnerSeen[c] = true; }));
   if (evOwnerSeen.me) lg('me', memberName(state.profile, 'me'));
   if (evOwnerSeen.wife) lg('wife', memberName(state.profile, 'wife'));
   if (evOwnerSeen.shared) lg('shared', '공동');
-  if ((filter === 'all' || filter === 'plan') && Object.values(planMap).some(a => a.some(p => p.cls === 'plan'))) lg('plan', '예정');
-  if ((filter === 'all' || filter === 'event') && (leaveLayoutData.hasLeave || leaveLayoutData.longBadges.length)) lg('leave', '휴직');
+  if (Object.values(planMap).some(a => a.some(p => p.cls === 'plan'))) lg('plan', '예정');
+  if (leaveLayoutData.hasLeave || leaveLayoutData.longBadges.length) lg('leave', '휴직');
   if (showCycle) {
     const cycAll = Object.values(cycleMap).flat();
     const has = (types) => cycAll.some(c => types.includes(c.type));
@@ -605,96 +680,162 @@ export function render(state) {
     if (has(['pill_day', 'pill_off'])) lg('pill', '피임약');
     if (has(['intimacy'])) lg('intimacy', '관계일');
   }
-  if (filter === 'all' || filter === 'ledger') { if (Object.values(sums.byDay).some(v => (v.exp || 0) > 0 || (v.inc || 0) > 0)) lg('tx', '결제·내역'); }
+  if (mode === 'ledger' && Object.values(sums.byDay).some(v => (v.exp || 0) > 0 || (v.inc || 0) > 0)) lg('tx', '결제·내역');
   if (Object.values(memMap).some(a => a.length)) lg('memory', '추억');
-  const legendHTML = legend.length ? `<div class="cal-legend" role="list" aria-label="달력 색 범례">${legend.join('')}</div>` : '';
+  lastLegendHTML = legend.length ? `<div class="cal-legend" role="list" aria-label="달력 색 범례">${legend.join('')}</div>` : '';
 
-  // v1.2.19: 상단 컴팩트 — 화면 제목과 월 이동(◀ 2027년 1월 오늘 ▶)을 한 줄로 합치고,
-  //  요약·필터는 CSS로 줄여 달력이 위로 올라오게 한다(선택일 상세는 바로 아래·스크롤 없이).
-  return `<div class="stack cal-stack">
-    <div class="cal-head-row">
-      <div class="page-head"><h2 class="page-title">달력</h2></div>
-      <div class="cal-nav">
-        <button class="btn icon ghost" type="button" data-act="cal-prev" aria-label="이전 달">◀</button>
-        <div class="cal-nav-title">${y}년 ${m}월 <button class="link-btn" type="button" data-act="cal-today">오늘</button></div>
-        <button class="btn icon ghost" type="button" data-act="cal-next" aria-label="다음 달">▶</button>
+  const badges = [...(leaveLayoutData.longBadges || []), ...longEv];
+  const longLine = longEv.length ? `<div class="cal-longline" role="list" aria-label="긴 기간 일정">${longEv.slice(0, 2).map(b => `<span class="cal-longchip" role="listitem" title="${esc(b.long)}">${esc(b.long)}</span>`).join('')}</div>` : '';
+
+  // 가계부 모드 1줄 요약 — 입금 | 지출·예산 N% | 잔액
+  const summaryHTML = mode === 'ledger' ? `<div class="summary-bar" role="group" aria-label="이번 달 요약">
+      <div class="sb-cell sb-l"><div class="sb-label">입금</div><div class="sb-val num">${esc(fmtWon(totalIn))}</div><div class="sb-sub">${inc.total ? '급여' : ''}${inc.total && sums.income ? '+' : ''}${sums.income ? '수입' : ''}${!inc.total && !sums.income ? '없음' : ''}</div></div>
+      <div class="sb-cell sb-c"><div class="sb-label${budgetPct > 100 ? ' over' : ''}">${budgetPct > 100 ? '지출 · 예산 초과' : `지출 · 예산 ${budgetPct}%`}</div><div class="sb-val num"${budgetPct > 100 ? ' style="color:var(--danger-text)"' : ''}>${esc(fmtWon(expense))}</div><div class="sb-sub">${budgetPct > 100 ? '예산 초과' : `예산 ${budgetPct}%`}</div></div>
+      <div class="sb-cell sb-r"><div class="sb-label">잔액</div><div class="sb-val num" style="${balance < 0 ? 'color:var(--danger-text)' : ''}">${esc(fmtWon(balance))}</div><div class="sb-sub">입금−지출</div></div>
+    </div>` : '';
+
+  const addAct = mode === 'ledger' ? 'add-tx' : 'add-event';
+  const addLabel = mode === 'ledger' ? '지출 추가' : '일정 등록';
+  return `<div class="cal-app" data-mode="${mode}">
+    <div class="cal-hdr">
+      <button class="cal-month-btn" type="button" data-act="cal-month-pick" aria-label="${y}년 ${m}월 · 월 선택과 주기 설정">${y}년 ${m}월${iconSvg('chevron-down', 13)}</button>
+      <button class="cal-today-pill" type="button" data-act="cal-today" aria-label="오늘로 이동"><span>오늘</span></button>
+      <div class="cal-mode-seg" role="group" aria-label="달력 모드">
+        <button type="button" class="cal-mode-btn cal-filter-chip${mode === 'event' ? ' active' : ''}" data-act="cal-filter" data-filter="event" aria-pressed="${mode === 'event' ? 'true' : 'false'}"><span>일정</span></button>
+        <button type="button" class="cal-mode-btn cal-filter-chip${mode === 'ledger' ? ' active' : ''}" data-act="cal-filter" data-filter="ledger" aria-pressed="${mode === 'ledger' ? 'true' : 'false'}"><span>가계부</span></button>
       </div>
+      <button class="cal-icbtn" type="button" data-act="${addAct}" data-date="${esc(selDate)}" aria-label="${addLabel}" title="${addLabel}">${iconSvg('plus', 22)}</button>
+      <button class="cal-icbtn" type="button" data-act="open-drawer" aria-label="더보기" title="더보기">${iconSvg('menu', 21)}</button>
     </div>
-    <div class="summary-bar" role="group" aria-label="이번 달 요약">
-      <div class="sb-cell"><div class="sb-label">입금</div><div class="sb-val">${esc(fmtWon(totalIn))}</div><div class="sb-sub">${inc.total ? '급여' : ''}${inc.total && sums.income ? '+' : ''}${sums.income ? '수입' : ''}${!inc.total && !sums.income ? '없음' : ''}</div></div>
-      <div class="sb-cell"><div class="sb-label${budgetPct > 100 ? ' over' : ''}">${budgetPct > 100 ? '지출 · 예산 초과' : '지출'}</div><div class="sb-val"${budgetPct > 100 ? ' style="color:var(--danger-text)"' : ''}>${esc(fmtWon(expense))}</div><div class="sb-sub" style="${budgetPct > 100 ? 'color:var(--danger-text)' : ''}">예산 ${budgetPct}%</div></div>
-      <div class="sb-cell"><div class="sb-label">잔액</div><div class="sb-val" style="${balance < 0 ? 'color:var(--danger-text)' : ''}">${esc(fmtWon(balance))}</div><div class="sb-sub">입금−지출</div></div>
-    </div>
-    <div class="cal-tools">
-      <div class="chip-row cal-filters" role="group" aria-label="달력 필터">
-        ${Object.entries(FILTER_LABEL).map(([k, v]) => `<button type="button" class="cal-filter-chip${filter === k ? ' active' : ''}" data-act="cal-filter" data-filter="${k}" aria-pressed="${filter === k ? 'true' : 'false'}">${v}</button>`).join('')}
-      </div>
-      <button type="button" class="cal-cycle-toggle${showCycle ? ' active' : ''}" data-act="cal-cycle-layer" aria-pressed="${showCycle}">🌸 주기 ${showCycle ? 'ON' : 'OFF'}</button>
-    </div>
-    <div class="cal-layout">
-      <div class="cal-wrap cal-card">
-        <div class="cal-weekdays" data-week-start="${weekStart}">${weekdaysHTML}</div>
-        ${badgesHTML}
-        <div class="cal-grid" role="grid" data-week-start="${weekStart}">${grid}</div>
-        ${legendHTML}
-      </div>
-      ${renderDetail(state, selDate, sums)}
-    </div>
-    <div class="grid2">
-      ${renderStats(state, month)}
-      <div class="stack">
-        ${renderBillAnalysis(state, null)}
-        <div class="card tight">
-          <div class="row between"><span class="bold small">📷 관리비 스캔</span><button class="btn soft sq" type="button" data-act="open-bill-scan">스캔</button></div>
-        </div>
-      </div>
-    </div>
+    ${summaryHTML}
+    <div class="cal-weekdays" data-week-start="${weekStart}">${weekdaysHTML}</div>
+    ${longLine}
+    <div class="cal-grid${collapsed ? ' collapsed' : ''}" role="grid" data-week-start="${weekStart}">${grid}</div>
+    ${renderDetail(state, selDate, sums, { mode, planMap, longBadges: leaveLayoutData.longBadges || [], collapsed })}
   </div>`;
 }
 
+// v1.2.20 — 월 선택 시트: 연도 이동 · 12개월 격자 · 🌸 주기 ON/OFF · 이 달의 색 범례
+// v1.2.20(검수 반영): 달을 바꾸면 선택일도 그 달 안으로 — 이 달의 오늘, 오늘이 없으면 1일
+function setCalMonth(state, month) {
+  state.settings.calendar_month = month;
+  const today = todayKST();
+  const sel = state.settings.selected_date;
+  if (!sel || monthOf(sel) !== month) state.settings.selected_date = monthOf(today) === month ? today : `${month}-01`;
+}
+function calMenuSheetHTML(state) {
+  const month = state.settings.calendar_month || currentMonthKST();
+  const y0 = Number(month.slice(0, 4));
+  if (calPickerYear == null) calPickerYear = y0;
+  const year = calPickerYear;
+  const showCycle = state.settings.show_cycle_layer !== false;
+  return `<div class="calmenu">
+    <div class="calmenu-yr">
+      <button type="button" class="calmenu-arrow" data-act="cal-year-prev" aria-label="이전 해">‹</button>
+      <div class="calmenu-yr-txt num" id="calmenu-year">${year}년</div>
+      <button type="button" class="calmenu-arrow" data-act="cal-year-next" aria-label="다음 해">›</button>
+    </div>
+    <div class="calmenu-grid" role="group" aria-label="월 선택">
+      ${Array.from({ length: 12 }, (_, i) => { const mm = `${year}-${String(i + 1).padStart(2, '0')}`; const on = mm === month; return `<button type="button" class="calmenu-mo${on ? ' active' : ''}" data-act="cal-month-set" data-month="${mm}" aria-pressed="${on ? 'true' : 'false'}">${i + 1}월</button>`; }).join('')}
+    </div>
+    <hr class="divider">
+    <div class="calmenu-links">
+      <button type="button" class="calmenu-link" data-act="open-stats">월 통계 <span aria-hidden="true">›</span></button>
+      <button type="button" class="calmenu-link" data-act="open-bill">관리비 분석 <span aria-hidden="true">›</span></button>
+      <button type="button" class="calmenu-link calmenu-link-wide" data-act="open-bill-scan">📷 관리비 스캔 (사진으로 추가) <span aria-hidden="true">›</span></button>
+    </div>
+    <button type="button" class="cal-cycle-toggle${showCycle ? ' active' : ''}" data-act="cal-cycle-layer" aria-pressed="${showCycle ? 'true' : 'false'}">🌸 주기 ${showCycle ? 'ON' : 'OFF'}</button>
+    ${lastLegendHTML ? `<div class="calmenu-legend"><div class="cf-label">이 달의 색 범례</div>${lastLegendHTML}</div>` : ''}
+  </div>`;
+}
+function openCalMenuSheet(state) {
+  openSheet({ title: '달력', html: calMenuSheetHTML(state), id: 'cal-menu-sheet' });
+}
+// 월 선택 시트가 열려 있으면 본문만 교체(시트를 다시 열어 뒤로가기 기록이 쌓이지 않게)
+function refreshCalMenuSheet(state) {
+  const sheet = document.querySelector('#cal-menu-sheet');
+  if (!sheet) return;
+  const body = sheet.querySelector('.sheet-body');
+  if (body) body.innerHTML = calMenuSheetHTML(state);
+}
+
 // ── 시트: 일정 추가/수정 ───────────────────────────────
+// ── 전체 화면: 일정 | 할 일 | 휴직 단순 등록 폼 (v1.2.20) ───────────────
 export function openEventSheet(state, ctx, date, eventId) {
   const ev = eventId ? state.events.find(e => e.id === eventId) : null;
   const d = ev ? ev.date : (date || todayKST());
   const evEnd = ev && ev.endDate && ev.endDate > ev.date ? ev.endDate : '';
-  const title = ev ? '일정 수정' : '일정 추가';
-  const html = `<div class="form-stack">
-    <div class="field"><label for="ev-mode">종류</label><select class="input" id="ev-mode"><option value="normal">일정 · 할 일</option><option value="leave">🏖️ 휴직</option></select></div>
+  const title = ev ? '일정 수정' : '일정 등록';
+  let formMode = ev && ev.kind === 'todo' ? 'todo' : 'event';
+  let ownerState = ev ? (ev.owner || 'shared') : 'shared';
+  const ownerOpts = [['me', memberName(state.profile, 'me')], ['wife', memberName(state.profile, 'wife')], ['shared', '공동']];
+  const html = `<div class="cal-form">
+    <div class="cf-seg" role="tablist" aria-label="종류">
+      <button type="button" class="cf-segbtn" data-cf-seg="event" role="tab">일정</button>
+      <button type="button" class="cf-segbtn" data-cf-seg="todo" role="tab">할 일</button>
+      <button type="button" class="cf-segbtn" data-cf-seg="leave" role="tab">휴직</button>
+    </div>
+    <div class="cf-title-row" id="ev-title-row">
+      <span class="cf-dot ${ownerState}" data-cf-dot></span>
+      <input id="ev-title" class="cf-title" value="${esc(ev ? ev.title : '')}" placeholder="제목" maxlength="60" autocomplete="off" aria-label="제목">
+    </div>
     <div id="ev-normal">
-      <div class="field"><label for="ev-title">제목</label><input class="input" id="ev-title" value="${esc(ev ? ev.title : '')}" placeholder="제목"></div>
+      <div class="cf-label">내역 정보</div>
     </div>
-    <div class="form-grid">
-      <div class="field"><label for="ev-date">시작일</label>${dateInputHTML('ev-date', d, { label: '시작일' })}</div>
-      <div class="field"><label for="ev-end">종료일(선택)</label>${dateInputHTML('ev-end', evEnd, { label: '종료일(선택)' })}<div class="tiny muted" style="margin-top:2px">비워 두면 하루 일정 · 여러 날이면 연속 일정</div></div>
-      <div class="field" id="ev-time-f"><label for="ev-time">시간</label>${timeInputHTML('ev-time', ev && ev.time ? ev.time : '', { label: '시간', placeholder: '종일', allowEmpty: true })}</div>
-      <div class="field"><label for="ev-owner">담당</label><select class="input" id="ev-owner">${[['me', memberName(state.profile, 'me')], ['wife', memberName(state.profile, 'wife')], ['shared', '공동']].map(([v, l]) => `<option value="${v}"${(ev ? ev.owner : 'shared') === v ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></div>
-      <div class="field" id="ev-kind-f"><label for="ev-kind">구분</label><select class="input" id="ev-kind">${[['event', '일정'], ['todo', '할 일']].map(([v, l]) => `<option value="${v}"${(ev ? ev.kind : 'event') === v ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
+    <div class="cf-own" id="ev-own" role="group" aria-label="담당">
+      ${ownerOpts.map(([v, l]) => `<button type="button" class="cf-ownbtn ${v}" data-cf-owner="${v}" aria-pressed="false"><i class="od ${v}"></i>${esc(l)}</button>`).join('')}
     </div>
-    <div id="ev-leave-f" class="hidden">
-      <div class="form-grid">
-        <div class="field"><label for="ev-leave-kind">종류</label><select class="input" id="ev-leave-kind">${Object.entries(LEAVE_KIND_LABEL).map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></div>
-        <div class="field"><label for="ev-leave-end">종료일</label>${dateInputHTML('ev-leave-end', '', { label: '종료일' })}</div>
-        <div class="field full"><label for="ev-note">메모</label><input class="input" id="ev-note" placeholder="선택"></div>
-      </div>
+    <div class="cf-label" id="ev-when-label">일시</div>
+    <div class="cf-fields">
+      <div class="cf-row"><label class="cf-fl" for="ev-date">시작일</label><div class="cf-fv-wrap">${dateInputHTML('ev-date', d, { label: '시작일' })}</div></div>
+      <div class="cf-row" id="ev-time-f"><label class="cf-fl" for="ev-time">시간</label><div class="cf-fv-wrap">${timeInputHTML('ev-time', ev && ev.time ? ev.time : '', { label: '시간', placeholder: '종일', allowEmpty: true })}</div></div>
+      <div class="cf-row" id="ev-end-f"><label class="cf-fl" for="ev-end">종료일</label><div class="cf-fv-wrap">${dateInputHTML('ev-end', evEnd, { label: '종료일(선택)' })}</div></div>
+      <div class="cf-row hidden" id="ev-leave-kind-f"><label class="cf-fl" for="ev-leave-kind">종류</label><select class="cf-fv cf-select" id="ev-leave-kind">${Object.entries(LEAVE_KIND_LABEL).map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></div>
+      <div class="cf-row hidden" id="ev-leave-end-f"><label class="cf-fl" for="ev-leave-end">종료일</label><div class="cf-fv-wrap">${dateInputHTML('ev-leave-end', '', { label: '종료일' })}</div></div>
+      <div class="cf-row"><label class="cf-fl" for="ev-note">메모</label><input class="cf-fv" id="ev-note" value="${esc(ev && ev.note ? ev.note : '')}" placeholder="선택 입력" maxlength="80" autocomplete="off"></div>
     </div>
+    <div class="cf-note" id="ev-hint">여러 날 일정은 종료일을 정하면 달력에 연속 바로 이어져요. ‘휴직’을 고르면 종류·종료일·메모만 입력해요.</div>
+    <select id="ev-mode" class="hidden" aria-hidden="true" tabindex="-1"><option value="normal">일정 · 할 일</option><option value="leave">🏖️ 휴직</option></select>
+    <select id="ev-kind" class="hidden" aria-hidden="true" tabindex="-1"><option value="event">일정</option><option value="todo">할 일</option></select>
+    <select id="ev-owner" class="hidden" aria-hidden="true" tabindex="-1">${ownerOpts.map(([v, l]) => `<option value="${v}">${esc(l)}</option>`).join('')}</select>
   </div>`;
-  const foot = `${ev ? '<button class="btn danger auto" type="button" data-del>삭제</button>' : ''}<button class="btn ghost auto" type="button" data-cancel>취소</button><button class="btn primary" type="button" data-save>저장</button>`;
+  const foot = `${ev ? '<button class="cf-del" type="button" data-del>삭제</button>' : ''}<button class="cf-save" type="button" data-save>${ev ? '저장' : '등록'}</button>`;
   let mounted = false;
   openSheet({
-    title: ev ? '일정 수정' : '일정 추가', html, foot, dirty: () => mounted,
+    title, html, foot, screen: true, id: 'event-form', dirty: () => mounted,
     onMount(sheet) {
       const q = s => sheet.querySelector(s);
-      q('#ev-mode').addEventListener('change', () => {
-        const isLeave = q('#ev-mode').value === 'leave';
-        q('#ev-leave-f').classList.toggle('hidden', !isLeave);
+      const apply = () => {
+        const isLeave = formMode === 'leave';
+        // v1.2.20(검수 반영): 휴직은 두 사람 중 한 명 — 공동은 고를 수 없으니 남아 있으면 본인으로
+        if (isLeave && ownerState === 'shared') ownerState = 'me';
+        if (q('#ev-mode')) q('#ev-mode').value = formMode === 'leave' ? 'leave' : 'normal';
+        if (q('#ev-kind')) q('#ev-kind').value = formMode === 'todo' ? 'todo' : 'event';
+        if (q('#ev-owner')) q('#ev-owner').value = ownerState;
+        sheet.querySelectorAll('[data-cf-seg]').forEach(b => { const on = b.dataset.cfSeg === formMode; b.classList.toggle('on', on); b.setAttribute('aria-selected', on ? 'true' : 'false'); });
+        sheet.querySelectorAll('[data-cf-owner]').forEach(b => { const on = b.dataset.cfOwner === ownerState; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); });
+        const dot = q('[data-cf-dot]'); if (dot) dot.className = `cf-dot ${ownerState}`;
         q('#ev-normal').classList.toggle('hidden', isLeave);
+        const sharedBtn = q('[data-cf-owner="shared"]'); if (sharedBtn) sharedBtn.classList.toggle('hidden', isLeave);
+        q('#ev-title-row').classList.toggle('hidden', isLeave);
         q('#ev-time-f').classList.toggle('hidden', isLeave);
-        q('#ev-kind-f').classList.toggle('hidden', isLeave);
-        mounted = true;
-      });
+        q('#ev-end-f').classList.toggle('hidden', isLeave);
+        q('#ev-leave-kind-f').classList.toggle('hidden', !isLeave);
+        q('#ev-leave-end-f').classList.toggle('hidden', !isLeave);
+        const wl = q('#ev-when-label'); if (wl) wl.textContent = isLeave ? '휴직 기간' : '일시';
+        const hint = q('#ev-hint'); if (hint) hint.textContent = isLeave ? '휴직은 시작일·종료일(모르면 비움)과 종류·메모만 입력해요.' : '여러 날 일정은 종료일을 정하면 달력에 연속 바로 이어져요. ‘휴직’을 고르면 종류·종료일·메모만 입력해요.';
+      };
+      // (검수 반영) dirty는 실제로 종류·담당을 누르거나 글자를 입력했을 때만 true
+      const leaveSeg = sheet.querySelector('[data-cf-seg="leave"]'); if (leaveSeg && ev) leaveSeg.classList.add('hidden');
+      sheet.querySelectorAll('[data-cf-seg]').forEach(b => b.addEventListener('click', () => { formMode = b.dataset.cfSeg; mounted = true; apply(); }));
+      sheet.querySelectorAll('[data-cf-owner]').forEach(b => b.addEventListener('click', () => { ownerState = b.dataset.cfOwner; mounted = true; apply(); }));
+      sheet.addEventListener('input', () => { mounted = true; });
+      sheet.addEventListener('change', () => { mounted = true; });
+      if (q('#ev-mode')) q('#ev-mode').addEventListener('change', () => { formMode = q('#ev-mode').value === 'leave' ? 'leave' : 'event'; mounted = true; apply(); });
+      apply();
       const save = () => {
-        if (q('#ev-mode').value === 'leave') {
-          const member = q('#ev-owner').value === 'wife' ? 'wife' : 'me';
+        if (formMode === 'leave') {
+          const member = ownerState === 'wife' ? 'wife' : 'me';
           const start = q('#ev-date').value; const end = textOrNull(q('#ev-leave-end').value);
           if (!start) { toast('시작일을 선택해 주세요'); return; }
           if (end && end < start) { toast('종료일은 시작일보다 빠를 수 없어요'); return; }
@@ -716,8 +857,7 @@ export function openEventSheet(state, ctx, date, eventId) {
         const endRaw = textOrNull(q('#ev-end').value);
         if (endRaw && endRaw < dt) { toast('종료일은 시작일보다 빠를 수 없어요'); return; }
         const endDate = endRaw && endRaw > dt ? endRaw : null;
-        const noteEl = q('#ev-note');
-        const payload = { title: t, date: dt, endDate, time: textOrNull(q('#ev-time').value), owner: q('#ev-owner').value, kind: q('#ev-kind').value, note: textOrNull(noteEl ? noteEl.value : null) };
+        const payload = { title: t, date: dt, endDate, time: textOrNull(q('#ev-time').value), owner: ownerState, kind: formMode === 'todo' ? 'todo' : 'event', note: textOrNull(q('#ev-note').value) };
         if (!endDate) delete payload.endDate;
         if (ev) { Object.assign(ev, payload); if (!endDate) delete ev.endDate; }
         else state.events.push({ id: uid('ev'), done: false, done_at: null, ...payload });
@@ -727,16 +867,17 @@ export function openEventSheet(state, ctx, date, eventId) {
         toast(ev ? '일정을 수정했어요' : '일정을 추가했어요');
       };
       q('[data-save]').addEventListener('click', save);
-      q('[data-cancel]').addEventListener('click', () => { mounted = false; closeSheet(true); });
+      const cancelBtn = sheet.querySelector('[data-cancel]');
+      if (cancelBtn) cancelBtn.addEventListener('click', () => { mounted = false; closeSheet(true); });
       const del = sheet.querySelector('[data-del]');
       if (del) del.addEventListener('click', () => {
-        mounted = false; closeSheet(true);
+        mounted = false;
+        closeSheet(true);
         import('./store.js').then(({ store }) => {
           const idx = store.state.events.findIndex(e => e.id === ev.id);
           if (idx >= 0) { const [removed] = store.state.events.splice(idx, 1); store.save('event-del'); toast('일정을 삭제했어요', { action: '되돌리기', onAction: () => { store.state.events.push(removed); store.save('undo'); } }); }
         });
       });
-      mounted = true;
     },
   });
 }
@@ -1090,34 +1231,83 @@ function openMemorySheet(state, ctx, date, memoryId = null) {
   });
 }
 
-// v1.2.19: 날짜를 고르면 그날 일정이 화면에 바로 보이게 한다 — 이미 상세 카드 머리(날짜+버튼)와 첫 일정이
-//  하단 탭 위에 보이면 가만히 두고, 안 보이면(짧은 화면·6행 달·320px) 상세 카드를 상단바 아래로 부드럽게 올린다.
-function revealSelectedDay() {
-  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
-  if (window.matchMedia('(min-width: 700px)').matches) return; // 폴드 2열(≥700px)은 상세가 오른쪽에 항상 보인다
-  requestAnimationFrame(() => {
-    const d = document.querySelector('.detail-panel');
-    if (!d) return;
-    const nav = document.querySelector('.bottomnav');
-    const navH = nav ? nav.getBoundingClientRect().height : 76;
-    const tb = document.getElementById('topbar');
-    const tbH = tb ? tb.getBoundingClientRect().height : 56;
-    const limit = window.innerHeight - navH;
-    const r = d.getBoundingClientRect();
-    if (r.top >= tbH && r.top + 132 <= limit) return; // 머리(44)+라벨+첫 일정 한 줄이 이미 보임
-    const y = window.scrollY + r.top - tbH - 4;
-    window.scrollTo({ top: Math.max(0, y), behavior: 'smooth' });
+// v1.2.20 — 월 통계 시트 (달력 ⌄ → 월 통계 / 기능 찾기) · 관리비 분석 시트
+function statsSheetBody(state) {
+  const month = state.settings.calendar_month || currentMonthKST();
+  const sums = getTxSums(state, month);
+  const segLabel = { expense: '지출', transfer: '저축·이체', income: '수입' };
+  const groups = {}; let total = 0;
+  for (const t of sums.txs) {
+    if (t.kind !== statsSeg) continue;
+    const c = catById(state, t.category_id);
+    const g = c ? c.group_name : '분류 미정';
+    if (!groups[g]) groups[g] = { sum: 0, subs: {} };
+    groups[g].sum += t.amount; total += t.amount;
+    const s = c ? c.sub_name : '분류 미정';
+    groups[g].subs[s] = (groups[g].subs[s] || 0) + t.amount;
+  }
+  const rows = Object.entries(groups).sort((a, b) => b[1].sum - a[1].sum);
+  const drill = (selGroup && selGroup.type === statsSeg && groups[selGroup.group]) ? (() => {
+    const subs = Object.entries(groups[selGroup.group].subs).sort((a, b) => b[1] - a[1]);
+    return `<div class="card soft mt8" id="cal-stats-drill"><div class="row between"><div class="bold small">${esc(selGroup.group)} · 세부 항목</div><button class="link-btn" type="button" data-st-close>닫기</button></div>${subs.map(([sub, v]) => `<button type="button" class="stat-group-row" data-st-sub="${esc(sub)}" data-st-group="${esc(selGroup.group)}"><span class="stat-group-name">${esc(sub)}</span><span class="stat-amt">${esc(fmtWon(v))}</span></button>`).join('')}</div>`;
+  })() : '';
+  return `<div class="card" id="cal-stats-card">
+    <div class="seg" role="tablist" aria-label="통계 구분">
+      ${['expense', 'transfer', 'income'].map(k => `<button type="button" class="${statsSeg === k ? 'active' : ''}" data-st-seg="${k}" aria-pressed="${statsSeg === k ? 'true' : 'false'}">${segLabel[k]}</button>`).join('')}
+    </div>
+    <div class="section-sub mt8">${segLabel[statsSeg]} ${esc(fmtWon(total))}</div>
+    ${drill}
+    ${rows.length ? `<div class="mt8">${rows.map(([g, v]) => `<button type="button" class="stat-group-row" data-st-group="${esc(g)}">
+        <span class="stat-group-name">${esc(g)}</span>
+        <span class="stat-bar"><i style="width:${total > 0 ? Math.max(3, Math.round(v.sum / total * 100)) : 0}%"></i></span>
+        <span class="stat-amt">${esc(fmtWon(v.sum))}</span>
+      </button>`).join('')}</div>` : `<div class="empty mt8">${segLabel[statsSeg]} 내역이 없어요</div>`}
+    <hr class="divider">
+    <div class="row between"><span class="small muted">분류</span><button class="btn ghost sq" type="button" data-st-cat>관리</button></div>
+  </div>`;
+}
+export function openStatsSheet() {
+  const st = import_store().store; if (!st) return;
+  openSheet({
+    title: '월 통계', id: 'stats-sheet', html: statsSheetBody(st.state),
+    onMount(sheet) {
+      const rer = () => { const b = sheet.querySelector('.sheet-body'); if (b) b.innerHTML = statsSheetBody(st.state); };
+      rer(); // 뒤로 오기·수정 뒤에도 최신 내용
+      sheet.addEventListener('click', (e) => {
+        const el = e.target.closest('[data-st-seg],[data-st-group],[data-st-close],[data-st-sub],[data-st-cat]');
+        if (!el) return;
+        if (el.dataset.stSeg) { statsSeg = el.dataset.stSeg; selGroup = null; rer(); }
+        else if (el.dataset.stClose !== undefined) { selGroup = null; rer(); }
+        else if (el.dataset.stGroup) { selGroup = { type: statsSeg, group: el.dataset.stGroup }; rer(); }
+        else if (el.dataset.stSub) { openSubListSheet(st.state, el.dataset.stGroup, el.dataset.stSub); }
+        else if (el.dataset.stCat !== undefined) { openCategoryManagerSheet(st.state); }
+      });
+    },
   });
+}
+export function openBillAnalysisSheet() {
+  const st = import_store().store; if (!st) return;
+  const bodyHTML = () => renderBillAnalysis(st.state, null) || '<div class="empty">저장된 관리비가 없어요</div>';
+  openSheet({ title: '관리비 분석', id: 'bill-analysis-sheet', html: bodyHTML(), onMount(sheet) { const b = sheet.querySelector('.sheet-body'); if (b) b.innerHTML = bodyHTML(); } });
 }
 
 export const actions = {
-  'cal-prev': (ds, el, e, ctx) => { import('./store.js').then(({ store }) => { store.state.settings.calendar_month = addMonths(store.state.settings.calendar_month || currentMonthKST(), -1); store.save('month'); }); },
-  'cal-next': (ds, el, e, ctx) => { import('./store.js').then(({ store }) => { store.state.settings.calendar_month = addMonths(store.state.settings.calendar_month || currentMonthKST(), 1); store.save('month'); }); },
-  // v1.2.19(검수): '오늘'은 달을 오늘로 되돌리는 이동 버튼 — 짧은 화면에서 달력이 밀려 올라가지 않게 자동 스크롤을 하지 않는다
+  'cal-prev': (ds, el, e, ctx) => { import('./store.js').then(({ store }) => { setCalMonth(store.state, addMonths(store.state.settings.calendar_month || currentMonthKST(), -1)); store.save('month'); }); },
+  'cal-next': (ds, el, e, ctx) => { import('./store.js').then(({ store }) => { setCalMonth(store.state, addMonths(store.state.settings.calendar_month || currentMonthKST(), 1)); store.save('month'); }); },
+  // v1.2.19(검수): '오늘'은 달을 오늘로 되돌리는 이동 버튼 — 자동 스크롤 없음
   'cal-today': () => { import('./store.js').then(({ store }) => { store.state.settings.calendar_month = currentMonthKST(); store.state.settings.selected_date = todayKST(); store.save('today'); }); },
-  'cal-filter': (ds) => { import('./store.js').then(({ store }) => { store.state.settings.calendar_filter = ds.filter; store.save('filter'); }); },
-  'cal-cycle-layer': () => { import('./store.js').then(({ store }) => { store.state.settings.show_cycle_layer = !(store.state.settings.show_cycle_layer !== false); store.save('cycle-layer'); }); },
-  'cal-select': (ds) => { import('./store.js').then(({ store }) => { store.state.settings.selected_date = ds.date; if (monthOf(ds.date) !== store.state.settings.calendar_month) store.state.settings.calendar_month = monthOf(ds.date); store.save('select'); revealSelectedDay(); }); },
+  // v1.2.20: 「일정 | 가계부」 2모드 전환 (예전 all·plan 값은 일정으로 흡수)
+  'cal-filter': (ds) => { import('./store.js').then(({ store }) => { store.state.settings.calendar_filter = ds.filter === 'ledger' ? 'ledger' : 'event'; store.save('filter'); }); },
+  'cal-cycle-layer': () => { import('./store.js').then(({ store }) => { store.state.settings.show_cycle_layer = !(store.state.settings.show_cycle_layer !== false); store.save('cycle-layer'); refreshCalMenuSheet(store.state); }); },
+  'cal-select': (ds) => { import('./store.js').then(({ store }) => { store.state.settings.selected_date = ds.date; if (monthOf(ds.date) !== store.state.settings.calendar_month) store.state.settings.calendar_month = monthOf(ds.date); store.save('select'); }); },
+  // v1.2.20: 선택 주 접기 — 선택한 날이 있는 주 한 줄만 남겨 아래 목록에 자리를 준다
+  'cal-week-toggle': () => { const st = import_store().store; if (!st) return; st.state.settings.cal_week_collapsed = !st.state.settings.cal_week_collapsed; st.save('week-collapse'); },
+  'cal-month-pick': () => { const st = import_store().store; if (!st) return; calPickerYear = null; openCalMenuSheet(st.state); },
+  'cal-year-prev': () => { const st = import_store().store; if (!st) return; const mm = st.state.settings.calendar_month || currentMonthKST(); calPickerYear = (calPickerYear == null ? Number(mm.slice(0, 4)) : calPickerYear) - 1; if (document.querySelector('#cal-menu-sheet')) refreshCalMenuSheet(st.state); else openCalMenuSheet(st.state); },
+  'cal-year-next': () => { const st = import_store().store; if (!st) return; const mm = st.state.settings.calendar_month || currentMonthKST(); calPickerYear = (calPickerYear == null ? Number(mm.slice(0, 4)) : calPickerYear) + 1; if (document.querySelector('#cal-menu-sheet')) refreshCalMenuSheet(st.state); else openCalMenuSheet(st.state); },
+  'cal-month-set': (ds) => { const st = import_store().store; if (!st) return; calPickerYear = null; closeSheet(true); setCalMonth(st.state, ds.month); st.save('month'); },
+  'open-stats': () => openStatsSheet(),
+  'open-bill': () => openBillAnalysisSheet(),
   'memory-add': (ds, el, e, ctx) => openMemorySheet(import_store().state, ctx, ds.date, null),
   'memory-edit': (ds, el, e, ctx) => openMemorySheet(import_store().state, ctx, null, ds.id),
   'memory-polaroid': (ds) => {

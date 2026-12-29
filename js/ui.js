@@ -23,7 +23,7 @@ export function getSheetEl() { return sheetStack.length ? sheetStack[sheetStack.
 export function sheetCanGoBack() { return sheetHistory.length > 0; }
 export function resetSheetHistory() { sheetHistory = []; }
 
-export function openSheet({ title = '', html = '', foot = '', onMount = null, wide = false, dirty = null, id = '', nested = false, __fromBack = false }) {
+export function openSheet({ title = '', html = '', foot = '', onMount = null, wide = false, dirty = null, id = '', nested = false, screen = false, __fromBack = false }) {
   if (!nested) {
     if (sheetStack.length) {
       // 직전 시트를 '뒤로' 기록에 남긴다(뒤로 복원으로 다시 열 때는 남기지 않음).
@@ -43,16 +43,17 @@ export function openSheet({ title = '', html = '', foot = '', onMount = null, wi
   }
   const root = document.getElementById('sheet-root');
   const backdrop = document.createElement('div');
-  backdrop.className = 'sheet-backdrop';
+  backdrop.className = 'sheet-backdrop' + (screen ? ' screen-mode' : '');
   const backBtn = (!nested && sheetHistory.length) ? `<button class="sheet-back" type="button" data-sheet-back aria-label="뒤로" title="뒤로">‹</button>` : '';
+  // v1.2.20: screen — 화면을 꽉 채우는 시트(일정 등록 폼). 왼쪽 '‹'는 닫기(취소) 겸 뒤로 버튼
   backdrop.innerHTML = `
-    <div class="sheet${wide ? ' wide' : ''}" role="dialog" aria-modal="true" aria-label="${esc(title)}" ${id ? `id="${esc(id)}" data-sheet-id="${esc(id)}"` : ''}>
-      <div class="sheet-head">${backBtn}<h3 class="sheet-title">${esc(title)}</h3><button class="sheet-x" type="button" data-sheet-close aria-label="닫기">✕</button></div>
+    <div class="sheet${wide ? ' wide' : ''}${screen ? ' screen' : ''}" role="dialog" aria-modal="true" aria-label="${esc(title)}" ${id ? `id="${esc(id)}" data-sheet-id="${esc(id)}"` : ''}>
+      <div class="sheet-head">${screen ? `<button class="sheet-back" type="button" data-sheet-close aria-label="뒤로" title="뒤로">‹</button>` : backBtn}<h3 class="sheet-title">${esc(title)}</h3>${screen ? '' : '<button class="sheet-x" type="button" data-sheet-close aria-label="닫기">✕</button>'}</div>
       <div class="sheet-body">${html}</div>
       ${foot ? `<div class="sheet-foot">${foot}</div>` : ''}
     </div>`;
   root.appendChild(backdrop);
-  sheetStack.push({ backdrop, title, opts: { title, html, foot, onMount, wide, dirty, id, nested } });
+  sheetStack.push({ backdrop, title, opts: { title, html, foot, onMount, wide, dirty, id, nested, screen } });
   document.body.style.overflow = 'hidden';
   backdrop.addEventListener('click', (e) => {
     if (e.target === backdrop) closeSheet();

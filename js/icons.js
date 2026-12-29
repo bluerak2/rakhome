@@ -43,6 +43,7 @@ const ICONS = {
   search: '<circle cx="11" cy="11" r="6.5"/><path d="M15.8 15.8 20.5 20.5"/>',
   'chevron-left': '<path d="M14.5 6l-6 6 6 6"/>',
   'chevron-right': '<path d="M9.5 6l6 6-6 6"/>',
+  'chevron-down': '<path d="M6 9.5l6 6 6-6"/>',
 };
 
 export function iconSvg(name, size = 22, cls = '') {

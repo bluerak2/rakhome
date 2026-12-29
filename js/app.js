@@ -153,6 +153,16 @@ function renderView() {
   });
   window.__rakhome = window.__rakhome || {};
   window.__rakhome.tab = currentTab;
+  // v1.2.20: 달력 탭 전용 레이아웃(전역 상단바·FAB 숨김 · 화면 고정 높이)을 CSS가 고를 수 있게 현재 탭을 html에 붙인다
+  try { document.documentElement.dataset.tab = currentTab; } catch (e) {}
+  // 달력 탭에서는 전역 상단바를 비워(숨김) 헤더의 ☰·＋만 남긴다 — 다른 탭으로 돌아오면 다시 그린다
+  try {
+    const tb = document.getElementById('topbar');
+    if (tb) {
+      if (currentTab === 'calendar') { if (tb.innerHTML) tb.innerHTML = ''; }
+      else if (!tb.innerHTML) renderTopbar();
+    }
+  } catch (e) {}
   requestAnimationFrame(updateFabGuard);
 }
 // 카메라 FAB가 저장 버튼·입력칸 등 다른 컨트롤 위에 겹치면 잠시 숨긴다(가림 0).

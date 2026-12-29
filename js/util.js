@@ -1,6 +1,6 @@
 // 공통 유틸 — 날짜(KST 기준), 금액 포맷, DOM/파일 도우미
 import { iconSvg } from './icons.js';
-export const APP_VERSION = '1.2.19';
+export const APP_VERSION = '1.2.20';
 
 // ── 대칭 호칭 — 고정 '본인/아내' 없이 설정한 표시 이름을 모든 화면에서 사용 ──
 export const DEFAULT_MEMBER_NAMES = { me: 'A', wife: 'B', shared: '공동' };
@@ -127,15 +127,16 @@ export function balanceLabel(n) {
   const v = Math.round(Number(n));
   return `잔액 ${fmtSignedMan(v)}`;
 }
-export function fmtCellAmount(n) { // 달력 칸용: 만 단위 축약
+export function fmtCellAmount(n, narrow = false) { // 달력 칸용: v1.2.20 — 6자리까지 원문 그대로, 7자리(또는 320px 좁은 폭)부터 만 단위 축약
   if (n == null || isNaN(Number(n))) return '';
   const abs = Math.abs(n);
   const sign = n < 0 ? '-' : '+';
-  if (abs >= 10000) {
+  const limit = narrow ? 100000 : 1000000;
+  if (abs >= limit) {
     const v = Math.round(abs / 1000) / 10;
     return `${sign}${Number.isInteger(v) ? v : v.toFixed(1)}만`;
   }
-  return `${sign}${abs.toLocaleString('ko-KR')}`;
+  return `${sign}${Math.round(abs).toLocaleString('ko-KR')}`;
 }
 export function fmtPct(n, digits = 0) {
   if (n == null || isNaN(Number(n))) return '—';
