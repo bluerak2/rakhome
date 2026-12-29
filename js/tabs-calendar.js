@@ -49,6 +49,12 @@ function memoriesByDay(state, month) {
 
 function catType(kind) { return kind === 'income' ? 'income' : kind === 'transfer' ? 'transfer' : 'expense'; }
 
+// v1.2.21: 분류 이름이 항목 이름에 이미 들어 있으면(분리수거 · 분리수거 배출) 한 번만 — engine.js·tabs-care.js와 같은 규칙
+function careLabel(group, name) {
+  const g = String(group || ''), n = String(name || '');
+  return g && !n.startsWith(g) ? `${g} ${n}` : n;
+}
+
 // 날짜별 예정(구독·이체·케어) 목록
 function planItemsByDay(state, month) {
   const map = {};
@@ -73,9 +79,9 @@ function planItemsByDay(state, month) {
   // v1.2.16: 숨긴 가전 4종(정수기·찜기·휴지통·큐커)은 달력 예정에도 넣지 않는다
   for (const ap of visibleAppliances(state)) {
     if (ap.status !== 'active') continue;
-    for (const tk of (ap.tasks || [])) if (tk.next_due_on) add(tk.next_due_on, `${ap.kind} ${tk.name}`, 'plan');
+    for (const tk of (ap.tasks || [])) if (tk.next_due_on) add(tk.next_due_on, careLabel(ap.kind, tk.name), 'plan');
   }
-  for (const hc of state.home_care) if (hc.next_due_on) add(hc.next_due_on, `${hc.group_name} ${hc.name}`, 'plan');
+  for (const hc of state.home_care) if (hc.next_due_on) add(hc.next_due_on, careLabel(hc.group_name, hc.name), 'plan');
   for (const b of state.utility_bills) if (b.due_date && !isBillPaid(state, b)) add(b.due_date, `${b.billing_month} 관리비 납부`, 'plan');
   for (const r of state.reminders) if (!r.done && r.due_date && r.kind !== 'benefit' && r.kind !== 'season') add(r.due_date, r.title, 'plan');
   if (state.profile.child_stage === 'pregnant' && state.profile.expected_due_date) add(state.profile.expected_due_date, '출산예정일', 'plan');
@@ -246,8 +252,10 @@ function renderCalendarCell(state, date, inMonth, today, data, opt = {}) {
   const dt = parseDate(date);
   const dow = dt ? dt.getUTCDay() : 0;
   const hol = HOLIDAYS[date];
+  const interactive = data.slotInteractive !== false; // v1.2.21: 옆 달 슬롯은 장식용 — 클릭·선택 표시 없음
   const isToday = date === today;
-  const isSel = date === selected;
+  const isSel = interactive && date === selected;
+  const actAttrs = interactive ? ` data-act="cal-select" data-date="${date}"` : ' tabindex="-1"';
   const cyc = showCycle ? (cycleMap[date] || []) : [];
   const day = sums.byDay[date] || { exp: 0, inc: 0, count: 0 };
   const dcls = `${hol ? 'hol' : dow === 0 ? 'sun' : dow === 6 ? 'sat' : ''}`;
@@ -265,7 +273,7 @@ function renderCalendarCell(state, date, inMonth, today, data, opt = {}) {
     if (hol) bits.push(hol);
     if (inMonth && day.exp > 0) bits.push(`지출 ${fmtWon(day.exp)}`);
     if (inMonth && day.inc > 0) bits.push(`입금 ${fmtWon(day.inc)}`);
-    return `<button type="button" class="${cls}" data-act="cal-select" data-date="${date}" aria-label="${esc(bits.join(' · '))}"${selAria}>
+    return `<button type="button" class="${cls}"${actAttrs} aria-label="${esc(bits.join(' · '))}"${selAria}>
     <span class="cal-top"><span class="cal-d ${dcls}">${dnum}</span></span>${amt}
   </button>`;
   }
@@ -324,13 +332,14 @@ function renderCalendarCell(state, date, inMonth, today, data, opt = {}) {
   if (shownTitles.length) ariaBits.push(`${shownTitles.join(', ')}${rest > 0 ? ` 외 ${rest}개` : ''}`);
   else if (rest > 0) ariaBits.push(`일정 외 ${rest}개`);
   const cellAria = `${date}${ariaBits.length ? ' · ' + ariaBits.join(' · ') : ''}`;
-  return `<button type="button" class="${cls}" data-act="cal-select" data-date="${date}" aria-label="${esc(cellAria)}"${selAria}>
+  return `<button type="button" class="${cls}"${actAttrs} aria-label="${esc(cellAria)}"${selAria}>
     <span class="cal-top"><span class="cal-d ${dcls}">${dnum}</span>${dotsHTML}${topMore}</span>
     ${inner || multiHTML ? `<span class="cal-chips">${inner}</span>${multiHTML}` : ''}${bandHTML}
   </button>`;
 }
 
-// v1.2.20 — 고정 분할 선택일 패널 (일정 모드: 일정·휴직·예정·주기·추억 + 지출 구획 · 가계부 모드: 지출·수입 내역 + 일정 구획)
+// v1.2.21 — 고정 분할 선택일 패널: 그 모드의 항목만 (일정 모드 = 일정·할 일·휴직·예정·주기·추억 · 가계부 모드 = 그날 수입·지출·이체만)
+//  · 다른 모드 구획·교차 링크는 없앴다(사용자 #39080: 가계부 탭에서 날짜를 고르면 일정 말고 가계부가 나오게). 빈 날은 '＋ 일정 추가 / ＋ 내역 추가' 버튼.
 function renderDetail(state, date, sums, opt = {}) {
   const today = todayKST();
   const mode = opt.mode || 'event';
@@ -422,44 +431,28 @@ function renderDetail(state, date, sums, opt = {}) {
 
   const expDay = txs.filter(t => t.kind === 'expense').reduce((a, t) => a + t.amount, 0);
   const incDay = txs.filter(t => t.kind === 'income').reduce((a, t) => a + t.amount, 0);
-  const evCount = evs.length + plans.length;
 
-  // 머리줄 — 날짜(누르면 선택 주만 접기) · 휴직 D-day 칩 · 다른 모드 교차 링크 · 합계 · 추억 사진
+  // 머리줄 — 날짜(누르면 선택 주만 접기) · 휴직 D-day 칩 · 합계 · 추억 사진
   const activeLeave = daysLong.find(b => b.phase === 'active') || daysLong[0] || null;
   const leaveChip = (mode === 'event' && activeLeave) ? `<span class="cal-leavechip" title="${esc(activeLeave.long)}">휴직 ${esc(activeLeave.ddayText)}</span>` : '';
-  let linkHTML = '';
-  if (mode === 'event') {
-    if (txs.length) {
-      const txt = expDay > 0 ? `지출 ${fmtWon(expDay)}` : incDay > 0 ? `입금 ${fmtWon(incDay)}` : `내역 ${txs.length}건`;
-      linkHTML = `<button type="button" class="cal-plink" data-act="cal-filter" data-filter="ledger" aria-label="${esc(txt)} · 가계부로 보기">${esc(txt)} ›</button>`;
-    }
-  } else if (evCount > 0) {
-    linkHTML = `<button type="button" class="cal-plink" data-act="cal-filter" data-filter="event" aria-label="일정 ${evCount}건 · 일정으로 보기">일정 ${evCount}건 ›</button>`;
-  }
   const sumHTML = mode === 'ledger'
     ? (expDay > 0 ? `<span class="cal-psum">-${esc(fmtWon(expDay))}</span>` : incDay > 0 ? `<span class="cal-psum inc">+${esc(fmtWon(incDay))}</span>` : '')
     : '';
 
-  // 다른 모드 구획
-  let secHTML = '';
-  if (mode === 'event') {
-    if (txs.length) {
-      const expCnt = txs.filter(t => t.kind === 'expense').length;
-      const headTxt = expDay > 0 ? `지출 ${expCnt}건 · ${fmtWon(expDay)}` : `내역 ${txs.length}건`;
-      secHTML = `<div class="cal-sec-head" id="cal-other-sec"><span>${esc(headTxt)}</span><button type="button" class="cal-seclink" data-act="cal-filter" data-filter="ledger">가계부 보기 ›</button></div>${txRows}`;
-    }
-  } else if (evCount > 0) {
-    secHTML = `<div class="cal-sec-head" id="cal-other-sec"><span>일정 ${evCount}건</span><button type="button" class="cal-seclink" data-act="cal-filter" data-filter="event">일정 보기 ›</button></div><div class="cal-drag" data-drag-sort="day-events">${evRows}</div>${leaveRows}${planRows}`;
-  }
+  // v1.2.21: 빈 날 안내 + 바로 추가 버튼 (그 모드 등록 폼을 선택일로 연다)
+  const emptyEventHTML = `<div class="cal-empty-state"><span class="cal-empty">일정 없음</span><button type="button" class="cal-empty-add" data-act="add-event" data-date="${esc(date)}" aria-label="${esc(prettyDate(date))} 일정 추가">+ 일정 추가</button></div>`;
+  const emptyTxHTML = `<div class="cal-empty-state"><span class="cal-empty">내역 없음</span><button type="button" class="cal-empty-add" data-act="add-tx" data-date="${esc(date)}" aria-label="${esc(prettyDate(date))} 내역 추가">+ 내역 추가</button></div>`;
 
   let mainHTML = '';
   if (mode === 'event') {
-    const hasAny = evs.length || leaves.length || plans.length || cycItems.length || memories.length;
+    // v1.2.21: 주기 참고 줄(가임기·배란 추정)만 있는 날도 일정은 없으니 '일정 없음 + 일정 추가'를 보여 준다
+    const hasAny = evs.length || leaves.length || plans.length || memories.length;
     const dragWrap = (evs.length ? `<div class="cal-drag" data-drag-sort="day-events">${evRows}</div>` : '');
-    const empty = !hasAny ? '<div class="cal-empty">일정 없음</div>' : '';
+    const empty = !hasAny ? emptyEventHTML : '';
     mainHTML = `${memHTML}${dragWrap}${leaveRows}${planRows}${cycHTML}${empty}`;
   } else {
-    mainHTML = `${memHTML}${txs.length ? txRows : '<div class="cal-empty">내역 없음</div>'}`;
+    // v1.2.21(검수): 가계부 모드에는 추억 카드도 넣지 않는다 — '가계부만' 보이게
+    mainHTML = txs.length ? txRows : emptyTxHTML;
   }
 
   return `<div class="cal-panel detail-panel" data-mode="${mode}">
@@ -467,12 +460,11 @@ function renderDetail(state, date, sums, opt = {}) {
     <div class="cal-phead">
       <button type="button" class="cal-pdate" data-act="cal-week-toggle" aria-expanded="${collapsed ? 'false' : 'true'}" aria-label="${esc(prettyDate(date))} · ${collapsed ? '이번 주만 보기 해제' : '선택한 주만 보기'} · ${esc(prettyDate(date))}">${esc(prettyDate(date))}</button>
       ${leaveChip}
-      ${linkHTML}
       <span class="cal-pspacer"></span>
       ${sumHTML}
       <button type="button" class="cal-icbtn cal-pic" data-act="memory-add" data-date="${date}" aria-label="추억 사진" title="추억 사진">${iconSvg('camera', 20)}</button>
     </div>
-    <div class="cal-plist">${mainHTML}${secHTML}</div>
+    <div class="cal-plist">${mainHTML}</div>
   </div>`;
 }
 
@@ -598,33 +590,22 @@ function renderBillAnalysis(state, ctx) {
 let lastLegendHTML = ''; // v1.2.20: 월 선택 시트 아래 '이 달의 색' 범례 (render에서 매번 갱신)
 let calPickerYear = null; // 월 선택 시트에서 보고 있는 해
 
-export function render(state) {
-  const today = todayKST();
-  const month = state.settings.calendar_month || currentMonthKST();
-  const selected = state.settings.selected_date || today;
-  const rawFilter = state.settings.calendar_filter;
-  const mode = rawFilter === 'ledger' ? 'ledger' : 'event'; // v1.2.20: 「일정 | 가계부」 2모드 (예전 all·plan 값은 일정으로)
-  const filter = mode;
+// v1.2.21 — 달력 3슬롯 가로 슬라이드 페이저: [이전 달 | 이번 달 | 다음 달]
+//  · 달 하나(요일 헤더 + 긴 기간 배지 + 5~6주 그리드)를 슬롯 하나로 묶는다. 이번 달 슬롯만 상호작용(선택 표시·data-act·data-date),
+//    이전·다음 달 슬롯은 손가락으로 끌어오는 동안 옆에서 같이 따라오는 장식용(inert · aria-hidden · data-date 없음).
+function monthAnchorDate(month, today) { // 그 달로 넘겼을 때 선택일이 될 날짜 — setCalMonth 정책과 동일(이 달에 오늘이 있으면 오늘, 없으면 1일)
+  return monthOf(today) === month ? today : `${month}-01`;
+}
+function monthInfo(state, month, o) {
+  const { today, mode, filter, cycleMap, showCycle, weekStart, short, narrow, selected, interactive } = o;
   const sums = getTxSums(state, month);
-  const inc = getMonthIncome(state, month);
-  const livingBudget = getLivingBudget(state, month);
-  const totalIn = sums.income + inc.total;
-  const expense = sums.expense;
-  const balance = totalIn - expense;
-  const budgetPct = livingBudget > 0 ? Math.round((sums.livingExpense / livingBudget) * 100) : 0;
   const evMap = eventsByDay(state, month);
   const planMap = planItemsByDay(state, month);
   const leaveLayoutData = leaveLayout(state, month, today);
   const memMap = memoriesByDay(state, month);
-  const showCycle = state.settings.show_cycle_layer !== false;
-  const cycState = state.cycles || { periods: [], pills: [], ovulations: [], luteal: 14, intercourse: [] };
-  const cycleAn = computeCycleAnalysis({ periods: cycState.periods, pills: cycState.pills, ovulations: cycState.ovulations, luteal: cycState.luteal, today });
-  const cycleMap = showCycle ? cycleCalendarMap(cycleAn, cycState.intercourse || []) : {};
-
   const [y, m] = month.split('-').map(Number);
   const first = `${month}-01`;
   const firstDow = parseDate(first).getUTCDay();
-  const weekStart = state.settings.week_start === 'mon' ? 'mon' : 'sun';
   const startOffset = weekStart === 'mon' ? (firstDow + 6) % 7 : firstDow;
   const { days } = monthRange(month);
   const cells = [];
@@ -638,8 +619,6 @@ export function render(state) {
     const nm = addMonths(month, 1);
     cells.push({ date: `${nm}-${String(nextD++).padStart(2, '0')}`, inMonth: false });
   }
-  const weekdays = weekStart === 'mon' ? ['월', '화', '수', '목', '금', '토', '일'] : ['일', '월', '화', '수', '목', '금', '토'];
-  const weekdaysHTML = weekdays.map(w => `<span class="${w === '일' ? 'sun' : w === '토' ? 'sat' : ''}">${w}</span>`).join('');
   const colMap = {}; cells.forEach((c, i) => { colMap[c.date] = i % 7; });
   // v1.2.8: 15일 이상 긴 기간 일정 — 칸에는 시작/끝 칩만, 패널 머리의 칩/배지로 진행 상태를 알린다 (휴직과 같은 규칙)
   const longEv = longEventBadges(state, today, month);
@@ -649,17 +628,58 @@ export function render(state) {
     if (b.start_date && monthOf(b.start_date) === month) (evLongStart[b.start_date] = evLongStart[b.start_date] || []).push(item);
     if (b.end_date && monthOf(b.end_date) === month) (evLongEnd[b.end_date] = evLongEnd[b.end_date] || []).push(item);
   }
-  const selDateRaw = parseDate(selected) ? selected : today;
-  // v1.2.20(검수 반영): 보고 있는 달과 선택일이 어긋나면(월만 바꾼 경우) 그 달의 오늘, 오늘이 없으면 1일을 선택일로 쓴다
-  const selDate = monthOf(selDateRaw) === month ? selDateRaw : (monthOf(today) === month ? today : `${month}-01`);
-  const selIdx = cells.findIndex(c => c.date === selDate);
+  const selIdx = cells.findIndex(c => c.date === selected);
   const selWeek = selIdx >= 0 ? Math.floor(selIdx / 7) : -1;
   const collapsed = !!state.settings.cal_week_collapsed && selWeek >= 0;
+  const maxLines = short ? 2 : 3;
+  const data = { sums, evMap, planMap, mode, filter, selected, leaveLayout: leaveLayoutData, cycleMap, showCycle, memMap, profile: state.profile, colMap, evLongStart, evLongEnd, maxLines, narrow, collapsed, slotInteractive: interactive };
+  const grid = cells.map((c, i) => renderCalendarCell(state, c.date, c.inMonth, today, data, { inSelWeek: Math.floor(i / 7) === selWeek, hide: collapsed && Math.floor(i / 7) !== selWeek })).join('');
+  return { month, y, m, sums, evMap, planMap, leaveLayoutData, memMap, longEv, cells, colMap, selWeek, collapsed, grid };
+}
+function monthSlotHTML(month, info, slot, weekdaysHTML, weekStart) {
+  const isCur = slot === 'cur';
+  const longLine = info.longEv.length ? `<div class="cal-longline" role="list" aria-label="긴 기간 일정">${info.longEv.slice(0, 2).map(b => `<span class="cal-longchip" role="listitem" title="${esc(b.long)}">${esc(b.long)}</span>`).join('')}</div>` : '';
+  return `<div class="cal-slot slot-${slot}" data-slot="${slot}" data-month="${month}"${isCur ? '' : ' aria-hidden="true" inert'}>
+      <div class="cal-weekdays" data-week-start="${weekStart}">${weekdaysHTML}</div>
+      ${longLine}
+      <div class="cal-grid${info.collapsed ? ' collapsed' : ''}" role="grid" data-week-start="${weekStart}">${info.grid}</div>
+    </div>`;
+}
+
+export function render(state) {
+  const today = todayKST();
+  const month = state.settings.calendar_month || currentMonthKST();
+  const selected = state.settings.selected_date || today;
+  const rawFilter = state.settings.calendar_filter;
+  const mode = rawFilter === 'ledger' ? 'ledger' : 'event'; // v1.2.20: 「일정 | 가계부」 2모드 (예전 all·plan 값은 일정으로)
+  const filter = mode;
+  const inc = getMonthIncome(state, month);
+  const livingBudget = getLivingBudget(state, month);
+  const showCycle = state.settings.show_cycle_layer !== false;
+  const cycState = state.cycles || { periods: [], pills: [], ovulations: [], luteal: 14, intercourse: [] };
+  const cycleAn = computeCycleAnalysis({ periods: cycState.periods, pills: cycState.pills, ovulations: cycState.ovulations, luteal: cycState.luteal, today });
+  const cycleMap = showCycle ? cycleCalendarMap(cycleAn, cycState.intercourse || []) : {};
+  const weekStart = state.settings.week_start === 'mon' ? 'mon' : 'sun';
+  const weekdays = weekStart === 'mon' ? ['월', '화', '수', '목', '금', '토', '일'] : ['일', '월', '화', '수', '목', '금', '토'];
+  const weekdaysHTML = weekdays.map(w => `<span class="${w === '일' ? 'sun' : w === '토' ? 'sat' : ''}">${w}</span>`).join('');
   const short = typeof window !== 'undefined' && window.innerHeight <= 700;
   const narrow = typeof window !== 'undefined' && window.innerWidth <= 360;
-  const maxLines = short ? 2 : 3;
-  const data = { sums, evMap, planMap, mode, filter, selected: selDate, leaveLayout: leaveLayoutData, cycleMap, showCycle, memMap, profile: state.profile, colMap, evLongStart, evLongEnd, maxLines, narrow, collapsed };
-  const grid = cells.map((c, i) => renderCalendarCell(state, c.date, c.inMonth, today, data, { inSelWeek: Math.floor(i / 7) === selWeek, hide: collapsed && Math.floor(i / 7) !== selWeek })).join('');
+  const selDateRaw = parseDate(selected) ? selected : today;
+  // v1.2.20(검수 반영): 보고 있는 달과 선택일이 어긋나면(월만 바꾼 경우) 그 달의 오늘, 오늘이 없으면 1일을 선택일로 쓴다
+  const selDate = monthOf(selDateRaw) === month ? selDateRaw : monthAnchorDate(month, today);
+  const prevMonth = addMonths(month, -1), nextMonth = addMonths(month, 1);
+  const base = { today, mode, filter, cycleMap, showCycle, weekStart, short, narrow };
+  const curInfo = monthInfo(state, month, { ...base, selected: selDate, interactive: true });
+  const prevInfo = monthInfo(state, prevMonth, { ...base, selected: monthAnchorDate(prevMonth, today), interactive: false });
+  const nextInfo = monthInfo(state, nextMonth, { ...base, selected: monthAnchorDate(nextMonth, today), interactive: false });
+  const [y, m] = [curInfo.y, curInfo.m];
+  const sums = curInfo.sums;
+  const evMap = curInfo.evMap, planMap = curInfo.planMap, leaveLayoutData = curInfo.leaveLayoutData, memMap = curInfo.memMap;
+  const totalIn = sums.income + inc.total;
+  const expense = sums.expense;
+  const balance = totalIn - expense;
+  const budgetPct = livingBudget > 0 ? Math.round((sums.livingExpense / livingBudget) * 100) : 0;
+  const collapsed = curInfo.collapsed;
 
   // 1줄 색 범례 — 이 달에 실제로 쓰인 색만 (월 선택 시트 안에 표시)
   const legend = [];
@@ -684,9 +704,6 @@ export function render(state) {
   if (Object.values(memMap).some(a => a.length)) lg('memory', '추억');
   lastLegendHTML = legend.length ? `<div class="cal-legend" role="list" aria-label="달력 색 범례">${legend.join('')}</div>` : '';
 
-  const badges = [...(leaveLayoutData.longBadges || []), ...longEv];
-  const longLine = longEv.length ? `<div class="cal-longline" role="list" aria-label="긴 기간 일정">${longEv.slice(0, 2).map(b => `<span class="cal-longchip" role="listitem" title="${esc(b.long)}">${esc(b.long)}</span>`).join('')}</div>` : '';
-
   // 가계부 모드 1줄 요약 — 입금 | 지출·예산 N% | 잔액
   const summaryHTML = mode === 'ledger' ? `<div class="summary-bar" role="group" aria-label="이번 달 요약">
       <div class="sb-cell sb-l"><div class="sb-label">입금</div><div class="sb-val num">${esc(fmtWon(totalIn))}</div><div class="sb-sub">${inc.total ? '급여' : ''}${inc.total && sums.income ? '+' : ''}${sums.income ? '수입' : ''}${!inc.total && !sums.income ? '없음' : ''}</div></div>
@@ -704,13 +721,17 @@ export function render(state) {
         <button type="button" class="cal-mode-btn cal-filter-chip${mode === 'event' ? ' active' : ''}" data-act="cal-filter" data-filter="event" aria-pressed="${mode === 'event' ? 'true' : 'false'}"><span>일정</span></button>
         <button type="button" class="cal-mode-btn cal-filter-chip${mode === 'ledger' ? ' active' : ''}" data-act="cal-filter" data-filter="ledger" aria-pressed="${mode === 'ledger' ? 'true' : 'false'}"><span>가계부</span></button>
       </div>
-      <button class="cal-icbtn" type="button" data-act="${addAct}" data-date="${esc(selDate)}" aria-label="${addLabel}" title="${addLabel}">${iconSvg('plus', 22)}</button>
+      <button class="cal-icbtn cal-addbtn" type="button" data-act="${addAct}" data-date="${esc(selDate)}" aria-label="${addLabel}" title="${addLabel}"><span class="cal-addcircle">${iconSvg('plus', 21)}</span></button>
       <button class="cal-icbtn" type="button" data-act="open-drawer" aria-label="더보기" title="더보기">${iconSvg('menu', 21)}</button>
     </div>
     ${summaryHTML}
-    <div class="cal-weekdays" data-week-start="${weekStart}">${weekdaysHTML}</div>
-    ${longLine}
-    <div class="cal-grid${collapsed ? ' collapsed' : ''}" role="grid" data-week-start="${weekStart}">${grid}</div>
+    <div class="cal-pager" role="group" aria-label="${y}년 ${m}월 달력 · 좌우로 밀어 이전·다음 달" data-month="${month}">
+      <div class="cal-track">
+        ${monthSlotHTML(prevMonth, prevInfo, 'prev', weekdaysHTML, weekStart)}
+        ${monthSlotHTML(month, curInfo, 'cur', weekdaysHTML, weekStart)}
+        ${monthSlotHTML(nextMonth, nextInfo, 'next', weekdaysHTML, weekStart)}
+      </div>
+    </div>
     ${renderDetail(state, selDate, sums, { mode, planMap, longBadges: leaveLayoutData.longBadges || [], collapsed })}
   </div>`;
 }
@@ -1292,20 +1313,20 @@ export function openBillAnalysisSheet() {
 }
 
 export const actions = {
-  'cal-prev': (ds, el, e, ctx) => { import('./store.js').then(({ store }) => { setCalMonth(store.state, addMonths(store.state.settings.calendar_month || currentMonthKST(), -1)); store.save('month'); }); },
-  'cal-next': (ds, el, e, ctx) => { import('./store.js').then(({ store }) => { setCalMonth(store.state, addMonths(store.state.settings.calendar_month || currentMonthKST(), 1)); store.save('month'); }); },
+  'cal-prev': (ds, el, e, ctx) => { swipeCancel(); import('./store.js').then(({ store }) => { setCalMonth(store.state, addMonths(store.state.settings.calendar_month || currentMonthKST(), -1)); store.save('month'); }); },
+  'cal-next': (ds, el, e, ctx) => { swipeCancel(); import('./store.js').then(({ store }) => { setCalMonth(store.state, addMonths(store.state.settings.calendar_month || currentMonthKST(), 1)); store.save('month'); }); },
   // v1.2.19(검수): '오늘'은 달을 오늘로 되돌리는 이동 버튼 — 자동 스크롤 없음
-  'cal-today': () => { import('./store.js').then(({ store }) => { store.state.settings.calendar_month = currentMonthKST(); store.state.settings.selected_date = todayKST(); store.save('today'); }); },
+  'cal-today': () => { swipeCancel(); import('./store.js').then(({ store }) => { store.state.settings.calendar_month = currentMonthKST(); store.state.settings.selected_date = todayKST(); store.save('today'); }); },
   // v1.2.20: 「일정 | 가계부」 2모드 전환 (예전 all·plan 값은 일정으로 흡수)
-  'cal-filter': (ds) => { import('./store.js').then(({ store }) => { store.state.settings.calendar_filter = ds.filter === 'ledger' ? 'ledger' : 'event'; store.save('filter'); }); },
+  'cal-filter': (ds) => { swipeCancel(); import('./store.js').then(({ store }) => { store.state.settings.calendar_filter = ds.filter === 'ledger' ? 'ledger' : 'event'; store.save('filter'); }); },
   'cal-cycle-layer': () => { import('./store.js').then(({ store }) => { store.state.settings.show_cycle_layer = !(store.state.settings.show_cycle_layer !== false); store.save('cycle-layer'); refreshCalMenuSheet(store.state); }); },
-  'cal-select': (ds) => { import('./store.js').then(({ store }) => { store.state.settings.selected_date = ds.date; if (monthOf(ds.date) !== store.state.settings.calendar_month) store.state.settings.calendar_month = monthOf(ds.date); store.save('select'); }); },
+  'cal-select': (ds) => { swipeCancel(); import('./store.js').then(({ store }) => { store.state.settings.selected_date = ds.date; if (monthOf(ds.date) !== store.state.settings.calendar_month) store.state.settings.calendar_month = monthOf(ds.date); store.save('select'); }); },
   // v1.2.20: 선택 주 접기 — 선택한 날이 있는 주 한 줄만 남겨 아래 목록에 자리를 준다
-  'cal-week-toggle': () => { const st = import_store().store; if (!st) return; st.state.settings.cal_week_collapsed = !st.state.settings.cal_week_collapsed; st.save('week-collapse'); },
+  'cal-week-toggle': () => { swipeCancel(); const st = import_store().store; if (!st) return; st.state.settings.cal_week_collapsed = !st.state.settings.cal_week_collapsed; st.save('week-collapse'); },
   'cal-month-pick': () => { const st = import_store().store; if (!st) return; calPickerYear = null; openCalMenuSheet(st.state); },
   'cal-year-prev': () => { const st = import_store().store; if (!st) return; const mm = st.state.settings.calendar_month || currentMonthKST(); calPickerYear = (calPickerYear == null ? Number(mm.slice(0, 4)) : calPickerYear) - 1; if (document.querySelector('#cal-menu-sheet')) refreshCalMenuSheet(st.state); else openCalMenuSheet(st.state); },
   'cal-year-next': () => { const st = import_store().store; if (!st) return; const mm = st.state.settings.calendar_month || currentMonthKST(); calPickerYear = (calPickerYear == null ? Number(mm.slice(0, 4)) : calPickerYear) + 1; if (document.querySelector('#cal-menu-sheet')) refreshCalMenuSheet(st.state); else openCalMenuSheet(st.state); },
-  'cal-month-set': (ds) => { const st = import_store().store; if (!st) return; calPickerYear = null; closeSheet(true); setCalMonth(st.state, ds.month); st.save('month'); },
+  'cal-month-set': (ds) => { swipeCancel(); const st = import_store().store; if (!st) return; calPickerYear = null; closeSheet(true); setCalMonth(st.state, ds.month); st.save('month'); },
   'open-stats': () => openStatsSheet(),
   'open-bill': () => openBillAnalysisSheet(),
   'memory-add': (ds, el, e, ctx) => openMemorySheet(import_store().state, ctx, ds.date, null),
@@ -1402,6 +1423,176 @@ export function openCategoryManagerSheet(state) {
       });
     },
   });
+}
+
+
+// ── v1.2.21: 달력 손가락 좌우 슬라이드 (3슬롯 실시간 추적 · 스냅 · 전환 완료 시 커밋) ─────────────
+const SWIPE_MIN = 10;        // 가로로 인정하는 최소 이동(px)
+const SWIPE_RATIO = 1.25;    // |dx| > |dy| * 1.25 일 때만 가로 슬라이드
+const SWIPE_SNAP = 0.27;     // 너비의 27% 이상 이동하면 다음/이전 달로 안착
+const SWIPE_FLICK_V = 0.45;  // 빠른 플릭 기준(px/ms)
+const SWIPE_FLICK_MIN = 24;  // 플릭으로 인정할 최소 이동(px)
+const SWIPE_MS = 260;        // 전환 애니메이션 길이 (CSS .cal-track/.cal-pager transition과 동일)
+const swipe = { pager: null, track: null, pointerId: null, active: false, axis: null, locked: false, animating: false,
+  startX: 0, startY: 0, startT: 0, dx: 0, width: 0, hCur: 0, hPrev: 0, hNext: 0, samples: [], suppressClick: false, suppressTimer: 0, endTimer: 0, cancel: null, baseMonth: null };
+
+function swipeReduced() { try { return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) { return false; } }
+function swipeSlotEl(name) { return swipe.pager ? swipe.pager.querySelector(`.cal-slot[data-slot="${name}"]`) : null; }
+function swipeReset() {
+  clearTimeout(swipe.endTimer);
+  if (swipe.pager && swipe.pager.isConnected) { swipe.pager.classList.remove('swiping'); swipe.pager.style.height = ''; }
+  if (swipe.track && swipe.track.isConnected) { swipe.track.classList.remove('dragging'); swipe.track.style.transform = ''; }
+  swipe.pager = null; swipe.track = null; swipe.pointerId = null; swipe.active = false; swipe.axis = null; swipe.locked = false; swipe.animating = false;
+  swipe.dx = 0; swipe.width = 0; swipe.hCur = 0; swipe.hPrev = 0; swipe.hNext = 0; swipe.samples = []; swipe.cancel = null; swipe.baseMonth = null;
+}
+// 안착 애니메이션 중 다른 이동(오늘·월 선택·모드 전환·날짜 선택 등)이 시작되면 진행 중 스와이프를 취소한다
+function swipeCancel() { if (swipe.cancel) swipe.cancel(); }
+function swipeSuppressClick() {
+  swipe.suppressClick = true;
+  clearTimeout(swipe.suppressTimer);
+  swipe.suppressTimer = setTimeout(() => { swipe.suppressClick = false; }, 400);
+}
+// 드래그·슬라이드 제스처에서 발생한 클릭(날짜 셀 선택)은 캡처 단계에서 삼켜 버린다
+if (typeof document !== 'undefined') document.addEventListener('click', (e) => {
+  if (!swipe.suppressClick) return;
+  swipe.suppressClick = false; clearTimeout(swipe.suppressTimer);
+  e.preventDefault(); e.stopPropagation();
+  if (e.stopImmediatePropagation) e.stopImmediatePropagation();
+}, true);
+
+function swipeBegin(pid) {
+  swipe.axis = 'x'; swipe.locked = true;
+  const st0 = window.__rakhome && window.__rakhome.store;
+  swipe.baseMonth = st0 ? (st0.state.settings.calendar_month || currentMonthKST()) : null;
+  const cur = swipeSlotEl('cur'), prev = swipeSlotEl('prev'), next = swipeSlotEl('next');
+  swipe.hCur = cur ? cur.offsetHeight : swipe.pager.offsetHeight;
+  swipe.hPrev = prev ? prev.offsetHeight : swipe.hCur;
+  swipe.hNext = next ? next.offsetHeight : swipe.hCur;
+  swipe.samples = [{ x: swipe.startX, t: swipe.startT }];
+  swipe.pager.classList.add('swiping'); // 전환 없이 1:1 추적
+  swipe.track.classList.add('dragging');
+  try { swipe.pager.setPointerCapture(pid); } catch (e) {}
+}
+
+function swipeOnDown(e) {
+  // v1.2.21(검수): 새 포인터가 내려오면 이전 제스처의 클릭 억제를 맨 먼저 해제 — 터치 드래그 뒤에는 click이 오지 않아
+  //  남은 억제가 그사이 누른 ＋·모드·하단 탭을 한 번 삼키는 일이 없게
+  if (e.isPrimary !== false) { swipe.suppressClick = false; clearTimeout(swipe.suppressTimer); }
+  if (e.pointerType === 'mouse' && e.button !== 0) return;
+  if (e.isPrimary === false) return; // 두 번째 손가락 무시
+  if (swipe.animating) return;       // 안착 애니메이션 중 연타 무시
+  const pager = e.target && e.target.closest ? e.target.closest('.cal-pager') : null;
+  if (!pager || !pager.isConnected) return;
+  if (document.querySelector('.sheet-backdrop') || document.querySelector('.lock-screen')) return;
+  const track = pager.querySelector('.cal-track');
+  if (!track) return;
+  swipe.pager = pager; swipe.track = track; swipe.pointerId = e.pointerId;
+  swipe.active = true; swipe.axis = null; swipe.locked = false;
+  swipe.startX = e.clientX; swipe.startY = e.clientY; swipe.startT = performance.now();
+  swipe.dx = 0; swipe.width = pager.clientWidth || 1; swipe.samples = [];
+}
+
+function swipeOnMove(e) {
+  if (!swipe.active || e.pointerId !== swipe.pointerId) return;
+  if (!swipe.pager || !swipe.pager.isConnected) { swipeReset(); return; }
+  const dx = e.clientX - swipe.startX, dy = e.clientY - swipe.startY;
+  if (!swipe.axis) {
+    const adx = Math.abs(dx), ady = Math.abs(dy);
+    if (adx > SWIPE_MIN && adx > ady * SWIPE_RATIO) swipeBegin(e.pointerId);
+    else if (ady > SWIPE_MIN) { swipe.axis = 'y'; return; } // 세로 스크롤·드래그 정렬에 양보
+    else return;
+  }
+  if (swipe.axis !== 'x') return;
+  if (e.cancelable) e.preventDefault();
+  const W = swipe.width;
+  swipe.dx = dx;
+  swipe.samples.push({ x: e.clientX, t: performance.now() });
+  if (swipe.samples.length > 8) swipe.samples.shift();
+  let tx = dx;
+  if (tx > W) tx = W + (tx - W) * 0.15; else if (tx < -W) tx = -W + (tx + W) * 0.15;
+  swipe.track.style.transform = `translate3d(${tx}px,0,0)`;
+  // 옆 달로 갈수록 높이도 그 달의 주 수에 맞춰 함께 늘고 줄어든다 (5주↔6주에서 패널이 튀지 않게)
+  const targetH = dx < 0 ? swipe.hNext : swipe.hPrev;
+  const p = Math.min(1, Math.abs(dx) / W);
+  swipe.pager.style.height = (swipe.hCur + (targetH - swipe.hCur) * p) + 'px';
+}
+
+function swipeOnUp(e) {
+  if (!swipe.active || e.pointerId !== swipe.pointerId) return;
+  const locked = swipe.locked;
+  swipe.active = false;
+  if (!locked) { swipe.pointerId = null; swipe.axis = null; return; }
+  if (!swipe.pager || !swipe.pager.isConnected) { swipeReset(); return; }
+  swipeSuppressClick(); // 이 제스처의 클릭(날짜 선택) 차단
+  try { swipe.pager.releasePointerCapture(swipe.pointerId); } catch (err) {}
+  const W = swipe.width, dx = swipe.dx, dist = Math.abs(dx);
+  const now = performance.now();
+  // v1.2.21(검수): 최근 120ms 샘플이 2개 미만이면(멈춘 뒤 손 떼기) 속도 0 — 오래된 샘플로 플릭 오인하지 않는다
+  const recent = swipe.samples.filter(s => now - s.t <= 120);
+  const v = recent.length >= 2 && now - recent[0].t > 0 ? (e.clientX - recent[0].x) / (now - recent[0].t) : 0; // px/ms
+  const fast = Math.abs(v) >= SWIPE_FLICK_V && dist >= SWIPE_FLICK_MIN;
+  const sameFlick = fast && Math.sign(v) === Math.sign(dx);
+  const oppFlick = fast && Math.sign(v) === -Math.sign(dx); // 27%를 넘긴 뒤 반대로 튕기면 복귀
+  const snap = e.type !== 'pointercancel' && !oppFlick && (dist >= W * SWIPE_SNAP || sameFlick);
+  swipeAnimate(snap ? (dx < 0 ? 1 : -1) : 0); // 1 = 다음 달(왼쪽으로), -1 = 이전 달(오른쪽으로)
+}
+
+function swipeAnimate(dir) {
+  const pager = swipe.pager, track = swipe.track;
+  const W = swipe.width;
+  const targetX = dir === 1 ? -W : dir === -1 ? W : 0;
+  const targetH = dir === 1 ? swipe.hNext : dir === -1 ? swipe.hPrev : swipe.hCur;
+  const reduced = swipeReduced();
+  pager.classList.remove('swiping');
+  track.classList.remove('dragging');
+  swipe.animating = true;
+  let done = false;
+  const onEnd = (ev) => { if (ev.target === track && ev.propertyName === 'transform') finish(); };
+  // v1.2.21(검수): 안착 중 월 이동(오늘·월 선택·이전/다음)이 일어나면 이 스와이프는 취소 — 뒤늦은 커밋이 새 달을 덮어쓰지 않게
+  swipe.cancel = () => {
+    if (done) return; done = true;
+    clearTimeout(swipe.endTimer);
+    if (track.isConnected) track.removeEventListener('transitionend', onEnd);
+    swipeReset();
+  };
+  const finish = () => {
+    if (done) return; done = true;
+    swipe.cancel = null;
+    clearTimeout(swipe.endTimer);
+    if (track.isConnected) track.removeEventListener('transitionend', onEnd);
+    swipe.animating = false;
+    if (dir === 0) { swipeReset(); return; }
+    // 전환 완료 시점에만 상태 커밋 — 새 렌더는 방금 끌어온 슬롯이 가운데(transform 0)라 이어져 보인다
+    const st = window.__rakhome && window.__rakhome.store;
+    const baseMonth = swipe.baseMonth;
+    const stale = !pager.isConnected; // 그사이 다시 그려졌으면(다른 액션·동기화) 커밋하지 않는다
+    swipe.pager = null; swipe.track = null; swipe.active = false; swipe.axis = null; swipe.locked = false; swipe.pointerId = null; swipe.dx = 0; swipe.samples = []; swipe.baseMonth = null;
+    if (!st || stale) return;
+    const cur = st.state.settings.calendar_month || currentMonthKST();
+    if (baseMonth && cur !== baseMonth) return;
+    setCalMonth(st.state, addMonths(cur, dir === 1 ? 1 : -1));
+    st.save(dir === 1 ? 'month-swipe-next' : 'month-swipe-prev');
+  };
+  track.addEventListener('transitionend', onEnd);
+  if (reduced) { // prefers-reduced-motion: 전환 생략 · 즉시 이동
+    track.style.transform = `translate3d(${targetX}px,0,0)`;
+    pager.style.height = targetH + 'px';
+    finish();
+    return;
+  }
+  requestAnimationFrame(() => {
+    if (!track.isConnected || !pager.isConnected) { finish(); return; }
+    track.style.transform = `translate3d(${targetX}px,0,0)`;
+    pager.style.height = targetH + 'px';
+  });
+  swipe.endTimer = setTimeout(finish, SWIPE_MS + 160);
+}
+
+if (typeof document !== 'undefined') {
+  document.addEventListener('pointerdown', swipeOnDown, { passive: true });
+  document.addEventListener('pointermove', swipeOnMove, { passive: false });
+  document.addEventListener('pointerup', swipeOnUp);
+  document.addEventListener('pointercancel', swipeOnUp);
 }
 
 export { renderDetail, planItemsByDay };

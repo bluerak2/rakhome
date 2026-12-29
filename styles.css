@@ -1374,6 +1374,39 @@ html[data-tab="calendar"] .cal-row .check-need { font-size: 10px; padding: 1px 4
   html[data-tab="calendar"] .summary-bar .sb-label { font-size: 10px; }
 }
 
+/* v1.2.21 — 달력 3슬롯 가로 슬라이드 페이저 [이전 달 | 이번 달 | 다음 달] */
+html[data-tab="calendar"] .cal-pager { position: relative; flex: none; overflow: hidden; overscroll-behavior-x: contain; touch-action: pan-y; -webkit-user-select: none; user-select: none; transition: height 260ms cubic-bezier(0.22, 0.61, 0.36, 1); }
+html[data-tab="calendar"] .cal-pager.swiping { transition: none; }
+html[data-tab="calendar"] .cal-track { position: relative; display: flex; width: 100%; transform: translate3d(0, 0, 0); transition: transform 260ms cubic-bezier(0.22, 0.61, 0.36, 1); will-change: transform; }
+html[data-tab="calendar"] .cal-track.dragging { transition: none; }
+html[data-tab="calendar"] .cal-slot { flex: 0 0 100%; width: 100%; min-width: 0; display: flex; flex-direction: column; }
+html[data-tab="calendar"] .cal-slot.slot-prev, html[data-tab="calendar"] .cal-slot.slot-next { position: absolute; top: 0; width: 100%; }
+html[data-tab="calendar"] .cal-slot.slot-prev { right: 100%; }
+html[data-tab="calendar"] .cal-slot.slot-next { left: 100%; }
+@media (prefers-reduced-motion: reduce) {
+  html[data-tab="calendar"] .cal-pager, html[data-tab="calendar"] .cal-track { transition: none; }
+}
+
+/* v1.2.21 — 달력 상단 ＋ 추가 버튼: 액센트 채운 원(34px · 터치 44px · on-accent 굵은 +) */
+html[data-tab="calendar"] .cal-icbtn.cal-addbtn { width: 44px; min-width: 44px; height: 44px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
+html[data-tab="calendar"] .cal-addbtn .cal-addcircle { width: 34px; height: 34px; border-radius: 999px; background: var(--accent); color: var(--on-accent); display: inline-flex; align-items: center; justify-content: center; flex: none; }
+html[data-tab="calendar"] .cal-addbtn .cal-addcircle .rk-ico { width: 21px; height: 21px; stroke-width: 2.8; }
+html[data-tab="calendar"] .cal-addbtn:active .cal-addcircle { background: var(--accent-hover); }
+html[data-tab="calendar"] .cal-addbtn:active { opacity: 1; }
+@media (max-width: 360px) {
+  html[data-tab="calendar"] .cal-icbtn.cal-addbtn { width: 44px; min-width: 44px; }
+  html[data-tab="calendar"] .cal-addbtn .cal-addcircle { width: 32px; height: 32px; }
+}
+
+/* v1.2.21 — 가계부 요약과 요일 헤더 사이 숨통 (사용자 #39080) */
+html[data-tab="calendar"] .summary-bar { margin-bottom: 5px; }
+
+/* v1.2.21 — 선택일 패널 빈 상태: '일정 없음 / 내역 없음' + 그 모드 바로 추가 버튼 (높이 40px) */
+html[data-tab="calendar"] .cal-empty-state { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 48px; padding: 4px 12px 4px 14px; }
+html[data-tab="calendar"] .cal-empty-state .cal-empty { padding: 0; }
+html[data-tab="calendar"] .cal-empty-add { height: 40px; padding: 0 12px; border: 0; border-radius: 10px; background: var(--accent-soft); color: var(--accent-text); font-family: var(--font-pre); font-size: 12.5px; font-weight: 700; white-space: nowrap; flex: none; display: inline-flex; align-items: center; justify-content: center; }
+html[data-tab="calendar"] .cal-empty-add:active { opacity: .7; }
+
 /* 월 선택 시트 (달력 헤더 ⌄) */
 .calmenu-yr { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .calmenu-arrow { width: 44px; height: 44px; border: 0; border-radius: 10px; background: transparent; font-size: 24px; line-height: 1; color: var(--text); }
