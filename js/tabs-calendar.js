@@ -2,12 +2,12 @@
 import {
   esc, fmtWon, fmtMan, fmtCellAmount, fmtSignedMan, todayKST, currentMonthKST, prettyDate, weekdayKR,
   monthRange, addMonths, monthOf, parseDate, diffDays, ddayInfo, fmtDateUTC, uid, numOrNull, textOrNull, fmtPct,
-  memberName, ownerName, processImageSquare, isLikelyImageFile, photoErrorMessage, dateInputHTML, timeInputHTML, enableDragSort, reorderSubset,
-  addDays, eventSpanDays, eventCovers, eventEndDate, HOLIDAYS, visibleAppliances, hiddenApplianceIds,
+  memberName, ownerName, processImageSquare, isLikelyImageFile, photoErrorMessage, photoErrorShort, dateInputHTML, timeInputHTML, enableDragSort, reorderSubset,
+  addDays, eventSpanDays, eventCovers, eventEndDate, HOLIDAYS, visibleAppliances,
 } from './util.js';
 import { renderPolaroid, exportPolaroidPng } from './polaroid.js';
 import {
-  getTxSums, getMonthIncome, getLivingBudget, getActivePlan, getUpcoming, getNextRobotRun,
+  getTxSums, getMonthIncome, getLivingBudget, getActivePlan, getUpcoming,
   catById, categoryLabel, ensureCategory, monthlyAmount,
   isRecurringEntryDone, isBillPaid, syncBillFromEvent,
 } from './engine.js';
@@ -85,20 +85,7 @@ function planItemsByDay(state, month) {
   for (const b of state.utility_bills) if (b.due_date && !isBillPaid(state, b)) add(b.due_date, `${b.billing_month} 관리비 납부`, 'plan');
   for (const r of state.reminders) if (!r.done && r.due_date && r.kind !== 'benefit' && r.kind !== 'season') add(r.due_date, r.title, 'plan');
   if (state.profile.child_stage === 'pregnant' && state.profile.expected_due_date) add(state.profile.expected_due_date, '출산예정일', 'plan');
-  // 로봇청소기 자동 청소 루틴 (활성 · 숨긴 가전은 교체 체인까지 제외)
-  const { start } = monthRange(month);
-  const hiddenApIds = hiddenApplianceIds(state);
-  for (const rt of state.robot_routines) {
-    if (!rt.is_active || !Array.isArray(rt.days_of_week)) continue;
-    if (hiddenApIds.has(rt.appliance_id)) continue;
-    const ap = state.appliances.find(a => a.id === rt.appliance_id);
-    if (ap && ap.status !== 'active') continue;
-    for (let d = 1; d <= days; d++) {
-      const ds = `${month}-${String(d).padStart(2, '0')}`;
-      const dt = parseDate(ds);
-      if (dt && rt.days_of_week.includes(dt.getUTCDay())) add(ds, `자동 청소 ${rt.run_time || ''}`, 'robot');
-    }
-  }
+  // v1.2.22: 로봇청소기 자동 청소 루틴 제거 — robot_routines 데이터는 보존하되 달력 예정에 넣지 않는다
   return map;
 }
 
@@ -462,7 +449,7 @@ function renderDetail(state, date, sums, opt = {}) {
       ${leaveChip}
       <span class="cal-pspacer"></span>
       ${sumHTML}
-      <button type="button" class="cal-icbtn cal-pic" data-act="memory-add" data-date="${date}" aria-label="추억 사진" title="추억 사진">${iconSvg('camera', 20)}</button>
+      <button type="button" class="cal-icbtn cal-pic" data-act="memory-add" data-date="${date}" aria-label="${esc(prettyDate(date))} 추억 사진 추가" title="추억 사진 추가"><span class="cal-pic-pill">${iconSvg('camera', 16)}<span class="cal-pic-txt">추억</span></span></button>
     </div>
     <div class="cal-plist">${mainHTML}</div>
   </div>`;
@@ -1159,6 +1146,7 @@ function openMemorySheet(state, ctx, date, memoryId = null) {
   let photoData = mem ? mem.photo : null;
   const html = `<div class="form-stack">
     <div id="mem-preview-wrap"></div>
+    <div id="mem-photo-err" class="mem-photo-err" role="alert" hidden></div>
     <canvas id="mem-canvas" class="mem-canvas hidden" aria-label="폴라로이드 미리보기"></canvas>
     <div class="row" style="gap:6px">
       <button class="btn soft sq grow" type="button" id="mem-pick">사진 선택</button>
@@ -1193,14 +1181,39 @@ function openMemorySheet(state, ctx, date, memoryId = null) {
         } catch (e) { console.warn('[rakhome] polaroid', e); }
       };
       draw();
+      const setPhotoErr = (msg) => { const el = q('#mem-photo-err'); if (!el) return; if (msg) { el.textContent = msg; el.hidden = false; } else { el.textContent = ''; el.hidden = true; } };
+      let pickSeq = 0;
+      let photoBusy = false;
+      let pickLabel = mem ? '사진 변경' : '사진 선택';
       q('#mem-pick').addEventListener('click', () => q('#mem-file').click());
       q('#mem-file').addEventListener('change', async (e) => {
-        const f = e.target.files && e.target.files[0];
-        e.target.value = '';
-        if (!f) return;
-        if (!isLikelyImageFile(f)) { toast('사진 파일만 추가할 수 있어요'); return; }
-        try { photoData = await processImageSquare(f, 640, 0.78); q('#mem-pick').textContent = '사진 변경'; draw(); }
-        catch (err) { console.warn('[rakhome] memory photo', err); toast(photoErrorMessage(err)); }
+        const inp = e.target;
+        const f = inp.files && inp.files[0];
+        if (!f) { try { inp.value = ''; } catch (e0) {} return; }
+        const seq = ++pickSeq;
+        if (!isLikelyImageFile(f)) { const m = '사진 파일만 추가할 수 있어요'; setPhotoErr(m); toast(m); try { inp.value = ''; } catch (e0) {} return; }
+        const pickBtn = q('#mem-pick');
+        photoBusy = true;
+        if (pickBtn) { pickBtn.disabled = true; pickBtn.textContent = '불러오는 중…'; }
+        try {
+          // v1.2.22: processImageSquare가 25MB 선검사 → 원본 바이트 읽기 → magic byte 판별 → bitmap/blob/data 폴백 → 캔버스 640px
+          const out = await processImageSquare(f, 640, 0.78);
+          if (seq !== pickSeq) return;
+          photoData = out;
+          pickLabel = '사진 변경';
+          setPhotoErr('');
+          draw();
+        } catch (err) {
+          if (seq !== pickSeq) return;
+          console.warn('[rakhome] memory photo', err);
+          // 실패해도 기존에 골라 둔 사진·제목·일기·날짜·시간은 그대로 둔다. 자세한 진단은 시트 안에, 짧은 요약은 토스트로.
+          setPhotoErr(photoErrorMessage(err));
+          toast('사진을 불러오지 못했어요 · ' + photoErrorShort(err));
+        } finally {
+          photoBusy = false;
+          if (pickBtn) { pickBtn.disabled = false; pickBtn.textContent = pickLabel; }
+          try { inp.value = ''; } catch (e0) {}   // v1.2.22: 처리(성공·실패)가 끝난 뒤에만 입력을 비운다(Android content 파일 보호)
+        }
       });
       ['#mem-title', '#mem-note', '#mem-date', '#mem-time', '#mem-stamp'].forEach(sel => {
         const el = q(sel); if (!el) return;
@@ -1208,6 +1221,7 @@ function openMemorySheet(state, ctx, date, memoryId = null) {
         el.addEventListener('change', () => draw());
       });
       q('#mem-export').addEventListener('click', async () => {
+        if (photoBusy) { toast('사진을 불러오는 중이에요'); return; }
         if (!photoData) { toast('사진을 먼저 추가해 주세요'); return; }
         try {
           const info = await exportPolaroidPng({ ...form(), id: 'preview' });
@@ -1218,6 +1232,7 @@ function openMemorySheet(state, ctx, date, memoryId = null) {
       });
       q('[data-cancel]').addEventListener('click', () => closeSheet(true));
       q('[data-save]').addEventListener('click', () => {
+        if (photoBusy) { toast('사진을 불러오는 중이에요'); return; }
         if (!photoData) { toast('사진을 먼저 추가해 주세요'); return; }
         const f = form();
         const st = window.__rakhome.store;

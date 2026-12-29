@@ -255,8 +255,7 @@ function openPhotoSheet(kind = 'cover') {
     if (!inp || !inp.files || !inp.files[0]) return;
     const def = PHOTO_KINDS.find(x => x[0] === inp.dataset.photoInput); if (!def) return;
     const file = inp.files[0];
-    inp.value = '';
-    if (!isLikelyImageFile(file)) { toast('사진 파일만 넣을 수 있어요'); return; }
+    if (!isLikelyImageFile(file)) { toast('사진 파일만 넣을 수 있어요'); try { inp.value = ''; } catch (e0) {} return; }
     try {
       const dataUrl = def[0] === 'cover'
         ? await processImageCover(file, def[3], def[4], def[5])
@@ -276,7 +275,7 @@ function openPhotoSheet(kind = 'cover') {
     } catch (err) {
       console.warn('[rakhome] photo error', err);
       toast(photoErrorMessage(err));
-    }
+    } finally { try { inp.value = ''; } catch (e0) {} }   // v1.2.22: 처리 종료 후에만 입력을 비운다
   });
 }
 

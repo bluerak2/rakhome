@@ -1,4 +1,4 @@
-// 계산 엔진 — 고정 총액·가용·배분 추천(§4·§5)·D-day·케어 임박·로봇청소기 다음 청소
+// 계산 엔진 — 고정 총액·가용·배분 추천(§4·§5)·D-day·케어 임박
 import {
   todayKST, currentMonthKST, parseDate, addDays, diffDays, daysInMonth, monthRange, monthOf,
   ddayInfo, uid, fmtWon, fmtMan, memberName, visibleAppliances, hiddenApplianceIds,
@@ -575,8 +575,7 @@ export function getUpcoming(state, today) {
       if (tk.next_due_on) push({ id: `ap-${tk.id}`, type: 'care', title: `${ap.kind} · ${tk.name}`, date: tk.next_due_on, sub: ap.brand || '가전', ref: ap.id, careKey: `ap-${tk.id}`, cycleDays: tk.cycle_days != null ? Number(tk.cycle_days) : null });
     }
   }
-  // 로봇청소기 자동 청소 루틴 (참고용 — 알림 대신 홈·캘린더 표시)
-  // 청소·반려동물
+  // 청소·반려동물 (v1.2.22: 로봇청소기 자동 청소 루틴 제거 — robot_routines 데이터는 보존하고 화면·달력·알림에 내보내지 않는다)
   for (const hc of state.home_care) {
     if (hc.next_due_on) {
       // 분류 이름이 항목 이름에 이미 들어 있으면(분리수거 · 분리수거 배출) 한 번만 보여 준다
@@ -637,33 +636,6 @@ export function getCareSummary(state, today) {
   const hiddenApIds = hiddenApplianceIds(state);
   for (const l of state.appliance_logs) if (monthOf(l.done_on) === month && !hiddenApIds.has(l.appliance_id)) monthDone++;
   return { care, dueSoon, todayCare, monthDone, all: [...care].sort((a, b) => (a.dday ? a.dday.days : -999) - (b.dday ? b.dday.days : -999)) };
-}
-
-// 다음 로봇청소기 자동 청소
-export function getNextRobotRun(state, today) {
-  const t = today || todayKST();
-  const nowHM = new Date(Date.now() + 9 * 3600e3).toISOString().slice(11, 16);
-  let best = null;
-  const hiddenApIds = hiddenApplianceIds(state);
-  for (const r of state.robot_routines) {
-    if (r.is_active === false) continue;
-    if (hiddenApIds.has(r.appliance_id)) continue; // v1.2.16: 숨긴 가전(교체 체인 포함)의 루틴 제외
-    const ap = state.appliances.find(a => a.id === r.appliance_id);
-    if (ap && ap.status !== 'active') continue;
-    if (!Array.isArray(r.days_of_week) || !r.days_of_week.length) continue;
-    const base = parseDate(t);
-    for (let i = 0; i < 14; i++) {
-      const d = new Date(base.getTime());
-      d.setUTCDate(d.getUTCDate() + i);
-      const ds = d.toISOString().slice(0, 10);
-      if (!r.days_of_week.includes(d.getUTCDay())) continue;
-      if (i === 0 && r.run_time && r.run_time < nowHM) continue;
-      const cand = { date: ds, time: r.run_time || '', zones: r.zones || '', mode: r.mode || '', routine_name: r.routine_name, isToday: i === 0, isTomorrow: i === 1 };
-      if (!best || (cand.date + cand.time) < (best.date + best.time)) best = cand;
-      break;
-    }
-  }
-  return best;
 }
 
 // 홈 요약

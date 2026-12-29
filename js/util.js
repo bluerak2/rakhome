@@ -1,6 +1,6 @@
 // 공통 유틸 — 날짜(KST 기준), 금액 포맷, DOM/파일 도우미
 import { iconSvg } from './icons.js';
-export const APP_VERSION = '1.2.21';
+export const APP_VERSION = '1.2.22';
 
 // ── 대칭 호칭 — 고정 '본인/아내' 없이 설정한 표시 이름을 모든 화면에서 사용 ──
 export const DEFAULT_MEMBER_NAMES = { me: 'A', wife: 'B', shared: '공동' };
@@ -229,20 +229,94 @@ export function readFileDataURL(file) {
 }
 
 // ── 사진 처리(Android WebView 대응) ───────────────────────────────
-// 기기 사진 고르개(content://)는 파일 타입이 비어 있거나, 이미지 해독·WebP 변환 중 한 단계가
-// 실패할 수 있다. 타입이 비어 있으면 앞 16바이트만으로 형식을 확인해 Blob에 형식을 입히고,
-// ① blob URL → ② createImageBitmap → ③ data URL(작은 파일만) 순으로 넘어간다.
-// Base64 변환은 메모리를 크게 쓰므로 큰 사진에는 쓰지 않는다(OOM 방지).
+// v1.2.22 — 락핏 v1.0.28~31 실기기 검증 파이프라인 이식:
+// ① 25MB 선검사 → ② 원본 바이트 읽기(arrayBuffer → 실패 시 FileReader·단계별 12초 제한) →
+// ③ 앞 32바이트 magic byte 판별(JPEG/PNG/WebP/GIF/BMP/AVIF/HEIC·HEIF) →
+// ④ HEIC 여부는 확장자·MIME·magic byte로 판단하되 디코드는 먼저 시도(내용이 JPEG인 .heic 등) →
+// ⑤ 디코드 다중 폴백: createImageBitmap(메모리 Blob) → blob: URL Image → 1.5MB 이하만 data: URL Image →
+// ⑥ 캔버스 리사이즈(정사각 크롭/비율 유지) → ⑦ 실패 시 실제 형식·용량·실패 단계를 담은 정확한 진단.
+// Android content:// 파일은 blob: URL·큰 data: URL을 img.src에 넣으면 WebView가 읽지 못하는 경우가 있어,
+// 원본 바이트를 한 번 읽어 새 메모리 Blob으로 다시 감싼 뒤 디코드한다(원본 File은 파이프라인이 끝난 뒤에만 비운다).
 const PHOTO_MAX_BYTES = 25 * 1024 * 1024;
-const PHOTO_BASE64_MAX = 12 * 1024 * 1024;
-const PHOTO_MAX_PIXELS = 60 * 1000 * 1000; // 6000만 화소 초과 해상도는 메모리 보호를 위해 거절
-function photoError(code) { const e = new Error(code); e.code = code; return e; }
+const PHOTO_DATAURL_MAX = 1.5 * 1024 * 1024; // data: URL Image 폴백은 작은 파일만(URL 길이·OOM 방지)
+const PHOTO_STEP_TIMEOUT = 12000;            // 단계별 제한(ms)
+const PHOTO_MAX_PIXELS = 60 * 1000 * 1000;   // 6000만 화소 초과 해상도는 메모리 보호를 위해 거절
+function photoError(code, diag) { const e = new Error(code); e.code = code; if (diag) e.diag = diag; return e; }
+function photoWithTimeout(promise, ms) {
+  return new Promise((resolve, reject) => {
+    let done = false;
+    const tm = setTimeout(() => { if (!done) { done = true; reject(new Error('timeout')); } }, ms || PHOTO_STEP_TIMEOUT);
+    Promise.resolve(promise).then(v => { if (!done) { done = true; clearTimeout(tm); resolve(v); } }, e => { if (!done) { done = true; clearTimeout(tm); reject(e); } });
+  });
+}
+function photoKindLabel(kind, mime) {
+  const m = String(mime || '').toLowerCase();
+  if (kind === 'jpeg' || m === 'image/jpeg' || m === 'image/jpg') return 'JPEG';
+  if (kind === 'png' || m === 'image/png') return 'PNG';
+  if (kind === 'webp' || m === 'image/webp') return 'WebP';
+  if (kind === 'gif' || m === 'image/gif') return 'GIF';
+  if (kind === 'bmp' || m === 'image/bmp') return 'BMP';
+  if (kind === 'avif' || m === 'image/avif') return 'AVIF';
+  if (kind === 'heic' || /^image\/(heic|heif)/.test(m)) return 'HEIC';
+  if (kind === 'empty') return '빈 파일';
+  return m || '알 수 없는 형식';
+}
+function photoMimeLabel(type) {
+  const t = String(type || '').toLowerCase();
+  if (!t || t === 'application/octet-stream') return '';
+  if (/^image\/(heic|heif)/.test(t)) return 'HEIC';
+  return photoKindLabel('', t);
+}
+export function photoFileInfo(file) {
+  const type = String((file && file.type) || '').toLowerCase();
+  const name = String((file && file.name) || '').toLowerCase();
+  const bytes = Math.max(0, Number((file && file.size) || 0));
+  const kb = Math.round(bytes / 1024);
+  const sizeTxt = bytes < 1024 ? '1KB 미만' : (kb >= 1024 ? ((Math.round(kb / 102.4) / 10) + 'MB') : (kb + 'KB'));
+  const heic = /\.(heic|heif)$/.test(name) || /^image\/(heic|heif)/.test(type);
+  return { type, name, bytes, sizeTxt, heic, typeTxt: heic ? 'HEIC' : (photoMimeLabel(type) || '사진') };
+}
+// 앞 32바이트 magic byte로 실제 형식 판별(확장자·MIME이 비었거나 틀려도 내용이 기준)
+export function photoSniffBytes(u8) {
+  if (!u8 || !u8.length) return { kind: 'empty', mime: '' };
+  const b = i => (i < u8.length ? u8[i] : -1);
+  if (b(0) === 0xFF && b(1) === 0xD8 && b(2) === 0xFF) return { kind: 'jpeg', mime: 'image/jpeg' };
+  if (b(0) === 0x89 && b(1) === 0x50 && b(2) === 0x4E && b(3) === 0x47) return { kind: 'png', mime: 'image/png' };
+  if (b(0) === 0x47 && b(1) === 0x49 && b(2) === 0x46) return { kind: 'gif', mime: 'image/gif' };
+  if (b(0) === 0x42 && b(1) === 0x4D) return { kind: 'bmp', mime: 'image/bmp' };
+  if (b(0) === 0x52 && b(1) === 0x49 && b(2) === 0x46 && b(3) === 0x46 && b(8) === 0x57 && b(9) === 0x45 && b(10) === 0x42 && b(11) === 0x50) return { kind: 'webp', mime: 'image/webp' };
+  if (b(4) === 0x66 && b(5) === 0x74 && b(6) === 0x79 && b(7) === 0x70) { // ....ftyp
+    let brand = '';
+    for (let i = 8; i < 12 && i < u8.length; i++) brand += String.fromCharCode(u8[i]);
+    if (brand === 'avif' || brand === 'avis') return { kind: 'avif', mime: 'image/avif' };
+    if (brand === 'heic' || brand === 'heix' || brand === 'hevc' || brand === 'hevx' || brand === 'heim' || brand === 'heis' || brand === 'mif1' || brand === 'msf1') return { kind: 'heic', mime: 'image/heic' };
+  }
+  return { kind: 'unknown', mime: '' };
+}
+function photoDiagText(d) {
+  const head = `${d.typeTxt || '사진'}${d.sizeTxt ? ' ' + d.sizeTxt : ''}`;
+  const stageMap = { size: '25MB 초과', pixels: '해상도 초과(6000만 화소)', read: '읽기 실패', empty: '빈 파일', type: '이미지 형식 아님', decode: '디코드 실패', heic: 'HEIC 디코드 불가', encode: '인코딩 실패' };
+  const st = stageMap[d.stage] || '처리 실패';
+  const tried = (d.steps || []).filter(s => s === 'bitmap' || s === 'blob' || s === 'data' || s === 'data-skip');
+  const tries = tried.length ? ` (${tried.map(s => (s === 'data-skip' ? 'data 생략' : s)).join('·')})` : '';
+  return `${head} · ${st}${tries}`;
+}
+// 짧은 토스트용 — 예: "JPEG 4.2MB · 디코드 실패"
+export function photoErrorShort(err) {
+  const d = err && err.diag;
+  if (!d) { const m = photoErrorMessage(err); return m.split(' — ')[0]; }
+  return `${d.typeTxt || '사진'}${d.sizeTxt ? ' ' + d.sizeTxt : ''} · ${{ size: '용량 초과', pixels: '해상도 초과', read: '읽기 실패', empty: '빈 파일', type: '이미지 형식 아님', decode: '디코드 실패', heic: 'HEIC 변환 필요', encode: '인코딩 실패' }[d.stage] || '처리 실패'}`;
+}
 export function photoErrorMessage(err) {
   const code = err && err.code;
-  if (code === 'too_large') return '사진 용량이 너무 커요 — 다른 사진이나 JPG로 줄여서 다시 시도해 주세요';
-  if (code === 'unsupported' || code === 'heic') return '이 사진 형식은 열 수 없어요 — 아이폰 HEIC 사진은 JPG로 바꿔 다시 골라 주세요';
-  if (code === 'encode_failed') return '사진을 저장할 수 있게 변환하지 못했어요 — 다른 사진으로 시도해 주세요';
-  return '사진을 처리하지 못했어요 — JPG 사진으로 다시 골라 주세요';
+  const diag = (err && err.diag) ? ` [진단: ${photoDiagText(err.diag)}]` : '';
+  if (code === 'too_large') return '사진 용량이 너무 커요 — 다른 사진이나 JPG로 줄여서 다시 시도해 주세요' + diag;
+  if (code === 'heic') return 'HEIC 사진은 여기서 바로 열 수 없어요 — JPG로 바꿔 다시 골라 주세요' + diag;
+  if (code === 'empty') return '사진 파일이 비어 있어요 — 기기에 내려받은 뒤 다시 골라 주세요' + diag;
+  if (code === 'read') return '사진을 읽지 못했어요 — 다른 사진으로 다시 시도해 주세요' + diag;
+  if (code === 'encode_failed') return '사진을 저장할 수 있게 변환하지 못했어요 — 다른 사진으로 시도해 주세요' + diag;
+  if (code === 'unsupported') return '이 사진 형식은 열 수 없어요 — JPG 사진으로 다시 골라 주세요' + diag;
+  return '사진을 처리하지 못했어요 — JPG 사진으로 다시 골라 주세요' + diag;
 }
 export function isLikelyImageFile(file) {
   if (!file) return false;
@@ -252,77 +326,103 @@ export function isLikelyImageFile(file) {
   if (/\.(jpe?g|png|webp|gif|bmp|avif|heic|heif)$/.test(n)) return true;
   return t === '' || t === 'application/octet-stream'; // Android 사진 고르개는 type이 빈 문자열·octet-stream일 때가 있어 일단 시도한다
 }
-function sniffImageMime(b) {
-  if (!b || b.length < 12) return '';
-  if (b[0] === 0xFF && b[1] === 0xD8 && b[2] === 0xFF) return 'image/jpeg';
-  if (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4E && b[3] === 0x47) return 'image/png';
-  if (b[0] === 0x47 && b[1] === 0x49 && b[2] === 0x46) return 'image/gif';
-  if (b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46 && b[8] === 0x57 && b[9] === 0x45 && b[10] === 0x42 && b[11] === 0x50) return 'image/webp';
-  if (b[0] === 0x42 && b[1] === 0x4D) return 'image/bmp';
-  let head = '';
-  for (let i = 4; i < 12 && i < b.length; i++) head += String.fromCharCode(b[i]);
-  if (head.indexOf('ftypavif') === 0) return 'image/avif';
-  if (head.indexOf('ftypheic') === 0 || head.indexOf('ftypheix') === 0 || head.indexOf('ftyphevc') === 0 || head.indexOf('ftypmif1') === 0 || head.indexOf('ftypmsf1') === 0) return 'image/heic';
-  return '';
-}
-async function sniffFileMime(file) {
-  try {
-    if (!file || typeof file.slice !== 'function' || typeof file.arrayBuffer !== 'function') return '';
-    const b = new Uint8Array(await file.slice(0, 16).arrayBuffer());
-    return sniffImageMime(b);
-  } catch (e) { return ''; }
-}
-async function fileBytesToDataURL(file, mimeOverride) {
-  if (!file || typeof file.arrayBuffer !== 'function') throw new Error('arrayBuffer 없음');
-  const buf = new Uint8Array(await file.arrayBuffer());
+function photoBytesToB64(u8) {
   let bin = '';
-  const chunk = 0x8000;
-  for (let i = 0; i < buf.length; i += chunk) bin += String.fromCharCode.apply(null, buf.subarray(i, i + chunk));
-  const mime0 = String(mimeOverride || file.type || '').toLowerCase();
-  const mime = (mime0 && mime0 !== 'application/octet-stream') ? (mimeOverride || file.type) : (sniffImageMime(buf) || mimeOverride || file.type || 'application/octet-stream');
-  return `data:${mime};base64,${btoa(bin)}`;
+  const CH = 0x8000;
+  for (let i = 0; i < u8.length; i += CH) bin += String.fromCharCode.apply(null, u8.subarray(i, Math.min(u8.length, i + CH)));
+  return btoa(bin);
 }
-function loadImageSrc(src) {
-  return new Promise((res, rej) => {
-    const im = new Image();
-    im.onload = () => res(im);
-    im.onerror = () => rej(new Error('이미지를 읽지 못했어요'));
-    im.src = src;
-  });
-}
-async function decodeImageFile(file) {
-  if (!file) throw photoError('unsupported');
-  if (file.size && file.size > PHOTO_MAX_BYTES) throw photoError('too_large');
-  const t0 = String(file.type || '').toLowerCase();
-  const weakType = !t0 || t0 === 'application/octet-stream';
-  // 타입이 비어 있으면 앞 16바이트만 읽어 진짜 그림 형식을 확인하고, 그 형식으로 Blob을 다시 감싼다.
-  const realType = weakType ? await sniffFileMime(file) : t0;
-  if (realType === 'image/heic' || realType === 'image/heif') throw photoError('heic');
-  let srcBlob = file;
-  if (weakType && realType) { try { srcBlob = new Blob([file], { type: realType }); } catch (e) { srcBlob = file; } }
-  // 1차: blob URL — 메모리 효율이 좋아 큰 사진도 base64를 만들지 않는다
-  try {
-    const objUrl = URL.createObjectURL(srcBlob);
-    try { return await loadImageSrc(objUrl); }
-    finally { setTimeout(() => { try { URL.revokeObjectURL(objUrl); } catch (e) {} }, 1500); }
-  } catch (e) {}
-  // 2차: createImageBitmap (EXIF 방향 반영 시도 → 기본)
-  if (typeof createImageBitmap === 'function') {
-    try { return await createImageBitmap(srcBlob, { imageOrientation: 'from-image' }); } catch (e) {}
-    try { return await createImageBitmap(srcBlob); } catch (e) {}
+// 읽기 실패와 디코드 실패를 분리 — arrayBuffer() 우선, 없거나 실패하면 FileReader.readAsDataURL → 바이트
+async function photoReadBytes(file) {
+  if (file && typeof file.arrayBuffer === 'function') {
+    try {
+      const ab = await photoWithTimeout(file.arrayBuffer(), PHOTO_STEP_TIMEOUT);
+      if (ab && ab.byteLength) return { buf: new Uint8Array(ab), via: 'arrayBuffer' };
+    } catch (e) {}
   }
-  // 3차: data URL — 작은 파일만 시도(OOM 방지)
-  if (file.size && file.size > PHOTO_BASE64_MAX) throw photoError('too_large');
-  let dataUrl = null;
-  if (!weakType) { try { dataUrl = await readFileDataURL(file); } catch (e) {} }
-  if (!dataUrl) { try { dataUrl = await fileBytesToDataURL(file, realType); } catch (e) {} }
-  if (dataUrl) { try { return await loadImageSrc(dataUrl); } catch (e) {} }
-  throw photoError('unsupported');
+  const dataUrl = await photoWithTimeout(new Promise((resolve, reject) => {
+    try {
+      const rd = new FileReader();
+      rd.onload = () => resolve(String(rd.result || ''));
+      rd.onerror = () => reject(rd.error || new Error('read-error'));
+      rd.onabort = () => reject(rd.error || new Error('read-abort'));
+      rd.readAsDataURL(file);
+    } catch (e) { reject(e); }
+  }), PHOTO_STEP_TIMEOUT);
+  const i = dataUrl.indexOf(',');
+  if (i < 0) throw new Error('read-error');
+  const bin = atob(dataUrl.slice(i + 1));
+  const u8 = new Uint8Array(bin.length);
+  for (let k = 0; k < bin.length; k++) u8[k] = bin.charCodeAt(k);
+  return { buf: u8, via: 'filereader' };
 }
-function imgSize(img) {
-  const w = Number(img && (img.naturalWidth || img.width)) || 0;
-  const h = Number(img && (img.naturalHeight || img.height)) || 0;
-  return { w, h };
+function photoImageLoad(url) {
+  return photoWithTimeout(new Promise((resolve, reject) => {
+    const im = new Image();
+    im.onload = () => resolve(im);
+    im.onerror = () => reject(new Error('image-error'));
+    im.src = url;
+  }), PHOTO_STEP_TIMEOUT);
+}
+// 다중 폴백: ① createImageBitmap(메모리 Blob · EXIF 회전 반영) → ② blob: URL Image → ③ 1.5MB 이하만 data: URL Image
+async function photoDecodeBytes(u8, mime) {
+  const steps = [];
+  const type = mime || 'image/jpeg';
+  const blob = new Blob([u8], { type });
+  if (typeof createImageBitmap === 'function') {
+    try {
+      const bmp = await photoWithTimeout(createImageBitmap(blob, { imageOrientation: 'from-image' }), PHOTO_STEP_TIMEOUT);
+      const w = Number(bmp && (bmp.width || 0)) || 0, h = Number(bmp && (bmp.height || 0)) || 0;
+      if (w && h) return { src: bmp, w, h, step: 'bitmap', steps, release: () => { try { if (bmp && bmp.close) bmp.close(); } catch (e) {} } };
+      try { if (bmp && bmp.close) bmp.close(); } catch (e0) {}
+      steps.push('bitmap');
+    } catch (e) { steps.push('bitmap'); }
+  } else steps.push('bitmap');
+  let blobUrl = '';
+  try {
+    blobUrl = URL.createObjectURL(blob);
+    const im = await photoImageLoad(blobUrl);
+    const w = Number(im.naturalWidth || im.width) || 0, h = Number(im.naturalHeight || im.height) || 0;
+    if (w && h) return { src: im, w, h, step: 'blob', steps, release: () => { try { URL.revokeObjectURL(blobUrl); } catch (e) {} } };
+    steps.push('blob');
+  } catch (e2) { steps.push('blob'); }
+  if (blobUrl) { try { URL.revokeObjectURL(blobUrl); } catch (e3) {} }
+  if (u8.length <= PHOTO_DATAURL_MAX) {
+    try {
+      const im2 = await photoImageLoad(`data:${type};base64,${photoBytesToB64(u8)}`);
+      const w2 = Number(im2.naturalWidth || im2.width) || 0, h2 = Number(im2.naturalHeight || im2.height) || 0;
+      if (w2 && h2) return { src: im2, w: w2, h: h2, step: 'data', steps, release: () => {} };
+      steps.push('data');
+    } catch (e4) { steps.push('data'); }
+  } else steps.push('data-skip');
+  const err = new Error('decode');
+  err.steps = steps;
+  throw err;
+}
+async function decodePhotoFile(file) {
+  const info = file ? photoFileInfo(file) : { type: '', name: '', bytes: 0, sizeTxt: '', heic: false, typeTxt: '사진' };
+  if (!file) throw photoError('unsupported', { typeTxt: '사진', sizeTxt: '', stage: 'type', steps: ['type'] });
+  if (info.bytes > PHOTO_MAX_BYTES) throw photoError('too_large', { typeTxt: info.typeTxt, sizeTxt: info.sizeTxt, stage: 'size', steps: ['size'] });
+  let rd = null;
+  try { rd = await photoReadBytes(file); }
+  catch (e) { throw photoError('read', { typeTxt: info.typeTxt, sizeTxt: info.sizeTxt, stage: 'read', steps: ['read'] }); }
+  const u8 = rd && rd.buf;
+  if (!u8 || !u8.length) throw photoError('empty', { typeTxt: info.typeTxt, sizeTxt: info.sizeTxt, stage: 'empty', steps: ['empty'] });
+  const kind = photoSniffBytes(u8.subarray(0, Math.min(32, u8.length)));
+  const isHeic = info.heic || kind.kind === 'heic';
+  const typeTxt = photoKindLabel(kind.kind === 'unknown' ? '' : kind.kind, isHeic ? 'image/heic' : (kind.mime || info.type));
+  const diag = { typeTxt, sizeTxt: info.sizeTxt };
+  if (kind.kind === 'unknown' && !isHeic && !/^image\//.test(info.type)) throw photoError('unsupported', { ...diag, stage: 'type', steps: ['type'] });
+  // HEIC라도 먼저 디코드를 시도한다(내용이 JPEG인 .heic · HEIC를 읽는 브라우저). 실패했을 때만 HEIC 안내.
+  let dec = null, steps = [];
+  try { dec = await photoDecodeBytes(u8, kind.mime || (isHeic ? 'image/heic' : (info.type || 'image/jpeg'))); steps = dec.steps || []; }
+  catch (e) { steps = (e && e.steps) ? e.steps : ['decode']; }
+  if (dec) {
+    if (dec.w * dec.h > PHOTO_MAX_PIXELS) { try { dec.release(); } catch (e1) {} throw photoError('too_large', { typeTxt, sizeTxt: `${dec.w}×${dec.h}`, stage: 'pixels', steps: ['pixels'] }); }
+    return { ...dec, kind: kind.kind, typeTxt, sizeTxt: info.sizeTxt, isHeic };
+  }
+  if (isHeic) throw photoError('heic', { ...diag, stage: 'heic', steps: [...steps, 'heic'] });
+  throw photoError('unsupported', { ...diag, stage: 'decode', steps });
 }
 function canvasDataUrl(canvas, quality) {
   // WebP를 지원하지 않는 환경은 toDataURL('image/webp')가 조용히 PNG를 돌려준다.
@@ -331,46 +431,47 @@ function canvasDataUrl(canvas, quality) {
   for (const [mime, q] of tries) {
     try {
       const url = q != null ? canvas.toDataURL(mime, q) : canvas.toDataURL(mime);
-      if (url && url.startsWith('data:' + mime)) return url;
+      if (url && url.startsWith('data:' + mime) && url.length > 200) return url;
     } catch (e) {}
   }
   throw photoError('encode_failed');
 }
-function releaseImg(img) { if (img && typeof img.close === 'function') { try { img.close(); } catch (e) {} } }
+function photoEncodeError(e, dec) {
+  if (e && e.code === 'encode_failed' && !e.diag && dec) e.diag = { typeTxt: dec.typeTxt, sizeTxt: dec.sizeTxt, stage: 'encode', steps: ['encode'] };
+  return e;
+}
 
 // 프로필 사진: 정사각 중앙 크롭 → size px → WebP q80 (Canvas 재인코딩으로 EXIF 자동 제거)
 export async function processImageSquare(file, size = 512, quality = 0.8) {
-  const img = await decodeImageFile(file);
-  const { w, h } = imgSize(img);
-  if (!w || !h) { releaseImg(img); throw photoError('unsupported'); }
-  if (w * h > PHOTO_MAX_PIXELS) { releaseImg(img); throw photoError('too_large'); }
-  const side = Math.min(w, h);
-  const out = Math.max(16, Math.round(Number(size) || 512));
-  const canvas = document.createElement('canvas');
-  canvas.width = out; canvas.height = out;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) { releaseImg(img); throw photoError('encode_failed'); }
-  ctx.drawImage(img, (w - side) / 2, (h - side) / 2, side, side, 0, 0, out, out);
-  releaseImg(img);
-  return canvasDataUrl(canvas, quality);
+  const dec = await decodePhotoFile(file);
+  try {
+    const { w, h } = dec;
+    const side = Math.min(w, h);
+    const out = Math.max(16, Math.round(Number(size) || 512));
+    const canvas = document.createElement('canvas');
+    canvas.width = out; canvas.height = out;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw photoError('encode_failed', { typeTxt: dec.typeTxt, sizeTxt: dec.sizeTxt, stage: 'encode', steps: ['encode'] });
+    ctx.drawImage(dec.src, (w - side) / 2, (h - side) / 2, side, side, 0, 0, out, out);
+    try { return canvasDataUrl(canvas, quality); } catch (e) { throw photoEncodeError(e, dec); }
+  } finally { try { dec.release(); } catch (e2) {} }
 }
 
 // 히어로(커버) 사진: 비율 유지 → 최대 720px → WebP q82 (로컬 저장 전용 · 외부 업로드 없음)
 export async function processImageCover(file, maxW = 720, maxH = 720, quality = 0.82) {
-  const img = await decodeImageFile(file);
-  const { w: iw, h: ih } = imgSize(img);
-  if (!iw || !ih) { releaseImg(img); throw photoError('unsupported'); }
-  if (iw * ih > PHOTO_MAX_PIXELS) { releaseImg(img); throw photoError('too_large'); }
-  const ratio = Math.min(1, maxW / iw, maxH / ih);
-  const w = Math.max(1, Math.round(iw * ratio));
-  const h = Math.max(1, Math.round(ih * ratio));
-  const canvas = document.createElement('canvas');
-  canvas.width = w; canvas.height = h;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) { releaseImg(img); throw photoError('encode_failed'); }
-  ctx.drawImage(img, 0, 0, w, h);
-  releaseImg(img);
-  return canvasDataUrl(canvas, quality);
+  const dec = await decodePhotoFile(file);
+  try {
+    const { w: iw, h: ih } = dec;
+    const ratio = Math.min(1, maxW / iw, maxH / ih);
+    const w = Math.max(1, Math.round(iw * ratio));
+    const h = Math.max(1, Math.round(ih * ratio));
+    const canvas = document.createElement('canvas');
+    canvas.width = w; canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw photoError('encode_failed', { typeTxt: dec.typeTxt, sizeTxt: dec.sizeTxt, stage: 'encode', steps: ['encode'] });
+    ctx.drawImage(dec.src, 0, 0, w, h);
+    try { return canvasDataUrl(canvas, quality); } catch (e) { throw photoEncodeError(e, dec); }
+  } finally { try { dec.release(); } catch (e2) {} }
 }
 
 export function clamp(n, min, max) { return Math.max(min, Math.min(max, n)); }

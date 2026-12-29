@@ -1,10 +1,10 @@
-// ⑤ 집 케어 — 가전(모델 교체·렌탈 연동·로봇 루틴) · 세탁 · 청소·게코 · 장보기 · 건강검진 · 생리·주기
+// ⑤ 집 케어 — 가전(모델 교체·렌탈 연동) · 세탁 · 청소·게코 · 장보기 · 건강검진 · 생리·주기
 import {
-  esc, fmtWon, todayKST, prettyDate, ddayInfo, ddayChip, uid, textOrNull, numOrNull, addDays, monthOf, diffDays,
-  memberName, ownerName, dateInputHTML, timeInputHTML, enableDragSort, reorderSubset,
+  esc, fmtWon, todayKST, ddayInfo, ddayChip, uid, textOrNull, numOrNull, addDays, monthOf, diffDays,
+  memberName, ownerName, dateInputHTML, enableDragSort, reorderSubset,
   visibleAppliances, isHiddenAppliance,
 } from './util.js';
-import { getCareSummary, getNextRobotRun, nextDueFrom, monthlyAmount } from './engine.js';
+import { getCareSummary, nextDueFrom, monthlyAmount } from './engine.js';
 import { openSheet, closeSheet, toast, confirmSheet } from './ui.js';
 import { openRecurringSheet } from './tabs-assets.js';
 import { recommendCheckups, analyzeCheckup, findPrevCheckup, evaluateMetric, METRIC_META, HEALTH_DISCLAIMER, HEALTH_OFFICIAL_URL, HEALTH_TAGS, CHECKUP_TYPES, TAG_MEMO, generalCheckupDue } from './health.js';
@@ -229,11 +229,8 @@ function renderAppliances(state) {
   const visible = visibleAppliances(state);
   const active = visible.filter(a => a.status === 'active');
   const replaced = visible.filter(a => a.status === 'replaced');
-  const robot = getNextRobotRun(state, today);
   const cards = active.map(ap => {
-    const isRobot = (ap.kind || '').includes('로봇청소기');
     const linked = ap.ownership_type === 'rental' && ap.linked_recurring_id ? state.recurring.find(r => r.id === ap.linked_recurring_id) : null;
-    const routines = isRobot ? (state.robot_routines || []).filter(r => r.appliance_id === ap.id) : [];
     const tasks = (ap.tasks || []).map(tk => {
       const info = tk.next_due_on ? ddayInfo(tk.next_due_on, today) : null;
       return `<div class="task-row">
@@ -248,11 +245,6 @@ function renderAppliances(state) {
         </div>
       </div>`;
     }).join('');
-    const routineHTML = isRobot ? `<div class="routine-box routine-section">
-      <div class="row between"><span class="small bold">SmartThings 자동 청소 루틴</span><button class="link-btn" type="button" data-act="routine-add" data-ap="${esc(ap.id)}">+ 루틴 추가</button></div>
-      ${routines.length ? routines.map(rt => `<div class="routine-row"><span class="grow">${esc(rt.routine_name)} · ${(rt.days_of_week || []).map(d => ['일', '월', '화', '수', '목', '금', '토'][d]).join('·')} ${esc(rt.run_time || '')}${rt.zones ? ' · ' + esc(rt.zones) : ''}${rt.mode ? ' · ' + esc(rt.mode) : ''} ${rt.is_active ? '' : '<span class="badge tone-muted">꺼짐</span>'}</span><button type="button" class="btn icon ghost" data-act="routine-edit" data-ap="${esc(ap.id)}" data-id="${esc(rt.id)}" aria-label="루틴 수정">✏️</button></div>`).join('') : '<div class="tiny muted">미입력 — 본체 SmartThings QR/앱의 루틴(요일·시간·구역·모드)을 등록하세요</div>'}
-      ${robot ? `<div class="tiny muted" style="margin-top:4px">다음 자동 청소: ${esc(robot.isToday ? '오늘' : robot.isTomorrow ? '내일' : prettyDate(robot.date, false))} ${esc(robot.time)}${robot.routes || ''}${robot.zones ? ' · ' + esc(robot.zones) : ''}</div>` : ''}
-    </div>` : '';
     return `<div class="card item-card">
       <div class="item-head">
         <div class="grow">
@@ -266,7 +258,6 @@ function renderAppliances(state) {
         <span>🔁 렌탈 계약: ${esc(linked.name)} · 월 렌탈료 ${linked.amount != null ? esc(fmtWon(linked.amount)) : '미확인'} · 결제일 ${linked.pay_day ? linked.pay_day + '일' : '미확인'}${linked.due_date ? ' · 만기 ' + esc(linked.due_date) : ''}</span><span style="flex:none">›</span></button>` : ''}
       ${ap.memo ? `<div class="item-line">${esc(ap.memo)}</div>` : ''}
       ${tasks || '<div class="empty mt8">등록된 케어 작업이 없어요</div>'}
-      ${routineHTML}
       <div class="row between mt8"><button type="button" class="link-btn" data-act="ap-task-add" data-ap="${esc(ap.id)}">+ 작업 추가</button>${replaced.some(r => r.kind === ap.kind) ? `<button type="button" class="link-btn" data-act="model-history" data-kind="${esc(ap.kind)}">교체 이력 보기 ›</button>` : ''}</div>
     </div>`;
   }).join('');
@@ -558,52 +549,6 @@ function openModelHistorySheet(state, kind) {
   openSheet({ title: `${kind} 교체 이력`, html, wide: true });
 }
 
-function openRoutineSheet(state, ctx, apId, routineId = null) {
-  const ap = visibleAppliances(state).find(a => a.id === apId) || visibleAppliances(state).find(a => a.status === 'active' && (a.kind || '').includes('로봇청소기'));
-  const rt = routineId ? state.robot_routines.find(r => r.id === routineId) : null;
-  const days = ['일', '월', '화', '수', '목', '금', '토'];
-  const sel = new Set(rt ? (rt.days_of_week || []) : [1, 3, 5]);
-  const html = `<div class="form-stack">
-    <div class="small muted">SmartThings 앱에 설정해 둔 자동 청소 루틴을 그대로 적어 두면 홈·캘린더에 표시돼요.</div>
-    <div class="field"><label for="rt-name">루틴 이름</label><input class="input" id="rt-name" value="${esc(rt ? rt.routine_name : '')}" placeholder="예: 주간 거실+주방"></div>
-    <div class="field"><label>요일</label><div class="chip-row" id="rt-days">${days.map((d, i) => `<button type="button" class="chip${sel.has(i) ? ' active' : ''}" data-day="${i}" style="min-height:44px;min-width:44px;padding:0 10px">${d}</button>`).join('')}</div></div>
-    <div class="form-grid">
-      <div class="field"><label for="rt-time">시간</label>${timeInputHTML('rt-time', rt ? rt.run_time : '10:00', { label: '시간' })}</div>
-      <div class="field"><label for="rt-mode">모드</label><select class="input" id="rt-mode">${['흡입', '물걸레', '복합'].map(v => `<option value="${v}"${(rt ? rt.mode : '') === v ? ' selected' : ''}>${v}</option>`).join('')}</select></div>
-      <div class="field full"><label for="rt-zones">구역</label><input class="input" id="rt-zones" value="${esc(rt ? (rt.zones || '') : '')}" placeholder="예: 거실+주방"></div>
-      <div class="field"><label for="rt-active">활성</label><select class="input" id="rt-active"><option value="true"${!rt || rt.is_active ? ' selected' : ''}>켜짐</option><option value="false"${rt && !rt.is_active ? ' selected' : ''}>꺼짐</option></select></div>
-    </div>
-  </div>`;
-  const foot = `${rt ? '<button class="btn danger auto" type="button" data-del>삭제</button>' : ''}<button class="btn ghost auto" type="button" data-cancel>취소</button><button class="btn primary" type="button" data-save>저장</button>`;
-  openSheet({
-    title: rt ? '자동 청소 루틴 수정' : '자동 청소 루틴 추가', html, foot,
-    onMount(sheet) {
-      const q = s => sheet.querySelector(s);
-      q('#rt-days').addEventListener('click', (e) => {
-        const b = e.target.closest('[data-day]'); if (!b) return;
-        const d = Number(b.dataset.day);
-        if (sel.has(d)) sel.delete(d); else sel.add(d);
-        b.classList.toggle('active', sel.has(d));
-      });
-      q('[data-cancel]').addEventListener('click', () => closeSheet(true));
-      q('[data-save]').addEventListener('click', () => {
-        const name = textOrNull(q('#rt-name').value);
-        if (!name) { toast('루틴 이름을 입력해 주세요'); return; }
-        if (!sel.size) { toast('요일을 하나 이상 선택해 주세요'); return; }
-        const payload = { appliance_id: ap ? ap.id : null, routine_name: name, days_of_week: Array.from(sel).sort(), run_time: q('#rt-time').value || '10:00', zones: textOrNull(q('#rt-zones').value), mode: q('#rt-mode').value, is_active: q('#rt-active').value === 'true', source: 'manual' };
-        const st = store();
-        if (rt) Object.assign(rt, payload);
-        else st.state.robot_routines.push({ id: uid('rt'), ...payload });
-        st.save('routine');
-        closeSheet(true);
-        toast(rt ? '루틴을 수정했어요' : '자동 청소 루틴을 등록했어요');
-      });
-      const del = q('[data-del]');
-      if (del) del.addEventListener('click', () => { const st = store(); st.state.robot_routines = st.state.robot_routines.filter(r => r.id !== rt.id); st.save('routine-del'); closeSheet(true); toast('루틴을 삭제했어요'); });
-    },
-  });
-}
-
 function openApplianceSheet(state, ctx) {
   let tasksPreview = [];
   let src = 'standard';
@@ -864,8 +809,6 @@ export const actions = {
   'model-replace': (ds, el, e, ctx) => openModelReplaceSheet(store().state, ctx, ds.id),
   'model-history': (ds) => openModelHistorySheet(store().state, ds.kind),
   'rental-view': (ds, el, e, ctx) => openRecurringSheet(store().state, ctx, ds.id),
-  'routine-add': (ds, el, e, ctx) => openRoutineSheet(store().state, ctx, ds.ap, null),
-  'routine-edit': (ds, el, e, ctx) => openRoutineSheet(store().state, ctx, ds.ap, ds.id),
   'ap-task-add': (ds, el, e, ctx) => {
     const st = store();
     const ap = st.state.appliances.find(a => a.id === ds.ap);
@@ -1181,4 +1124,3 @@ function openLutealSheet(state) {
 }
 
 // 탭 밖에서 호출할 수 있도록 노출
-export { openRoutineSheet };

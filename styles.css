@@ -373,8 +373,6 @@ html[data-theme="dark"] .care-toggle.done .care-box { color: #052E16; }
 .task-meta { font-size: 12px; color: var(--muted); font-weight: 600; }
 .task-actions { display: flex; align-items: center; gap: 6px; flex: none; }
 .rental-box { background: var(--accent-soft); border: 1px solid var(--accent-line); border-radius: 8px; padding: 8px 10px; font-size: 12px; font-weight: 700; margin-top: 8px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.routine-box { margin-top: 8px; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; background: var(--card2); }
-.routine-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; font-weight: 600; padding: 4px 0; }
 .care-recap { font-size: 12px; color: var(--muted); font-weight: 600; }
 .shop-row { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 3px 0; border-bottom: 1px solid var(--line); }
 .shop-row:last-child { border-bottom: 0; }
@@ -562,6 +560,9 @@ html[data-theme="dark"] .widget-preview.w-light .widget-chip { color: #B43F48; b
 .mem-card { display: flex; align-items: center; gap: 10px; padding: 8px; border: 1px solid var(--line); border-radius: 9px; background: var(--card2); }
 .mem-card img { width: 62px; height: 62px; object-fit: cover; border-radius: 6px; border: 1px solid var(--line); flex: none; display: block; }
 .mem-canvas { display: block; width: 100%; max-width: 300px; margin: 0 auto; border-radius: 4px; box-shadow: var(--shadow); }
+/* v1.2.22 — 추억 시트 사진 첨부 실패 안내(실제 형식·용량·실패 단계 포함) */
+.mem-photo-err { margin: 6px 0 0; padding: 8px 10px; border-radius: 8px; background: var(--danger-bg); color: var(--danger-text); font-size: 12px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
+.mem-photo-err[hidden] { display: none; }
 
 /* ── v1.1.1: 끌어서 순서 바꾸기(손가락 추적) · 수정/삭제 버튼 구분 ─────────────────────────────── */
 .drag-item { min-width: 0; }
@@ -891,7 +892,7 @@ html[data-theme="dark"] .fab { box-shadow: 0 6px 18px rgba(0, 0, 0, .5); }
 .home-actions .btn { min-height: 48px; font-size: 14px; }
 .home-actions .btn.ghost { background: var(--s1); border-color: var(--line); color: var(--text); }
 .home-foot.card.tight { background: transparent; border: 0; border-radius: 0; padding: 0 2px; }
-.home-foot .meta-line { font-size: 12px; }
+.home-foot .meta-line { font-size: 12px; justify-content: center; }  /* v1.2.22: 자동 청소 줄 제거 후 한 줄만 남아 가운데 정렬 */
 
 /* ── 달력: 7×5 셀 4면 테두리 제거 → 주 단위 가로선 · 사이드 보더 제거 · 주기 토글 분리 ── */
 .summary-bar { background: transparent; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; overflow: visible; padding: 2px 2px 10px; gap: 8px; }
@@ -988,8 +989,6 @@ html[data-theme="dark"] .cal-bar.leave { color: #2A1A00; }
 .task-name { font-size: 16px; font-weight: 700; }
 .task-meta { font-size: 12px; }
 .task-actions { gap: 4px; }
-.routine-box { margin-top: 10px; border: 0; border-top: 1px solid var(--line); border-radius: 0; padding: 10px 0 0; background: transparent; }
-.routine-row { font-size: 14px; }
 .rental-box { border: 0; border-radius: 8px; background: var(--accent-soft); font-size: 14px; }
 .care-recap + .stack, .care-recap + div { margin-top: 2px; }
 .sub-panel { background: var(--s2); border-radius: 8px; padding: 10px 12px; }
@@ -1009,7 +1008,6 @@ html[data-theme="dark"] .cal-bar.leave { color: #2A1A00; }
 
 /* 케어 메타 경고 문구(텍스트 전용 · 배지 아님) */
 .meta-warn { color: var(--warn-text); font-weight: 700; }
-.routine-section .small.bold { font-size: 14px; }
 
 /* v1.2.17 측정 반영: ① 달력 칩 배경을 표면 기준 불투명 혼합(선택 칸 위에서도 AA) ② sticky 좌우 -2px 제거(가로 넘침 0) ③ 320px 달력 셀 44px 확보 ④ inset 링 그림자 → 테두리 */
 .cal-chip.me { background: #E3EBFB; }
@@ -1279,8 +1277,12 @@ html[data-tab="calendar"] .cal-plink:active { color: var(--text); }
 html[data-tab="calendar"] .cal-pspacer { flex: 1 1 auto; min-width: 0; }
 html[data-tab="calendar"] .cal-psum { font-size: 11px; font-weight: 700; color: var(--text); white-space: nowrap; font-variant-numeric: tabular-nums; flex: none; }
 html[data-tab="calendar"] .cal-psum.inc { color: var(--ok-text); }
-html[data-tab="calendar"] .cal-pic { width: 36px; min-width: 36px; height: var(--cal-phead); }
-html[data-tab="calendar"] .cal-pic .rk-ico { width: 19px; height: 19px; }
+html[data-tab="calendar"] .cal-pic { position: relative; z-index: 2; width: auto; min-width: 44px; height: 44px; padding: 0; margin: calc((var(--cal-phead) - 44px) / 2) 0; border-radius: 999px; }
+/* v1.2.22 — '추억' 사진 버튼: 연한 액센트 알약(카메라 아이콘 + 라벨) · 터치 44px(머리줄 30/26 유지) · 4조합 AA */
+html[data-tab="calendar"] .cal-pic .cal-pic-pill { display: inline-flex; align-items: center; gap: 3px; height: 30px; padding: 0 10px 0 8px; border-radius: 999px; background: var(--accent-soft); border: 1px solid var(--accent-line); color: var(--accent-text); font-size: 12px; font-weight: 700; line-height: 1; letter-spacing: -.01em; white-space: nowrap; }
+html[data-tab="calendar"] .cal-pic .cal-pic-txt { display: block; line-height: 1; }
+html[data-tab="calendar"] .cal-pic .rk-ico { width: 16px; height: 16px; flex: none; }
+html[data-tab="calendar"] .cal-pic:active .cal-pic-pill { background: var(--accent-line); }
 
 html[data-tab="calendar"] .cal-plist { flex: 1 1 auto; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; padding: 0; }
 html[data-tab="calendar"] .cal-row { height: var(--cal-row); display: flex; align-items: center; gap: 8px; padding: 0 12px 0 6px; border: 0; border-bottom: 1px solid var(--s2); background: transparent; width: 100%; text-align: left; color: var(--text); font-family: var(--font-pre); font-size: 13px; flex: none; }
@@ -1339,6 +1341,7 @@ html[data-tab="calendar"] .cal-row .check-need { font-size: 10px; padding: 1px 4
   html[data-tab="calendar"] .cal-leavechip { height: 18px; font-size: 10px; }
   html[data-tab="calendar"] .cal-plink { font-size: 10.5px; }
   html[data-tab="calendar"] .cal-psum { font-size: 10.5px; }
+  html[data-tab="calendar"] .cal-pic .cal-pic-pill { height: 28px; padding: 0 9px 0 7px; }
   html[data-tab="calendar"] .cal-rtitle { font-size: 13px; }
   html[data-tab="calendar"] .cal-rsub { font-size: 10.5px; }
   html[data-tab="calendar"] .cal-rtime { font-size: 12px; }
@@ -1366,7 +1369,9 @@ html[data-tab="calendar"] .cal-row .check-need { font-size: 10px; padding: 1px 4
   html[data-tab="calendar"] .cal-leavechip { padding: 0 4px; font-size: 9.5px; }
   html[data-tab="calendar"] .cal-plink { font-size: 10px; padding: 0 2px; }
   html[data-tab="calendar"] .cal-psum { font-size: 10px; }
-  html[data-tab="calendar"] .cal-pic { width: 32px; min-width: 32px; }
+  html[data-tab="calendar"] .cal-pic { width: auto; min-width: 44px; padding: 0; }
+  html[data-tab="calendar"] .cal-pic .cal-pic-pill { height: 28px; padding: 0 9px 0 7px; gap: 2px; }
+  html[data-tab="calendar"] .cal-pic .rk-ico { width: 15px; height: 15px; }
   html[data-tab="calendar"] .cal-row { padding: 0 6px 0 2px; gap: 4px; }
   html[data-tab="calendar"] .cal-rtime, html[data-tab="calendar"] .cal-ramt { font-size: 11.5px; }
   html[data-tab="calendar"] .summary-bar { padding: 2px 6px 1px; }

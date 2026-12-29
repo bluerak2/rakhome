@@ -1,14 +1,13 @@
 // 보조 서랍(집 관리 수첩·경조사·혜택·계절·만기·합의 보드·진료 메모·목표) · 설정 · 혜택 매칭 · 경제지표 · PIN
 import {
   esc, fmtWon, fmtMan, todayKST, currentMonthKST, prettyDate, ddayInfo, ddayChip, uid, textOrNull, numOrNull,
-  sha256Hex, downloadText, readFileText, processImageSquare, processImageCover, isLikelyImageFile, photoErrorMessage, dateInputHTML, APP_VERSION, memberName, memberInitial, visibleAppliances,
+  sha256Hex, downloadText, readFileText, processImageSquare, processImageCover, isLikelyImageFile, photoErrorMessage, dateInputHTML, APP_VERSION, memberName, memberInitial,
 } from './util.js';
 import { computeAllocation, getFixedSummary, applyAllocation, getMacro, getLatestMacro, hasManualMacro, regimeOf, REGIME_LABEL, STAGE_LABEL, WORK_LABEL, HOUSING_LABEL } from './engine.js';
 import { openSheet, closeSheet, toast, confirmSheet, resetSheetHistory } from './ui.js';
 import { STORAGE_KEY } from './store.js';
 import { loadBundledBenefits, getBenefitsData, matchBenefits, estimateBracket, medianIncome, STATUS_LABEL, STATUS_TONE, stageFromProfile } from './benefits.js';
 import * as Supa from '../lib/supabase-adapter.js';
-import { openRoutineSheet as _openRoutineSheet } from './tabs-care.js';
 import { buildWidgetSnapshot } from './widgets.js';
 import { iconSvg } from './icons.js';
 import { NOTIFY_PREF_META, notifyPrefs, notifyPlatform, notifyPermissionStatus, notifyStatusText, requestNotifyPermission, sendTestNotification, syncReminders, installNotifyHook } from './notify.js';
@@ -22,10 +21,6 @@ export const IMPORT_MODE_HINTS = {
   replace: '담당·날짜·연속 일정까지 파일 내용으로 완전히 바꿔요.',
 };
 export function importModeHint(mode) { return IMPORT_MODE_HINTS[mode === 'replace' ? 'replace' : 'merge']; }
-export function openRoutineSheet(state, ctx) {
-  const robot = visibleAppliances(state).find(a => a.status === 'active' && (a.kind || '').includes('로봇청소기'));
-  _openRoutineSheet(state, ctx, robot ? robot.id : null, null);
-}
 
 // ── 보조 서랍 (v1.2.12: 3그룹 12항목 · 2열 타일 · 상단 기능 찾기) ───────────────────────────────
 export function openDrawerSheet(ctx) {
@@ -124,8 +119,7 @@ const SEARCH_INDEX = [
   { id: 'stock', name: '주식·투자', path: '자산 › 이번 달 › 주식', icon: 'chart', kw: ['주식', '투자', 'isa', 'cma', '잔고', '수익률', '나무증권'], run: (ctx) => searchGoTab(ctx, 'assets', { assets_segment: 'month' }, () => searchScroll('#stock-card', true)) },
   { id: 'fixed', name: '고정지출·구독', path: '자산 › 고정지출', icon: 'wallet', kw: ['고정', '고정지출', '구독', '정기결제', '자동이체'], run: (ctx) => searchGoTab(ctx, 'assets', { assets_segment: 'fixed' }) },
   { id: 'timeline', name: '만기 타임라인', path: '자산 › 만기·해지', icon: 'hourglass', kw: ['만기', '갱신', '타임라인', '해지', '재계약'], run: (ctx) => searchGoTab(ctx, 'assets', { assets_segment: 'timeline' }) },
-  // 홈·자동 청소 (v1.2.16: 냉장고 › 반찬·식단 항목 제거)
-  { id: 'routine', name: '로봇 청소 루틴', path: '홈 › 자동 청소', icon: 'clock', kw: ['로봇', '루틴', '자동청소', '자동 청소', 'smartthings'], run: (ctx) => openRoutineSheet(store().state, ctx) },
+  // v1.2.22: 로봇 청소 루틴 항목 제거
 ];
 const SEARCH_BY_ID = Object.fromEntries(SEARCH_INDEX.map(x => [x.id, x]));
 const SEARCH_QUICK = ['budget', 'reminders', 'supplements', 'bill-analysis', 'gifts'];
@@ -1109,8 +1103,7 @@ export function openSettingsSheet(ctx) {
         if (f.id === 'set-file-me' || f.id === 'set-file-wife' || f.id === 'set-file-cover') {
           if (!f.files || !f.files[0]) return;
           const file = f.files[0];
-          f.value = '';
-          if (!isLikelyImageFile(file)) { toast('사진 파일만 넣을 수 있어요'); return; }
+          if (!isLikelyImageFile(file)) { toast('사진 파일만 넣을 수 있어요'); try { f.value = ''; } catch (e0) {} return; }
           try {
             const dataUrl = f.id === 'set-file-cover'
               ? await processImageCover(file, 720, 720, 0.82)
@@ -1129,6 +1122,7 @@ export function openSettingsSheet(ctx) {
             }
             window.__rakhome.refreshThemeFromSettings(); renderBody(sheet); toast('사진을 저장했어요');
           } catch (err) { console.warn('[rakhome] photo', err); toast(photoErrorMessage(err)); }
+          finally { try { f.value = ''; } catch (e0) {} }   // v1.2.22: 처리 종료 후에만 입력을 비운다
         }
       });
     },

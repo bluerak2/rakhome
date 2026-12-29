@@ -169,9 +169,10 @@ export async function openBabyJournalSheet() {
       sheet.addEventListener('toggle', (e) => { if (e.target && e.target.id === 'baby-info-details') infoOpen = e.target.open; }, true);
       sheet.addEventListener('change', async (e) => {
         if (e.target.id === 'bj-photo' && e.target.files && e.target.files[0]) {
-          const file = e.target.files[0]; e.target.value = '';
-          if (!isLikelyImageFile(file)) { toast('사진 파일만 넣을 수 있어요'); return; }
+          const inp = e.target; const file = inp.files[0];
+          if (!isLikelyImageFile(file)) { toast('사진 파일만 넣을 수 있어요'); try { inp.value = ''; } catch (e0) {} return; }
           try { newPhoto = await processImageSquare(file, 640, 0.8); const prev = sheet.querySelector('#bj-photo-prev'); if (prev) prev.innerHTML = `<img src="${newPhoto}" alt="첨부 사진" style="width:100%;max-height:180px;object-fit:cover;border-radius:8px">`; } catch (err) { console.warn('[rakhome] baby photo', err); toast(photoErrorMessage(err)); }
+          finally { try { inp.value = ''; } catch (e0) {} }
         }
         if (e.target.matches && e.target.matches('[data-bj-vac]')) {
           const st = store(); const b = ensureBaby(st.state); const key = e.target.dataset.bjVac;

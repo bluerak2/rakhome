@@ -1,6 +1,6 @@
 // ① 홈 대시보드 v1.2.17 「오늘 한 장」 — 날짜 제목 · 급여 알림 · 남은 생활비 Hero(40px) · 날짜순 목록(오늘·결제·케어) · 부부 사진 · 혜택/달력
 import { esc, fmtWon, fmtSignedMan, todayKST, prettyDate, ddayInfo, monthOf, diffDays, memberInitial, memberName, visibleAppliances, parseDate } from './util.js';
-import { getHomeSummary, getUpcoming, getCareSummary, getNextRobotRun, getMissingCount, getFixedSummary, getActivePlan, getLeaveSummary, isUpcomingCheckType, isUpcomingDone, setUpcomingDone } from './engine.js';
+import { getHomeSummary, getUpcoming, getCareSummary, getMissingCount, getFixedSummary, getActivePlan, getLeaveSummary, isUpcomingCheckType, isUpcomingDone, setUpcomingDone } from './engine.js';
 import { openSheet, toast } from './ui.js';
 import { completeCare, toggleCareDone, undoCareComplete } from './tabs-care.js';
 import * as Extra from './views-extra.js';
@@ -193,7 +193,6 @@ export function render(state) {
   const today = hs.today;
   const ups = getUpcoming(state, today);
   const care = getCareSummary(state, today);
-  const robot = getNextRobotRun(state, today);
   const missing = getMissingCount(state);
   const profile = state.profile;
 
@@ -279,15 +278,6 @@ export function render(state) {
   const badges = ups.filter(u => u.dday && u.dday.days <= 14 && !SUMMARY_ROW_TYPES.includes(u.type) && !(u.type === 'event' && u.dday.days <= 0)).slice(0, 2);
   const badgeHTML = badges.length ? `<div class="dday-badges">${badges.map(u => `<button class="dday-pill" type="button" data-act="open-upcoming" data-type="all"><span class="dday tone-${u.dday.tone}">${esc(u.dday.label)}</span><span class="dday-ellipsis">${esc(u.title)}</span></button>`).join('')}<button class="dday-pill dday-more" type="button" data-act="open-upcoming" data-type="all" aria-label="임박 항목 전체 보기 (${ups.length}개)">더보기 ›</button></div>` : '';
 
-  // 최하단 보조 1줄
-  let robotLine;
-  if (robot) {
-    const when = robot.isToday ? '오늘' : robot.isTomorrow ? '내일' : prettyDate(robot.date, false);
-    robotLine = `<span>자동 청소 ${esc(when)} ${esc(robot.time)}${robot.zones ? ' · ' + esc(robot.zones) : ''}</span>`;
-  } else {
-    robotLine = `<span>자동 청소 미입력 · <button type="button" data-act="add-robot-routine" class="link-btn" style="min-height:0">+ 등록</button></span>`;
-  }
-
   // 휴직·생리·주기 요약 (부부 공유 기본 ON · 홈 표시 토글 가능)
   const leaveSummary = getLeaveSummary(state, today);
   const leaveLines = leaveSummary.map(l => {
@@ -305,13 +295,12 @@ export function render(state) {
     <div class="row between mt4"><button type="button" class="link-btn" data-act="cycle-home-toggle">주기 표시 ${showCycleHome ? 'ON' : 'OFF'}</button><button type="button" class="link-btn" data-act="go-care-cycle">주기 기록 ›</button></div>
   </div>` : '';
 
-  // 하단 보조: 혜택 · 달력 보기 (48px 2열) + 자동 청소·미확인 한 줄
+  // 하단 보조: 혜택 · 달력 보기 (48px 2열) + 미확인 한 줄 (v1.2.22: 자동 청소 루틴 줄 제거)
   const actionsHTML = `<div class="home-actions">
     <button class="btn soft sq" type="button" data-act="open-benefits">${iconSvg('gift', 18)} 혜택</button>
     <button class="btn ghost sq" type="button" data-act="go-calendar-today">${iconSvg('calendar', 18)} 달력 보기</button>
   </div>`;
   const footHTML = `<div class="card tight home-foot"><div class="meta-line">
-    ${robotLine}
     ${missing > 0 ? `<button type="button" data-act="open-missing" style="flex:none">미확인 항목 ${missing}개 ›</button>` : '<span>미확인 항목 없음</span>'}
   </div></div>`;
 
@@ -348,7 +337,6 @@ export const actions = {
     if (upcomingDoneToggle) upcomingDoneToggle(ds.upId, ds.upType, ds.ref || null, ds.upDate || null);
   },
   'open-missing': () => openMissingSheet(storeState(), { toast }),
-  'add-robot-routine': (ds, el, e, ctx) => Extra.openRoutineSheet(storeState(), ctx),
   'open-widgets': (ds, el, e, ctx) => Extra.openWidgetsSheet(ctx),
 };
 
