@@ -141,7 +141,7 @@ export async function resolveAsset(state, id) {
   if (!id) return null;
   const local = await getAsset(id);
   if (local) return local;
-  const meta = ((state && state.culture_assets) || []).find(a => a && a.id === id);
+  const meta = [...(((state && state.culture_assets) || [])), ...(((state && state.culture_private && state.culture_private.assets) || []))].find(a => a && a.id === id); // v1.2.28 나만 보기 자산 포함
   if (meta && meta.path) {
     const url = await tryDownloadAsset(id, meta.path, { w: meta.w, h: meta.h, kind: meta.kind, entry_id: meta.entry_id });
     if (url) return url;
@@ -152,11 +152,12 @@ export async function resolveAsset(state, id) {
 // 자산 id가 현재 상태의 기록(표지·스크린샷·일기 사진)에서 참조되는지 — purge 전 확인(병합으로 참조가 되살아난 경우 보호).
 export function isAssetReferenced(state, id) {
   if (!state || !id) return false;
-  for (const e of (state.culture_entries || [])) {
+  const pv = state.culture_private || {};
+  for (const e of [...(state.culture_entries || []), ...(pv.entries || [])]) {
     if (e && e.cover && e.cover.asset === id) return true;
     for (const sh of (e && e.shots) || []) if (sh && sh.asset === id) return true;
   }
-  for (const d of (state.culture_diary || [])) {
+  for (const d of [...(state.culture_diary || []), ...(pv.diary || [])]) {
     for (const ph of (d && d.photos) || []) if (ph && ph.asset === id) return true;
   }
   return false;
@@ -193,7 +194,8 @@ export function markAssetsDeleted(state, ids, nowMs = Date.now()) {
   const nowIso = new Date(nowMs + 9 * 3600e3).toISOString().slice(0, 16);
   const purgeIso = new Date(nowMs + MEDIA_RETENTION_DAYS * 86400e3).toISOString();
   let n = 0;
-  for (const a of (state.culture_assets || [])) {
+  const pvAssets = (state.culture_private && state.culture_private.assets) || [];
+  for (const a of [...(state.culture_assets || []), ...pvAssets]) {
     if (a && set.has(a.id) && !a.deleted_at) { a.deleted_at = nowIso; a.purge_after = purgeIso; n++; }
   }
   return n;

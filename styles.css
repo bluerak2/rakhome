@@ -1746,3 +1746,16 @@ html[data-theme="dark"] .rec-book-pageno { color: #A99C82; }
 .rec-book-photo { aspect-ratio: 1 / 1; border-radius: 10px; }
 .rec-book-photos.one { grid-template-columns: minmax(0, 1fr); max-width: 320px; margin: 0 auto; }
 .rec-book-nophoto { text-align: center; color: var(--text-sub); font-size: 14px; padding: 40px 0; margin: auto; }
+
+/* ══ v1.2.28 기록장 — 나만 보기(비공개) · 제목으로 표지·정보 찾기 ═══════════════════════ */
+.rec-card-priv { border: 1px dashed #C9A86A; background: linear-gradient(0deg, rgba(201, 168, 106, .07), rgba(201, 168, 106, .07)), var(--card); }
+.rec-vis-edit { border-bottom: 0; display: inline-flex; gap: 2px; }
+.rec-vis-edit button { display: inline-flex; align-items: center; gap: 4px; min-height: 36px; padding: 0 10px; font-size: 13px; }
+.rec-vis-edit button.active, html[data-theme="dark"] .rec-vis-edit button.active { border-bottom-color: transparent; background: var(--accent-soft); border-radius: 8px; }
+.rec-vis-box { padding: 8px 10px; }
+.rec-meta-res { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
+.rec-meta-cand { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; width: 100%; padding: 8px 10px; }
+.rec-meta-cand-t { font-size: 14px; font-weight: 800; overflow-wrap: anywhere; }
+.rec-meta-cand-m { font-size: 12px; }
+.rec-meta-guide { line-height: 1.5; }
+.rec-meta-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }

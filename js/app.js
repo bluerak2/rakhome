@@ -373,6 +373,7 @@ const MACRO_CACHE_KEY = 'rakhome_macro_latest_v1';
 let uiStarted = false;
 let notifySyncTimer = null;
 let quickAddPending = false;
+let quickRecordPending = null; // v1.2.28: 기록장 빠른 작성 위젯(rakhom://quick-record/diary|review) 대기 값
 let syncEngine = null; // v1.2.13: Supabase 무료 실시간 2인 동기화 엔진(연결 전에는 완전한 로컬 모드)
 // v1.2.7: 달력 위젯 탭(rakhome://tab/calendar · extra rakhome_open_tab)으로 열렸을 때 이동할 탭
 let openTabPending = null;
@@ -388,6 +389,22 @@ function openQuickAdd() {
   }
 }
 window.onRakHomeQuickAdd = () => openQuickAdd();
+// v1.2.28: 「기록장 빠른 작성」 위젯 → rakhom://quick-record/diary|review → 기록장 편집 시트를 바로 연다(콜드/웜 스타트).
+function openQuickRecord(type) {
+  const t = type === 'diary' ? 'diary' : 'review';
+  try {
+    if (!uiStarted || document.querySelector('.lock-screen')) { quickRecordPending = t; return false; }
+    import('./records.js').then(m => { if (t === 'diary') m.openDiaryEditor(); else m.openRecordEditor({}); }).catch(() => {});
+    return true;
+  } catch (e) { console.warn('[rakhome] quick record failed', e); return false; }
+}
+window.onRakHomeQuickRecord = (type) => openQuickRecord(type);
+function consumeNativeQuickRecord() {
+  try {
+    const v = (window.RakHomeWidget && typeof window.RakHomeWidget.consumeQuickRecord === 'function') ? window.RakHomeWidget.consumeQuickRecord() : '';
+    return v ? String(v).trim().toLowerCase() : '';
+  } catch (e) { return ''; }
+}
 function consumeNativeQuickAdd() {
   try {
     return !!(window.RakHomeWidget && typeof window.RakHomeWidget.consumeQuickAdd === 'function' && window.RakHomeWidget.consumeQuickAdd());
@@ -437,6 +454,13 @@ function startUI() {
   if (quickAddPending || nativeQuick) {
     quickAddPending = false;
     setTimeout(() => { try { Calendar.openTxSheet(store.state, ctx, { date: todayKST() }); } catch (e) { console.warn('[rakhome] quick add open failed', e); } }, 80);
+  }
+  // v1.2.28: '기록장 빠른 작성' 위젯(일기·리뷰)으로 열렸으면 편집 시트를 바로 연다 (콜드 스타트 · PIN 해제 후 포함)
+  const nativeQR = consumeNativeQuickRecord();
+  const qr = nativeQR || quickRecordPending;
+  if (qr) {
+    quickRecordPending = null;
+    setTimeout(() => { try { openQuickRecord(qr); } catch (e) { console.warn('[rakhome] quick record open failed', e); } }, 90);
   }
 }
 async function boot() {

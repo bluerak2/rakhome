@@ -34,6 +34,7 @@ export function freshState() {
       show_cycle_layer: true,   // 캘린더 생리·주기 레이어 (부부 공유 기본 표시 ON · 화면 토글 가능)
       show_cycle_home: true,    // 홈 생리·주기 요약 기본 표시 ON
       stock_mask_accounts: false, // v1.2.1: 비공개 앱 화면에서 투자 계좌번호는 기본 전체 표시(false=전체, true=가림)
+      meta_worker_url: '', meta_tmdb_key: '', meta_kakao_key: '', meta_kopis_key: '', // v1.2.28: 제목으로 표지·메타 찾기(기기 로컬 · 없으면 수동 업로드만)
       records_author: null, // v1.2.26: 기록장 작성자 기본값(이 기기에서 마지막에 고른 이름) — 첫 기록 때 반드시 고르게 하고, 고른 뒤 이 기기에 기억('me' | 'wife')
       drawer_pinned: ['records', 'benefits', 'notes'], // v1.2.26: 더보기 상단 '자주 쓰는 것' 3칸
       notify_prefs: { care: true, payment: true, schedule: true, evening: false }, // v1.2.1: 항목별 알림 기본값 (v1.2.16: 냉장고 알림 제거 · 기존 저장값은 보존·무시)
@@ -75,6 +76,7 @@ export function freshState() {
     culture_entries: [],
     culture_diary: [],
     culture_assets: [],
+    culture_private: { entries: [], diary: [], assets: [] }, // v1.2.28 「나만 보기」 비공개 기록 — 기기 로컬(동기화 문서·배우자 기기에 내려가지 않음)
     baby_journal: { baby: { name: null, due_date: null, birth_date: null, memo: null }, diaries: [], growth: [], quick_logs: [], vaccines: [], guide_check: [] },
     subscriptions: {},
     categories: defaultCategories(),
@@ -205,6 +207,10 @@ export function normalizeState(raw) {
   if (!Array.isArray(out.culture_entries)) out.culture_entries = [];
   if (!Array.isArray(out.culture_diary)) out.culture_diary = [];
   if (!Array.isArray(out.culture_assets)) out.culture_assets = [];
+  if (!out.culture_private || typeof out.culture_private !== 'object') out.culture_private = { entries: [], diary: [], assets: [] };
+  if (!Array.isArray(out.culture_private.entries)) out.culture_private.entries = [];
+  if (!Array.isArray(out.culture_private.diary)) out.culture_private.diary = [];
+  if (!Array.isArray(out.culture_private.assets)) out.culture_private.assets = [];
   try { migrateMediaDiary(out); } catch (e) { console.warn('[rakhome] media_diary migrate failed', e); }
   out.baby_journal = { ...base.baby_journal, ...(raw.baby_journal || {}) };
   out.baby_journal.baby = { ...base.baby_journal.baby, ...((raw.baby_journal || {}).baby || {}) };
