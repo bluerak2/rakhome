@@ -1,6 +1,6 @@
 // 공통 유틸 — 날짜(KST 기준), 금액 포맷, DOM/파일 도우미
 import { iconSvg } from './icons.js';
-export const APP_VERSION = '1.2.25';
+export const APP_VERSION = '1.2.26';
 
 // ── 대칭 호칭 — 고정 '본인/아내' 없이 설정한 표시 이름을 모든 화면에서 사용 ──
 export const DEFAULT_MEMBER_NAMES = { me: 'A', wife: 'B', shared: '공동' };
@@ -542,6 +542,40 @@ export async function processImageSquare(file, size = 512, quality = 0.8) {
     ctx.drawImage(dec.src, (w - side) / 2, (h - side) / 2, side, side, 0, 0, out, out);
     try { return canvasDataUrl(canvas, quality); } catch (e) { throw photoEncodeError(e, dec); }
   } finally { try { dec.release(); } catch (e2) {} }
+}
+
+// v1.2.26: 기록장 사진 — 비율 유지 리사이즈(장변 maxDim, 기본 1280px · 표지는 640px) WebP + 작은 썸네일(thumbDim)을 한 번의 디코드로 함께 만든다.
+//  HEIC/HEIF는 기존 decodePhotoFile(네이티브 RakHomePhoto 다리 포함)을 그대로 재사용한다.
+//  반환: { full: dataURL, thumb: dataURL, w, h }
+export async function processRecordPhoto(file, opts = {}) {
+  const maxDim = Math.max(64, Math.round(Number(opts.maxDim) || 1280));
+  const quality = opts.quality != null ? Number(opts.quality) : 0.78;
+  const thumbDim = Math.max(48, Math.round(Number(opts.thumbDim) || 240));
+  const thumbQuality = opts.thumbQuality != null ? Number(opts.thumbQuality) : 0.62;
+  const dec = await decodePhotoFile(file);
+  try {
+    const { w: iw, h: ih } = dec;
+    const ratio = Math.min(1, maxDim / Math.max(iw, ih));
+    const w = Math.max(1, Math.round(iw * ratio));
+    const h = Math.max(1, Math.round(ih * ratio));
+    const canvas = document.createElement('canvas');
+    canvas.width = w; canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw photoError('encode_failed', { typeTxt: dec.typeTxt, sizeTxt: dec.sizeTxt, stage: 'encode', steps: ['encode'] });
+    ctx.drawImage(dec.src, 0, 0, w, h);
+    let full;
+    try { full = canvasDataUrl(canvas, quality); } catch (e) { throw photoEncodeError(e, dec); }
+    const tr = Math.min(1, thumbDim / Math.max(w, h));
+    const tw = Math.max(1, Math.round(w * tr));
+    const th = Math.max(1, Math.round(h * tr));
+    let thumb = full;
+    try {
+      const tc = document.createElement('canvas'); tc.width = tw; tc.height = th;
+      tc.getContext('2d').drawImage(canvas, 0, 0, tw, th);
+      thumb = canvasDataUrl(tc, thumbQuality);
+    } catch (e2) { thumb = full; }
+    return { full, thumb, w, h };
+  } finally { try { dec.release(); } catch (e3) {} }
 }
 
 // 히어로(커버) 사진: 비율 유지 → 최대 720px → WebP q82 (로컬 저장 전용 · 외부 업로드 없음)

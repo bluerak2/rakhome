@@ -22,39 +22,149 @@ export const IMPORT_MODE_HINTS = {
 };
 export function importModeHint(mode) { return IMPORT_MODE_HINTS[mode === 'replace' ? 'replace' : 'merge']; }
 
-// ── 보조 서랍 (v1.2.12: 3그룹 12항목 · 2열 타일 · 상단 기능 찾기) ───────────────────────────────
-export function openDrawerSheet(ctx) {
-  resetSheetHistory(); // v1.2.12: 더보기(≡)는 최상위 진입 — 이전 시트 '뒤로' 기록을 물려받지 않는다
-  const s = store().state;
-  const count = (fn) => fn();
-  const groups = [
+// ── 보조 서랍 (v1.2.26: 자주 쓰는 것 3칸 + 한 줄 8행 · 탭 구조 불변) ───────────────────────────────
+//  B안 + 클로드 수정: 12타일 → 3 고정 칸 + 그룹별 한 줄 목록(8행).
+//  집 수첩·연락처와 진료·복약은 성격이 달라 합치지 않고 같은 화면의 탭으로 둔다(이름은 분리 유지).
+//  받을 혜택+체크리스트 · 만기·해지일+계절 점검 · 공동 목표+큰 구매·결정도 같은 화면 탭으로 묶어 진입을 줄인다.
+export const DRAWER_PIN_FEATURES = [
+  ['records', 'book', '기록장', 'open-records'],
+  ['benefits', 'gift', '받을 혜택', 'open-benefits'],
+  ['notes', 'notebook', '집 수첩', 'drawer-notes'],
+  ['clinic', 'clinic', '진료·복약', 'drawer-clinic'],
+  ['reminders', 'hourglass', '만기·해지일', 'drawer-reminders'],
+  ['season', 'leaf', '계절 점검', 'drawer-season'],
+  ['goals', 'target', '공동 목표', 'drawer-goals'],
+  ['gifts', 'ribbon', '경조사·선물', 'drawer-gifts'],
+  ['decisions', 'handshake', '큰 구매·결정', 'drawer-decisions'],
+  ['checklist', 'checklist', '혜택 체크리스트', 'drawer-benefitlist'],
+  ['widgets', 'phone', '홈 위젯', 'open-widgets'],
+  ['baby', 'bottle', '육아수첩', 'open-baby-journal'],
+];
+const DRAWER_PIN_BY_ID = Object.fromEntries(DRAWER_PIN_FEATURES.map(x => [x[0], x]));
+export const DRAWER_PIN_DEFAULT = ['records', 'benefits', 'notes'];
+export function drawerPinnedIds(s) {
+  const raw = s && s.settings && Array.isArray(s.settings.drawer_pinned) ? s.settings.drawer_pinned : [];
+  const out = raw.filter(id => DRAWER_PIN_BY_ID[id]);
+  for (const id of DRAWER_PIN_DEFAULT) if (out.length < 3 && !out.includes(id)) out.push(id);
+  return out.slice(0, 3).map(id => DRAWER_PIN_BY_ID[id]);
+}
+function drawerHTML(s) {
+  const pinned = drawerPinnedIds(s);
+  const rows = [
     ['돈·기한', [
-      ['open-benefits', 'gift', '받을 혜택', '맞는 정책 찾기'],
-      ['drawer-benefitlist', 'checklist', '혜택 체크리스트', '신청 챙기기'],
-      ['drawer-reminders', 'hourglass', '만기·해지일', `${count(() => s.reminders.filter(r => r.kind !== 'benefit' && r.kind !== 'season' && !r.done).length)}건 예정`],
-      ['drawer-gifts', 'ribbon', '경조사·선물', `${count(() => s.gifts.length)}건`],
-      ['drawer-goals', 'target', '공동 목표', `${count(() => s.goals.length)}개 목표`],
+      ['open-benefits', 'gift', '받을 혜택 · 체크리스트', `맞는 정책 찾기 · 신청 ${s.reminders.filter(r => r.kind === 'benefit' && !r.done).length}건`],
+      ['drawer-reminders', 'hourglass', '만기·해지일 · 계절 점검', `${s.reminders.filter(r => r.kind !== 'benefit' && r.kind !== 'season' && !r.done).length}건 예정 · ${s.reminders.filter(r => r.kind === 'season').length}개 항목`],
+      ['drawer-gifts', 'ribbon', '경조사·선물', `${s.gifts.length}건`],
+      ['drawer-goals', 'target', '공동 목표 · 큰 구매 결정', `${s.goals.length}개 목표 · ${s.decisions.length}건`],
     ]],
-    ['집·건강', [
-      ['drawer-notes', 'notebook', '집 수첩·연락처', `${count(() => s.notes.filter(n => n.category !== 'clinic').length)}개 메모`],
-      ['drawer-clinic', 'clinic', '진료·복약', `${count(() => s.notes.filter(n => n.category === 'clinic').length)}개 메모`],
-      ['drawer-season', 'leaf', '계절 점검', `${count(() => s.reminders.filter(r => r.kind === 'season').length)}개 항목`],
-      ['drawer-decisions', 'handshake', '큰 구매·결정', `${count(() => s.decisions.length)}건`],
+    ['집·가족', [
+      ['drawer-notes', 'notebook', '집 수첩 · 진료·복약', `${s.notes.filter(n => n.category !== 'clinic').length}개 메모 · 진료 ${s.notes.filter(n => n.category === 'clinic').length}개`],
       ['open-widgets', 'phone', '홈 위젯', '미리보기'],
-    ]],
-    ['기록·가족', [
-      ['open-media-diary', 'book', '문화·일기장', `${count(() => (s.media_diary || []).length)}건`],
+      ['open-records', 'book', '기록장', `${(s.culture_entries || []).length}편 · 일기 ${(s.culture_diary || []).length}편`],
       ['open-baby-journal', 'bottle', '육아수첩', '일기·성장·접종'],
     ]],
   ];
-  const html = `<div class="drawer-stack">
-    <button type="button" class="drawer-search" data-act="open-search" aria-label="기능 찾기">${iconSvg('search', 16)}<span>기능 찾기 — 관리비·영양제·백업…</span></button>
-    ${groups.map(([gname, items]) => `<div class="drawer-group-title">${esc(gname)}</div><div class="drawer-grid">${items.map(([act, icon, title, sub]) => {
-    const subHTML = (sub && !/^0(개|건)/.test(sub)) ? `<span class="tiny muted drawer-sub">${esc(sub)}</span>` : '';
-    return `<button type="button" class="card tight drawer-item" data-act="${act}">
-    <span class="summary-ico" aria-hidden="true">${iconSvg(icon, 16)}</span><span class="grow"><span class="bold drawer-title">${esc(title)}</span>${subHTML}</span>
-  </button>`; }).join('')}</div>`).join('')}</div>`;
-  openSheet({ title: '더보기', html, wide: true, id: 'drawer-sheet' });
+  return `<div class="drawer-stack">
+    <button type="button" class="drawer-search" data-act="open-search" aria-label="기능 찾기">${iconSvg('search', 16)}<span>기능 찾기 — 기록장·관리비·영양제…</span></button>
+    <div class="drawer-group-title drawer-pin-head"><span>자주 쓰는 것 <span class="drawer-pin-hint">길게 눌러 바꾸기</span></span></div>
+    <div class="drawer-pinned" role="group" aria-label="자주 쓰는 것">${pinned.map((p, i) => `<button type="button" class="drawer-pin" data-act="${p[3]}" data-pin-slot="${i}" aria-label="${esc(p[2])} · 길게 눌러 자주 쓰는 기능 바꾸기"><span class="drawer-pin-ico" aria-hidden="true">${iconSvg(p[1], 18)}</span><span class="drawer-pin-title">${esc(p[2])}</span></button>`).join('')}</div>
+    ${rows.map(([gname, items]) => `<div class="drawer-group-title">${esc(gname)}</div><div class="drawer-rows">${items.map(([act, icon, title, sub]) => `<button type="button" class="drawer-row drawer-item" data-act="${act}">
+      <span class="summary-ico" aria-hidden="true">${iconSvg(icon, 16)}</span>
+      <span class="grow"><span class="bold drawer-title">${esc(title)}</span>${sub ? `<span class="tiny muted drawer-sub">${esc(sub)}</span>` : ''}</span>
+      <span class="summary-arrow" aria-hidden="true">›</span>
+    </button>`).join('')}</div>`).join('')}</div>`;
+}
+
+let drawerPinLong = 0;      // 길게 누르기 타이머
+let drawerPinFiredAt = 0;  // 길게 누르기 직후 따라오는 click 차단(시간 제한)
+function openPinChooser(slot) {
+  const cur = drawerPinnedIds(store().state);
+  const html = `<div class="stack">
+    <div class="tiny muted">‘${esc(cur[slot] ? cur[slot][2] : '')}’ 칸에 넣을 기능을 골라요.</div>
+    <div class="drawer-rows">${DRAWER_PIN_FEATURES.map(([id, icon, title]) => `<button type="button" class="drawer-row drawer-item" data-pin-pick="${esc(id)}" data-pin-slot="${slot}">
+      <span class="summary-ico" aria-hidden="true">${iconSvg(icon, 16)}</span><span class="grow"><span class="bold drawer-title">${esc(title)}</span></span>${cur.some(p => p[0] === id) ? '<span class="badge tone-accent">고정됨</span>' : ''}
+    </button>`).join('')}</div>
+  </div>`;
+  openSheet({
+    title: '자주 쓰는 것 바꾸기', html, wide: true, nested: true, id: 'drawer-pin-sheet',
+    onMount(sheet) {
+      sheet.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-pin-pick]');
+        if (!b) return;
+        const id = b.dataset.pinPick; const st = store(); const slotIdx = Number(b.dataset.pinSlot) || 0;
+        let ids = drawerPinnedIds(st.state).map(p => p[0]);
+        const exist = ids.indexOf(id);
+        if (exist >= 0) { const tmp = ids[slotIdx]; ids[slotIdx] = id; ids[exist] = tmp; } // 이미 고정된 것은 자리 교환
+        else ids[slotIdx] = id;
+        st.state.settings.drawer_pinned = ids.slice(0, 3);
+        st.save('drawer-pinned');
+        closeSheet(); // 바꾸기 시트만 닫고 더보기 유지
+        const body = document.querySelector('#drawer-sheet .sheet-body');
+        if (body) body.innerHTML = drawerHTML(store().state);
+        const picked = DRAWER_PIN_BY_ID[id];
+        toast('자주 쓰는 것에 ' + (picked ? picked[2] : '') + ' 고정했어요');
+      });
+    },
+  });
+}
+
+export function openDrawerSheet(ctx) {
+  resetSheetHistory(); // 더보기(≡)는 최상위 진입 — 이전 시트 '뒤로' 기록을 물려받지 않는다
+  openSheet({
+    title: '더보기', html: '', wide: true, id: 'drawer-sheet',
+    onMount(sheet) {
+      const body = sheet.querySelector('.sheet-body');
+      body.innerHTML = drawerHTML(store().state);
+      // 길게 누르기(550ms) → 자주 쓰는 것 자리 교체
+      sheet.addEventListener('pointerdown', (e) => {
+        const pin = e.target.closest && e.target.closest('.drawer-pin');
+        if (!pin) return;
+        clearTimeout(drawerPinLong);
+        const slot = Number(pin.dataset.pinSlot) || 0;
+        drawerPinLong = setTimeout(() => { drawerPinFiredAt = Date.now(); try { openPinChooser(slot); } catch (err) { console.error('[rakhome] pin chooser', err); } }, 550);
+      });
+      const cancel = () => { clearTimeout(drawerPinLong); drawerPinLong = 0; };
+      sheet.addEventListener('pointerup', cancel); sheet.addEventListener('pointercancel', cancel);
+      sheet.addEventListener('pointerleave', cancel, true);
+      sheet.addEventListener('contextmenu', (e) => { if (e.target.closest && e.target.closest('.drawer-pin')) e.preventDefault(); });
+      sheet.addEventListener('click', (e) => {
+        if (drawerPinFiredAt && Date.now() - drawerPinFiredAt < 700) { drawerPinFiredAt = 0; e.preventDefault(); e.stopImmediatePropagation(); }
+      }, true);
+    },
+  });
+}
+
+// ── 같은 화면 탭(쌍으로 묶은 보조 서랍) — 받을 혜택·체크리스트 / 만기·계절 / 목표·결정 / 집 수첩·진료 ──
+function pairTabsHTML(activeId) {
+  const tabs = [
+    ['benefits', '받을 혜택'], ['benefit-list', '혜택 체크리스트'],
+    ['reminders', '만기·해지일'], ['season', '계절 점검'],
+    ['goals', '공동 목표'], ['decisions', '큰 구매·결정'],
+    ['notes', '집 수첩·연락처'], ['clinic', '진료·복약'],
+  ];
+  const groups = [['benefits', 'benefit-list'], ['reminders', 'season'], ['goals', 'decisions'], ['notes', 'clinic']];
+  const grp = groups.find(g => g.includes(activeId)) || [];
+  if (!grp.length) return '';
+  return `<div class="seg pair-seg" role="tablist" aria-label="같은 화면 탭">${grp.map(id => { const label = tabs.find(t => t[0] === id)[1]; return `<button type="button" role="tab" aria-selected="${id === activeId ? 'true' : 'false'}" class="${id === activeId ? 'active' : ''}" data-pair="pair-${id}">${esc(label)}</button>`; }).join('')}</div>`;
+}
+const PAIR_ACTIONS = {
+  'pair-benefits': () => openBenefitsSheet(store().state, window.__rakhome && window.__rakhome.ctx),
+  'pair-benefit-list': () => openRemindersSheet('benefit'),
+  'pair-reminders': () => openRemindersSheet('admin'),
+  'pair-season': () => openRemindersSheet('season'),
+  'pair-goals': () => openGoalsSheet(),
+  'pair-decisions': () => openDecisionsSheet(),
+  'pair-notes': () => openNotesSheet('home'),
+  'pair-clinic': () => openNotesSheet('clinic'),
+};
+if (typeof document !== 'undefined') {
+  document.addEventListener('click', (e) => {
+    const b = e.target && e.target.closest ? e.target.closest('[data-pair]') : null;
+    if (!b) return;
+    e.preventDefault(); e.stopPropagation();
+    const fn = PAIR_ACTIONS[b.dataset.pair];
+    if (fn) { try { fn(); } catch (err) { console.error('[rakhome] pair tab', err); } }
+  }, true);
 }
 
 // ── 🔍 기능 찾기 (v1.2.12) — 정적 동작 인덱스: 데이터 검색이 아니라 화면·시트로 바로 가는 목록 ──────────
@@ -95,14 +205,14 @@ const SEARCH_INDEX = [
   { id: 'goals', name: '공동 목표', path: '더보기 › 돈·기한', icon: 'target', kw: ['목표', '저축', '기념일', '적금'], run: () => openGoalsSheet() },
   { id: 'budget', name: '예산·예비비 수정', path: '자산 › 이번 달', icon: 'wallet', kw: ['예산', '예산 수정', '예비비', '생활비', '관리비', '의료비 예비비', '이사 예비비', '4분할'], run: () => { import('./tabs-assets.js').then(m => m.openBudgetEditSheet(store().state)); } },
   // 더보기 — 집·건강
-  { id: 'notes', name: '집 수첩·연락처', path: '더보기 › 집·건강', icon: 'notebook', kw: ['집 수첩', '수첩', '연락처', '비상', '보일러', '메모', '도어락'], run: () => openNotesSheet('home') },
-  { id: 'clinic', name: '진료·복약', path: '더보기 › 집·건강', icon: 'clinic', kw: ['진료', '병원', '복약', '약', '처방', '메모'], run: () => openNotesSheet('clinic') },
-  { id: 'season', name: '계절 점검', path: '더보기 › 집·건강', icon: 'leaf', kw: ['계절', '점검', '체크리스트', '여름', '겨울', '장마'], run: () => openRemindersSheet('season') },
-  { id: 'decisions', name: '큰 구매·결정', path: '더보기 › 집·건강', icon: 'handshake', kw: ['함께 살 것', '살 것', '정하기', '결정', '구매', '살까', '큰'], run: () => openDecisionsSheet() },
-  { id: 'widgets', name: '홈 위젯', path: '더보기 › 집·건강', icon: 'phone', kw: ['위젯', '홈화면', '홈 화면', '미리보기'], run: (ctx) => openWidgetsSheet(ctx) },
-  // 더보기 — 기록·가족
-  { id: 'media', name: '문화·일기장', path: '더보기 › 기록·가족', icon: 'book', kw: ['문화', '게임', '책', '영화', '드라마', '시리즈', '일기', '별점', '다이어리'], run: (ctx) => openMediaDiarySheet(ctx) },
-  { id: 'baby', name: '육아수첩', path: '더보기 › 기록·가족', icon: 'bottle', kw: ['육아', '육아일기', '아기', '성장', '접종', '임신', '출산', '태교'], run: () => { import('./baby.js').then(m => m.openBabyJournalSheet()); } },
+  { id: 'notes', name: '집 수첩·연락처', path: '더보기 › 집·가족', icon: 'notebook', kw: ['집 수첩', '수첩', '연락처', '비상', '보일러', '메모', '도어락'], run: () => openNotesSheet('home') },
+  { id: 'clinic', name: '진료·복약', path: '더보기 › 집·가족', icon: 'clinic', kw: ['진료', '병원', '복약', '약', '처방', '메모'], run: () => openNotesSheet('clinic') },
+  { id: 'season', name: '계절 점검', path: '더보기 › 돈·기한', icon: 'leaf', kw: ['계절', '점검', '체크리스트', '여름', '겨울', '장마'], run: () => openRemindersSheet('season') },
+  { id: 'decisions', name: '큰 구매·결정', path: '더보기 › 돈·기한', icon: 'handshake', kw: ['함께 살 것', '살 것', '정하기', '결정', '구매', '살까', '큰'], run: () => openDecisionsSheet() },
+  { id: 'widgets', name: '홈 위젯', path: '더보기 › 집·가족', icon: 'phone', kw: ['위젯', '홈화면', '홈 화면', '미리보기'], run: (ctx) => openWidgetsSheet(ctx) },
+  // 더보기 — 집·가족 그룹
+  { id: 'records', name: '기록장', path: '더보기 › 집·가족', icon: 'book', kw: ['기록장', '문화', '게임', '영화', '드라마', '책', '공연', '뮤지컬', '일기', '별점', '다이어리', '리뷰'], run: (ctx) => { import('./records.js').then(m => m.openRecordsSheet(ctx)); } },
+  { id: 'baby', name: '육아수첩', path: '더보기 › 집·가족', icon: 'bottle', kw: ['육아', '육아일기', '아기', '성장', '접종', '임신', '출산', '태교'], run: () => { import('./baby.js').then(m => m.openBabyJournalSheet()); } },
   // 설정
   { id: 'settings', name: '설정', path: '상단 ⚙', icon: 'settings', kw: ['설정', '테마', '다크', '다크모드', '색', '잠금', '비번', '비밀번호', 'pin', '알림', '초기화', 'supabase'], run: (ctx) => openSettingsSheet(ctx) },
   { id: 'backup', name: '백업·불러오기', path: '설정 › 백업', icon: 'box', kw: ['백업', '내보내기', '불러오기', '가져오기', '복원', 'json', '이전'], run: (ctx) => { openSettingsSheet(ctx); setTimeout(() => searchScroll('#set-backup-card'), 120); } },
@@ -213,6 +323,7 @@ export async function openBenefitsSheet(state, ctx) {
     const stage = stageFromProfile(st.profile);
     const condSummary = `${Number(bp.households || 2)}인 · ${(bp.region || '지역 미선택').split(' ').pop()} · ${stage.label}`;
     const html = `<div class="stack">
+      ${pairTabsHTML('benefits')}
       <div class="row between wrap">
         <div><span class="badge tone-accent">자료 기준일: ${esc(data.updated_at || '미확인')}</span> ${st.settings.benefits_override ? '<span class="badge tone-ok">최신 자료</span>' : '<span class="badge tone-muted">기본 자료</span>'}</div>
         <div class="row" style="gap:6px">
@@ -408,10 +519,10 @@ function openBenefitDetailSheet(r, bracket) {
 }
 
 // ── 보조 서랍 하위 시트들 ───────────────────────────────
-function simpleListSheet({ title, items, addForm, note, onAdd, onDelete, onToggle }) {
+function simpleListSheet({ title, items, addForm, note, top = '', onAdd, onDelete, onToggle }) {
   openSheet({
     title, wide: true,
-    html: `<div class="stack">${note ? `<div class="small muted">${esc(note)}</div>` : ''}${addForm ? `<div class="card">${addForm}</div>` : ''}<div id="simple-list">${items}</div></div>`,
+    html: `<div class="stack">${top}${note ? `<div class="small muted">${esc(note)}</div>` : ''}${addForm ? `<div class="card">${addForm}</div>` : ''}<div id="simple-list">${items}</div></div>`,
     onMount(sheet) {
       sheet.addEventListener('click', (e) => {
         const add = e.target.closest('[data-sl-add]');
@@ -442,6 +553,7 @@ function openNotesSheet(category = 'home') {
   </div>`;
   simpleListSheet({
     title: isClinic ? '🏥 진료 · 복약 메모' : '📒 집 관리 수첩 · 비상 연락처',
+    top: pairTabsHTML(isClinic ? 'clinic' : 'notes'),
     note: isClinic ? '다음 진료일은 달력 일정으로도 등록해 두세요. 비공개로 둘 의료 내용은 백업 파일에서 빠져요.' : '상세 주소·동호수·비밀번호는 저장하지 않아요. 비상·야간 진료와 특수동물(게코) 응급 병원을 상단에 적어 두세요.',
     addForm: form, items: renderList(),
     onAdd(sheet) {
@@ -519,6 +631,7 @@ function openRemindersSheet(kindFilter) {
   const repaint = (sheet) => { const box = sheet.querySelector('#simple-list'); if (box) box.innerHTML = listHTML(); };
   simpleListSheet({
     title, addForm: form, items: listHTML(),
+    top: pairTabsHTML(kindFilter === 'benefit' ? 'benefit-list' : kindFilter === 'season' ? 'season' : 'reminders'),
     note: kindFilter === 'benefit' ? '금액은 시점·지자체별로 달라질 수 있어요 — 공식 링크로 확인하고 신청 완료만 체크하세요.' : kindFilter === 'season' ? '계절마다 반복 점검 — 체크하면 완료 처리돼요.' : '임박하면 홈 D-day 배지에 표시돼요.',
     onAdd(sheet) {
       const t = textOrNull(sheet.querySelector('#rm-title').value);
@@ -551,7 +664,7 @@ function openDecisionsSheet() {
   </div><button class="btn soft block mt8" type="button" data-sl-add>+ 항목 추가</button>`;
   openSheet({
     title: '🤝 함께 살 것 · 정하기', wide: true,
-    html: `<div class="stack"><div class="small muted">가전·출산용품·이사 조건처럼 큰 항목을 상태 칩으로 같이 정해요.</div><div class="card">${form}</div><div id="simple-list">${listHTML()}</div></div>`,
+    html: `<div class="stack">${pairTabsHTML('decisions')}<div class="small muted">가전·출산용품·이사 조건처럼 큰 항목을 상태 칩으로 같이 정해요.</div><div class="card">${form}</div><div id="simple-list">${listHTML()}</div></div>`,
     onMount(sheet) {
       const repaint = () => { const l = sheet.querySelector('#simple-list'); if (l) l.innerHTML = listHTML(); };
       sheet.addEventListener('click', (e) => {
@@ -591,7 +704,7 @@ function openGoalsSheet() {
   </div><button class="btn soft block mt8" type="button" data-sl-add>+ 목표 추가</button>`;
   openSheet({
     title: '🎯 공동 목표 저축 · 기념일', wide: true,
-    html: `<div class="stack"><div class="card">${form}</div><div id="simple-list">${listHTML()}</div><div class="card tight tiny muted">기념일(결혼기념일·생일)은 캘린더 [+ 일정]에 반복 일정으로 등록해 두면 매년 표시돼요.</div></div>`,
+    html: `<div class="stack">${pairTabsHTML('goals')}<div class="card">${form}</div><div id="simple-list">${listHTML()}</div><div class="card tight tiny muted">기념일(결혼기념일·생일)은 캘린더 [+ 일정]에 반복 일정으로 등록해 두면 매년 표시돼요.</div></div>`,
     onMount(sheet) {
       const repaint = () => { const l = sheet.querySelector('#simple-list'); if (l) l.innerHTML = listHTML(); };
       sheet.addEventListener('click', (e) => {
@@ -1219,198 +1332,6 @@ export const actions = {
   'drawer-goals': () => openGoalsSheet(),
   'drawer-shopping': () => { closeSheet(true); if (window.__rakhome && window.__rakhome.store) { store().state.settings.care_filter = 'shopping'; store().save('care-filter'); window.__rakhome.store.emit('rerender'); } const ev = new CustomEvent('rakhome:tab', { detail: 'care' }); document.querySelector('.nav-btn[data-tab="care"]')?.click(); },
   'open-macro': () => openMacroSheet(),
-  'open-media-diary': (ds, el, e, ctx) => openMediaDiarySheet(ctx),
+  'open-records': (ds, el, e, ctx) => { import('./records.js').then(m => m.openRecordsSheet(ctx)); },
   'open-baby-journal': () => { import('./baby.js').then(m => m.openBabyJournalSheet()); },
-  'media-add': () => openMediaSheet(null),
-  'media-edit': (ds) => openMediaSheet(ds.id),
-  'media-filter': (ds) => { mediaFilterKind = ds.kind; mediaFilterStatus = ds.status || 'all'; openMediaDiarySheet(window.__rakhome.ctx || {}); },
 };
-
-// ── 📚 문화·게임·일기장 (미디어 다이어리) ───────────────────────────────
-// 유형: 게임 / 책 / 시리즈(드라마·시리즈) / 영화 / 콘텐츠 / 일기 · 별점 0.5~5.0 · 장르 태그 · 취향 분석(별점 5건 이상)
-// v1.2.2: 화면에 보이는 이름만 짧게(드라마·시리즈→시리즈, 진행 중→진행, 잠시 멈춤→보류). 저장되는 데이터 값(kind·status)은 그대로다.
-export const MEDIA_KINDS = ['게임', '책', '드라마·시리즈', '영화', '콘텐츠', '일기'];
-export const MEDIA_KIND_LABEL = { '드라마·시리즈': '시리즈' };
-export const MEDIA_STATUS = ['진행 중', '완료', '잠시 멈춤', '위시'];
-export const MEDIA_STATUS_LABEL = { '진행 중': '진행', '완료': '완료', '잠시 멈춤': '보류', '위시': '위시' };
-export function mediaKindLabel(k) { return MEDIA_KIND_LABEL[k] || k; }
-export function mediaStatusLabel(k) { return MEDIA_STATUS_LABEL[k] || k; }
-export const MEDIA_OWNERS = [['me', '이름1'], ['wife', '이름2'], ['shared', '함께']];
-export const MEDIA_TAGS = ['액션/RPG', '힐링', '스릴러/추리', '로맨스', 'SF/판타지', '드라마/일상', '다큐/교양', '자기계발', '코미디'];
-export const MEDIA_RATINGS = [0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5];
-let mediaFilterKind = 'all';
-let mediaFilterStatus = 'all';
-
-// 별점 기록 ≥5건일 때만 취향 요약 활성화 (별점 0·미입력·위시 제외)
-export function analyzeMediaTaste(entries, profile = null) {
-  const rated = (entries || []).filter(e => typeof e.rating === 'number' && e.rating >= 0.5 && e.rating <= 5 && e.status !== '위시');
-  const out = { ready: false, count: rated.length, need: 5 };
-  if (rated.length < 5) return out;
-  const avgOf = arr => Math.round((arr.reduce((a, x) => a + (typeof x === 'number' ? x : x.rating), 0) / arr.length) * 10) / 10;
-  const group = (keyFn) => {
-    const m = {};
-    for (const e of rated) { const k = keyFn(e); if (!k) continue; (m[k] = m[k] || []).push(e.rating); }
-    return Object.entries(m).map(([k, arr]) => ({ key: k, avg: avgOf(arr), n: arr.length })).sort((a, b) => b.avg - a.avg || b.n - a.n);
-  };
-  const tagAgg = {};
-  for (const e of rated) for (const t of (e.tags || [])) (tagAgg[t] = tagAgg[t] || []).push(e.rating);
-  const topTags = Object.entries(tagAgg).map(([tag, arr]) => ({ tag, avg: avgOf(arr), n: arr.length }))
-    .sort((a, b) => (b.n >= 2) - (a.n >= 2) || b.avg - a.avg || b.n - a.n).slice(0, 3);
-  const topWorks = rated.slice().sort((a, b) => b.rating - a.rating).slice(0, 3).map(e => ({ id: e.id, title: e.title, kind: e.kind, rating: e.rating }));
-  const ownerTags = (owner) => {
-    const s = new Set();
-    for (const e of rated) if (e.rating >= 4 && (e.owner === owner || e.owner === 'shared')) for (const t of (e.tags || [])) s.add(t);
-    return s;
-  };
-  const meSet = ownerTags('me'), wifeSet = ownerTags('wife');
-  const coupleOverlap = Array.from(meSet).filter(t => wifeSet.has(t));
-  out.ready = true;
-  out.avg = avgOf(rated);
-  out.byKind = group(e => e.kind);
-  out.byOwner = group(e => (e.owner === 'shared' ? '함께' : memberName(profile, e.owner)));
-  out.topTags = topTags;
-  out.topWorks = topWorks;
-  out.coupleOverlap = coupleOverlap;
-  return out;
-}
-
-function mediaRatingText(r) { return typeof r === 'number' && r >= 0.5 ? `★ ${Number.isInteger(r) ? r.toFixed(1) : r}` : '별점 미입력'; }
-
-export function openMediaDiarySheet(ctx) {
-  const paint = (sheet) => {
-    const st = store().state;
-    const list = st.media_diary || [];
-    const taste = analyzeMediaTaste(list, store().state.profile);
-    const filtered = list.filter(e => (mediaFilterKind === 'all' || e.kind === mediaFilterKind) && (mediaFilterStatus === 'all' || e.status === mediaFilterStatus))
-      .sort((a, b) => (b.updated_at || b.created_at || '').localeCompare(a.updated_at || a.created_at || ''));
-    const tasteHtml = taste.ready ? `<div class="card soft tight">
-        <div class="small bold">🎯 우리 취향 요약 <span class="tiny muted">(별점 ${taste.count}건 기준 · 평균 ${taste.avg})</span></div>
-        <div class="row wrap mt4" style="gap:4px">${taste.byKind.slice(0, 6).map(x => `<span class="badge tone-muted">${esc(mediaKindLabel(x.key))} ${x.avg} <span class="tiny">(${x.n}건)</span></span>`).join('')}</div>
-        <div class="row wrap mt4" style="gap:4px">${taste.byOwner.map(x => `<span class="badge tone-accent">${esc(x.key)} ${x.avg}</span>`).join('')}</div>
-        <div class="tiny muted mt4">선호 태그 TOP3: ${taste.topTags.length ? taste.topTags.map(x => `<b>${esc(x.tag)}</b> ${x.avg}`).join(' · ') : '태그 기록 없음'}</div>
-        <div class="tiny muted mt4">최고 평점 TOP3: ${taste.topWorks.map(x => `${esc(x.title)}(${x.rating})`).join(' · ')}</div>
-        <div class="tiny muted mt4">부부 취향 겹침(둘 다 4.0↑): ${taste.coupleOverlap.length ? taste.coupleOverlap.map(esc).join(', ') : '아직 없음'}</div>
-      </div>` : `<div class="card tight tiny muted md-taste-line">🎯 취향 분석: 별점 ${taste.count}/${taste.need}건 — ${taste.need}건부터 열림</div>`;
-    const html = `<div class="stack md-keep">
-      <div class="md-top">
-        <div class="grow" style="min-width:0">${tasteHtml}</div>
-        <button type="button" class="btn primary sq media-add-btn" data-act="media-add">+ 기록 추가</button>
-      </div>
-      <div class="chip-row chip-scroll media-chips" data-media-chips="kind">${['all', ...MEDIA_KINDS].map(k => `<button type="button" class="chip${mediaFilterKind === k ? ' active' : ''}" data-act="media-filter" data-kind="${esc(k)}" data-status="${esc(mediaFilterStatus)}">${k === 'all' ? '전체' : esc(mediaKindLabel(k))}</button>`).join('')}</div>
-      <div class="chip-row chip-scroll media-chips" data-media-chips="status">${['all', ...MEDIA_STATUS].map(k => `<button type="button" class="chip${mediaFilterStatus === k ? ' active' : ''}" data-act="media-filter" data-kind="${esc(mediaFilterKind)}" data-status="${esc(k)}">${k === 'all' ? '전체' : esc(mediaStatusLabel(k))}</button>`).join('')}</div>
-      <div class="stack">${filtered.map(e => `<button type="button" class="card tight" style="text-align:left;width:100%" data-act="media-edit" data-id="${esc(e.id)}">
-        <div class="row between wrap" style="gap:6px"><span class="bold small">${esc(e.title)}</span><span class="row" style="gap:4px"><span class="badge tone-accent">${esc(mediaKindLabel(e.kind))}</span><span class="badge tone-muted">${esc((MEDIA_OWNERS.find(o => o[0] === e.owner) || [0, '함께'])[1])}</span><span class="badge tone-${e.status === '완료' ? 'ok' : e.status === '진행 중' ? 'accent' : 'muted'}">${esc(mediaStatusLabel(e.status))}</span></span></div>
-        <div class="tiny muted mt4">${e.start_date ? '시작 ' + esc(e.start_date) : '시작일 —'}${e.end_date ? ' · 종료 ' + esc(e.end_date) : ''} · ${esc(mediaRatingText(e.rating))}${e.progress_note ? ' · ' + esc(e.progress_note) : ''}</div>
-        ${(e.tags || []).length ? `<div class="row wrap mt4" style="gap:3px">${e.tags.map(t => `<span class="badge tone-muted">#${esc(t)}</span>`).join('')}</div>` : ''}
-        ${e.review ? `<div class="tiny mt4" style="color:var(--text);white-space:pre-wrap">${esc(e.review.slice(0, 120))}${e.review.length > 120 ? '…' : ''}</div>` : ''}
-      </button>`).join('') || '<div class="empty">기록이 없어요 — [+ 기록 추가]로 게임·책·시리즈·영화·일기를 남겨 보세요</div>'}</div>
-      <div class="tiny muted">부부 공유 기록이에요. 별점 0.5~5.0(0.5 단위) · 장르 태그 · 후기·독서록·일기를 자유롭게 적을 수 있어요.</div>
-    </div>`;
-    sheet.querySelector('.sheet-body').innerHTML = html;
-  };
-  openSheet({
-    title: '📚 문화·게임·일기장', html: '', wide: true, id: 'media-sheet',
-    onMount(sheet) {
-      paint(sheet);
-      sheet.addEventListener('click', (ev) => {
-        const k = ev.target.closest('[data-act="media-filter"]');
-        if (k) { mediaFilterKind = k.dataset.kind; mediaFilterStatus = k.dataset.status || 'all'; paint(sheet); return; }
-        const add = ev.target.closest('[data-act="media-add"]'); if (add) { openMediaSheet(null); return; }
-        const ed = ev.target.closest('[data-act="media-edit"]'); if (ed) { openMediaSheet(ed.dataset.id); return; }
-      });
-    },
-  });
-}
-
-function openMediaSheet(id) {
-  let draft = null;
-  let customTag = '';
-  let tagOpen = false;
-  const existing = id ? (store().state.media_diary || []).find(x => x.id === id) : null;
-  draft = existing ? JSON.parse(JSON.stringify(existing)) : { id: null, kind: '게임', title: '', owner: 'shared', status: '진행 중', start_date: todayKST(), end_date: null, progress_note: null, rating: 0, tags: [], review: null, diary: null };
-  draft.tags = Array.isArray(draft.tags) ? draft.tags : [];
-  const allTags = () => Array.from(new Set([...MEDIA_TAGS, ...draft.tags]));
-  const paint = (sheet) => {
-    const isDiary = draft.kind === '일기';
-    const html = `<div class="stack">
-      <div class="form-grid">
-        <div class="field"><label for="md-kind">유형</label><select class="input" id="md-kind">${MEDIA_KINDS.map(k => `<option value="${esc(k)}"${draft.kind === k ? ' selected' : ''}>${esc(mediaKindLabel(k))}</option>`).join('')}</select></div>
-        <div class="field"><label for="md-status">상태</label><select class="input" id="md-status">${MEDIA_STATUS.map(k => `<option value="${esc(k)}"${draft.status === k ? ' selected' : ''}>${esc(mediaStatusLabel(k))}</option>`).join('')}</select></div>
-        <div class="field full"><label for="md-title">${isDiary ? '제목 (일기 제목)' : '제목'}</label><input class="input" id="md-title" value="${esc(draft.title || '')}" placeholder="${isDiary ? '예: 12월 20일 일기' : '예: 제목'}"></div>
-        <div class="field"><label for="md-owner">기록자</label><select class="input" id="md-owner">${MEDIA_OWNERS.map(([v, l]) => `<option value="${v}"${draft.owner === v ? ' selected' : ''}>${esc(v === 'shared' ? l : memberName(store().state.profile, v))}</option>`).join('')}</select></div>
-        <div class="field"><label for="md-prog">진행 메모</label><input class="input" id="md-prog" value="${esc(draft.progress_note || '')}" placeholder="예: 5화 · 120쪽"></div>
-        <div class="field"><label for="md-start">시작일</label>${dateInputHTML('md-start', draft.start_date || '', { label: '시작일' })}</div>
-        <div class="field"><label for="md-end">종료일</label>${dateInputHTML('md-end', draft.end_date || '', { label: '종료일' })}</div>
-      </div>
-      <div class="card tight">
-        <div class="row between"><span class="small bold">별점</span><span class="small bold num" id="md-rating-val">${Number(draft.rating) > 0 ? `★ ${Number(draft.rating).toFixed(1)}` : '미입력'}</span></div>
-        <div class="rating-wrap mt4">
-          <div class="rating-stars" id="md-stars" aria-hidden="true">${[1, 2, 3, 4, 5].map(i => `<span class="star"><i class="star-bg">★</i><i class="star-fg" style="width:${Math.max(0, Math.min(1, Number(draft.rating || 0) - (i - 1))) * 100}%">★</i></span>`).join('')}</div>
-          <input type="range" class="rating-range" id="md-rating" min="0" max="5" step="0.5" value="${Number(draft.rating) || 0}" aria-label="별점 (0.5 단위)">
-          <div class="row between"><span class="tiny muted">0.5 단위</span><button type="button" class="link-btn" data-md-rating-clear>지우기</button></div>
-        </div>
-      </div>
-      ${isDiary ? '' : `<details class="card tight basis-details" id="md-tag-details" ${tagOpen ? 'open' : ''}>
-        <summary class="basis-summary"><span class="small bold">장르·분위기 태그</span><span class="basis-line tiny muted">${draft.tags.length ? esc(draft.tags.join(', ')) : '없음'}</span><span class="basis-more">선택</span></summary>
-        <div class="chip-row mt8">${allTags().map(t => `<button type="button" class="chip${draft.tags.includes(t) ? ' active' : ''}" data-md-tag="${esc(t)}" style="min-height:44px">${esc(t)}</button>`).join('')}</div>
-        <div class="row mt4" style="gap:6px"><input class="input grow" id="md-custom-tag" placeholder="직접 추가 (예: 공포·퍼즐)" value="${esc(customTag)}"><button type="button" class="btn ghost sq" data-md-addtag>태그 추가</button></div>
-      </details>`}
-      <div class="field"><label for="md-review">${isDiary ? '일기 내용' : '상세 후기 · 독서록'}</label><textarea class="input" id="md-review" rows="5" placeholder="${isDiary ? '오늘 있었던 일·생각을 자유롭게' : '좋았던 점·아쉬운 점·기억하고 싶은 장면·인용구'}">${esc(draft.review || '')}</textarea></div>
-      <div class="row wrap" style="gap:6px">
-        <button type="button" class="btn primary grow" data-md-save>저장</button>
-        ${draft.id ? '<button type="button" class="btn danger sq" data-md-del>삭제</button>' : ''}
-      </div>
-    </div>`;
-    sheet.querySelector('.sheet-body').innerHTML = html;
-    sheet.querySelector('.sheet-title').textContent = draft.id ? '기록 수정' : '기록 추가';
-  };
-  const collect = (sheet) => {
-    const q = s => sheet.querySelector(s);
-    draft.kind = q('#md-kind').value; draft.status = q('#md-status').value;
-    draft.title = (q('#md-title').value || '').trim();
-    draft.owner = q('#md-owner').value;
-    draft.progress_note = textOrNull(q('#md-prog').value);
-    draft.start_date = textOrNull(q('#md-start').value); draft.end_date = textOrNull(q('#md-end').value);
-    draft.review = textOrNull(q('#md-review').value);
-  };
-  openSheet({
-    title: draft.id ? '기록 수정' : '기록 추가', html: '', wide: true, id: 'media-edit-sheet',
-    onMount(sheet) {
-      paint(sheet);
-      const paintRating = () => {
-        const r = Number(draft.rating) || 0;
-        const val = sheet.querySelector('#md-rating-val');
-        if (val) val.textContent = r > 0 ? `★ ${r.toFixed(1)}` : '미입력';
-        sheet.querySelectorAll('#md-stars .star-fg').forEach((el, i) => { el.style.width = `${Math.max(0, Math.min(1, r - i)) * 100}%`; });
-        const rng = sheet.querySelector('#md-rating'); if (rng && Number(rng.value) !== r) rng.value = String(r);
-      };
-      sheet.addEventListener('toggle', (e) => { if (e.target && e.target.id === 'md-tag-details') tagOpen = e.target.open; }, true);
-      sheet.addEventListener('change', (e) => { if (e.target.id === 'md-kind') { collect(sheet); paint(sheet); } });
-      sheet.addEventListener('input', (e) => {
-        if (e.target.id === 'md-custom-tag') customTag = e.target.value;
-        else if (e.target.id === 'md-rating') { draft.rating = Number(e.target.value); paintRating(); }
-      });
-      sheet.addEventListener('click', (e) => {
-        const t = e.target;
-        const rc = t.closest('[data-md-rating-clear]'); if (rc) { collect(sheet); draft.rating = 0; paint(sheet); return; }
-        const tg = t.closest('[data-md-tag]'); if (tg) { collect(sheet); const v = tg.dataset.mdTag; draft.tags = draft.tags.includes(v) ? draft.tags.filter(x => x !== v) : [...draft.tags, v]; paint(sheet); return; }
-        if (t.closest('[data-md-addtag]')) { collect(sheet); const v = (sheet.querySelector('#md-custom-tag').value || '').trim(); if (v && !draft.tags.includes(v)) { draft.tags.push(v); } customTag = ''; paint(sheet); return; }
-        if (t.closest('[data-md-save]')) {
-          collect(sheet);
-          if (!draft.title) { toast('제목을 입력해 주세요'); return; }
-          const st = store();
-          st.state.media_diary = st.state.media_diary || [];
-          const now = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 16);
-          if (draft.id) { const i = st.state.media_diary.findIndex(x => x.id === draft.id); if (i >= 0) st.state.media_diary[i] = { ...st.state.media_diary[i], ...draft, updated_at: now }; }
-          else { st.state.media_diary.push({ ...draft, id: uid('md'), created_at: now, updated_at: now }); }
-          st.save('media-save'); closeSheet(true); toast(draft.kind === '일기' ? '일기 저장 완료' : '기록 저장 완료'); return;
-        }
-        if (t.closest('[data-md-del]')) {
-          const st = store();
-          st.state.media_diary = (st.state.media_diary || []).filter(x => x.id !== draft.id);
-          st.save('media-del'); closeSheet(true); toast('기록을 삭제했어요'); return;
-        }
-      });
-    },
-  });
-}

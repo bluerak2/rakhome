@@ -5,10 +5,16 @@ import { APP_VERSION, todayKST, nowKST, currentMonthKST, uid } from './util.js';
 
 export const STORAGE_KEY = 'rakhome_v1_state';
 export const LAST_BACKUP_KEY = 'rakhome_v1_last_backup';
+// v1.2.26 상태 스키마 가드 — 새 필드(culture_* · schema_version)를 모르는 구버전 앱/PWA가
+// 이 문서를 덮어쓰지 못하도록 버전을 기록하고, 더 새로운 버전의 문서는 읽기 전용으로 보존한다.
+export const STATE_SCHEMA_VERSION = 2;
+export function stateSchemaVersion(st) { return Number(st && st.schema_version) || 1; }
+export function isNewerSchema(st) { return stateSchemaVersion(st) > STATE_SCHEMA_VERSION; }
 
 export function freshState() {
   return {
     schema: 'rakhome-state-v1',
+    schema_version: STATE_SCHEMA_VERSION,
     version: APP_VERSION,
     meta: { created_at: nowKST(), updated_at: nowKST(), seed_loaded: false, seed_label: null },
     settings: {
@@ -28,6 +34,8 @@ export function freshState() {
       show_cycle_layer: true,   // 캘린더 생리·주기 레이어 (부부 공유 기본 표시 ON · 화면 토글 가능)
       show_cycle_home: true,    // 홈 생리·주기 요약 기본 표시 ON
       stock_mask_accounts: false, // v1.2.1: 비공개 앱 화면에서 투자 계좌번호는 기본 전체 표시(false=전체, true=가림)
+      records_author: null, // v1.2.26: 기록장 작성자 기본값(이 기기에서 마지막에 고른 이름) — 첫 기록 때 반드시 고르게 하고, 고른 뒤 이 기기에 기억('me' | 'wife')
+      drawer_pinned: ['records', 'benefits', 'notes'], // v1.2.26: 더보기 상단 '자주 쓰는 것' 3칸
       notify_prefs: { care: true, payment: true, schedule: true, evening: false }, // v1.2.1: 항목별 알림 기본값 (v1.2.16: 냉장고 알림 제거 · 기존 저장값은 보존·무시)
       onboarded: false,
     },
@@ -62,7 +70,11 @@ export function freshState() {
     banchan: { persons: 2, days: 7, heat: 'induction', current: null, history: [] }, // v1.2.16: 냉장고·반찬 기능 제거 — 기존 백업·동기화 호환용 자리(화면·집계 미사용)
     stock_snapshots: [],
     supplements: { me: [], wife: [] },
-    media_diary: [],
+    media_diary: [], // v1.2.26: 기록장(culture_entries·culture_diary)으로 이전 — 기존 값은 1회 변환 후 보존(미사용)
+    // v1.2.26 「기록장」 — 부부 공개 기록(문화) · 일기 · 사진 자산 메타(IndexedDB/Storage 참조)
+    culture_entries: [],
+    culture_diary: [],
+    culture_assets: [],
     baby_journal: { baby: { name: null, due_date: null, birth_date: null, memo: null }, diaries: [], growth: [], quick_logs: [], vaccines: [], guide_check: [] },
     subscriptions: {},
     categories: defaultCategories(),
@@ -135,11 +147,46 @@ function isEmptyTemplate(st) {
 }
 
 // 누락 키를 기본값으로 보완 (스키마 진화 대비)
+// v1.2.26: 예전 media_diary(옛 미디어 다이어리) 항목을 기록장 스키마로 1회 변환한다.
+//  · 현재 사용자 백업의 media_diary는 0건이지만, 혹시 값이 있으면 잃지 않고 culture_entries/culture_diary로 옮긴다.
+export function migrateMediaDiary(state) {
+  const legacy = Array.isArray(state.media_diary) ? state.media_diary : [];
+  if (!legacy.length) { state.media_diary = []; return 0; }
+  const kindMap = { '게임': 'game', '책': 'book', '드라마·시리즈': 'drama', '드라마': 'drama', '영화': 'movie', '콘텐츠': 'game', '공연': 'show', '공연·뮤지컬': 'show', '뮤지컬': 'show' };
+  const statusMap = { '진행 중': 'doing', '완료': 'done', '잠시 멈춤': 'paused', '위시': 'wish' };
+  let n = 0;
+  for (const e of legacy) {
+    if (!e || !e.title) continue;
+    const owner = e.owner === 'wife' ? 'wife' : 'me';
+    const created = e.created_at || nowKST(), updated = e.updated_at || created;
+    if (e.kind === '일기') {
+      state.culture_diary.push({ id: uid('cd'), title: e.title, date: e.start_date || String(created).slice(0, 10) || todayKST(), body: e.review || null, photos: [], author: owner, visibility: 'shared', created_at: created, updated_at: updated, legacy_id: e.id || null });
+      n++; continue;
+    }
+    const kind = kindMap[e.kind] || 'game';
+    const period = kind === 'game' || kind === 'drama' || kind === 'book';
+    state.culture_entries.push({
+      id: uid('cul'), kind, subtype: kind === 'show' ? '공연' : null, title: String(e.title), author: owner, visibility: 'shared',
+      status: statusMap[e.status] || (e.end_date ? 'done' : 'doing'), rating: Number(e.rating) || 0, review: e.review || null,
+      tags: Array.isArray(e.tags) ? e.tags : [], started_at: period ? (e.start_date || null) : null, finished_at: period ? (e.end_date || null) : null,
+      watched_at: period ? null : (e.end_date || e.start_date || null), watched_time: null, venue: null,
+      progress_note: e.progress_note || null, session_no: 1, content_key: null, meta: {}, cover: null, shots: [],
+      created_at: created, updated_at: updated, legacy_id: e.id || null,
+    });
+    n++;
+  }
+  state.media_diary = [];
+  return n;
+}
+
 export function normalizeState(raw) {
   const base = freshState();
   if (!isObj(raw)) return base;
   const out = { ...base, ...raw };
+  const rawVer = Number(raw.schema_version) || 1;
+  out.schema_version = Math.max(STATE_SCHEMA_VERSION, rawVer);
   out.meta = { ...base.meta, ...(raw.meta || {}) };
+  if (rawVer > STATE_SCHEMA_VERSION) out.meta.schema_newer = true; else delete out.meta.schema_newer; // 더 새로운 스키마의 문서는 읽기 전용으로 보존
   out.settings = { ...base.settings, ...(raw.settings || {}) };
   out.settings.notify_prefs = { ...base.settings.notify_prefs, ...((raw.settings || {}).notify_prefs || {}) };
   // v1.2.15: 소모품 탭 제거 — 예전에 저장된 케어 탭 선택값('stock' 등)은 '가전'으로 안전하게 옮긴다
@@ -155,6 +202,10 @@ export function normalizeState(raw) {
   out.stock_snapshots = Array.isArray(raw.stock_snapshots) ? raw.stock_snapshots : [];
   out.supplements = { me: Array.isArray((raw.supplements || {}).me) ? raw.supplements.me : [], wife: Array.isArray((raw.supplements || {}).wife) ? raw.supplements.wife : [] };
   out.media_diary = Array.isArray(raw.media_diary) ? raw.media_diary : [];
+  if (!Array.isArray(out.culture_entries)) out.culture_entries = [];
+  if (!Array.isArray(out.culture_diary)) out.culture_diary = [];
+  if (!Array.isArray(out.culture_assets)) out.culture_assets = [];
+  try { migrateMediaDiary(out); } catch (e) { console.warn('[rakhome] media_diary migrate failed', e); }
   out.baby_journal = { ...base.baby_journal, ...(raw.baby_journal || {}) };
   out.baby_journal.baby = { ...base.baby_journal.baby, ...((raw.baby_journal || {}).baby || {}) };
   for (const k of ['diaries', 'growth', 'quick_logs', 'vaccines', 'guide_check']) if (!Array.isArray(out.baby_journal[k])) out.baby_journal[k] = [];
@@ -212,6 +263,11 @@ export const store = {
   emit(reason) { for (const fn of this.listeners) { try { fn(this.state, reason); } catch (e) { console.error(e); } } },
 
   save(reason = 'save') {
+    // v1.2.26 스키마 가드: 더 새로운 버전의 스키마로 저장된 문서는 덮어쓰지 않는다(구버전 앱의 필드 유실 방지)
+    if (isNewerSchema(this.state)) {
+      try { window.dispatchEvent(new CustomEvent('rakhome-schema-newer')); } catch (e) {}
+      return false;
+    }
     this.state.meta.updated_at = nowKST();
     this.state.settings.calendar_month = this.state.settings.calendar_month || currentMonthKST();
     const ok = saveLS(this.state);
@@ -237,7 +293,7 @@ export const store = {
       clone.settings.supabase.anon_key = clone.settings.supabase.anon_key ? '***' : '';
     }
     return {
-      schema: 'rakhome-backup-v1', app: '락홈', version: APP_VERSION,
+      schema: 'rakhome-backup-v1', schema_version: STATE_SCHEMA_VERSION, app: '락홈', version: APP_VERSION,
       exported_at: nowKST(), include_sensitive: !!includeSensitive, state: clone,
     };
   },
@@ -247,6 +303,8 @@ export const store = {
     if (!isObj(obj)) throw new Error('JSON 형식이 올바르지 않아요');
     const src = isObj(obj.state) ? obj.state : (isObj(obj.data) ? obj.data : obj);
     if (!isObj(src)) throw new Error('JSON 형식이 올바르지 않아요');
+    const incomingVer = Math.max(Number(obj.schema_version) || 1, Number(src.schema_version) || 1);
+    if (incomingVer > STATE_SCHEMA_VERSION) throw new Error('이 백업은 더 새로운 버전의 락홈에서 만든 파일이에요 — 앱을 먼저 업데이트해 주세요');
     if (mode !== 'merge' && !isObj(src.settings) && !isObj(src.profile) && !Array.isArray(src.recurring)) throw new Error('락홈 데이터가 아니에요');
     const incoming = normalizeState(src);
     if (mode === 'merge') {

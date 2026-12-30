@@ -1,5 +1,9 @@
 // 폴라로이드 감성 사진 카드 — 오프라인 Canvas 렌더/PNG 내보내기 (외부 라이브러리·업로드 없음)
+// v1.2.26: 실제 인화지 질감 — js/polaroid-theme.js 의 POLAROID 상수(화면 CSS .po-* 와 동일 값)로
+//   따뜻한 아이보리 매트 그라데이션 + 종이 grain + 3겹 바깥 그림자 + 가장자리 하이라이트 + 사진 안쪽 inset
+//   + 클래식 하단 여백(사진 높이의 26%) + 마루부리 캡션 + 기존 주황 날짜 스탬프(보존).
 import { saveBase64Native, nativeSaveMessage } from './util.js';
+import { POLAROID, polaroidDateText, polaroidStampText } from './polaroid-theme.js';
 
 export function loadImage(src) {
   return new Promise((res, rej) => {
@@ -23,63 +27,177 @@ function wrapLines(ctx, text, maxWidth) {
   return out;
 }
 
-const FONT = '"Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", sans-serif';
+function roundRectPath(ctx, x, y, w, h, r) {
+  const rr = Math.max(0, Math.min(r, w / 2, h / 2));
+  ctx.beginPath();
+  ctx.moveTo(x + rr, y);
+  ctx.arcTo(x + w, y, x + w, y + h, rr);
+  ctx.arcTo(x + w, y + h, x, y + h, rr);
+  ctx.arcTo(x, y + h, x, y, rr);
+  ctx.arcTo(x, y, x + w, y, rr);
+  ctx.closePath();
+}
 
-// photoSrc(정사각 크롭 권장) → 폴라로이드 캔버스(흰 프레임 + 사진 + 캡션 + 선택 날짜/시간 스탬프)
-// 캡션(최대 3줄)·일기(최대 4줄) 길이에 맞춰 캔버스 높이가 늘어난다(무음 잘림 최소화).
+// photoSrc(정사각 크롭 권장) → 폴라로이드 캔버스(인화지 프레임 + 사진 + 캡션 + 선택 날짜/시간 스탬프 + 그림자 여백)
 export async function renderPolaroid(photoSrc, { title = '', note = '', date = '', time = '', stamp = true, width = 1080 } = {}) {
   const img = await loadImage(photoSrc);
-  const pad = Math.round(width * 0.058);
-  const photoSize = width - pad * 2;
-  const maxW = photoSize - Math.round(width * 0.024);
-  const fsTitle = Math.round(width * 0.062);
-  const fsNote = Math.round(width * 0.04);
-  // 줄 수 측정(측정용 캔버스)
+  const s = width / POLAROID.refWidth; // 372px 설계 기준 → 실제 폭 배율
+  const fsTitle = Math.round(POLAROID.titlePx * s);
+  const fsDate = Math.round(POLAROID.datePx * s);
+  const fsNote = Math.round(POLAROID.notePx * s);
+  try { if (typeof document !== 'undefined' && document.fonts && document.fonts.load) await document.fonts.load(`700 ${fsTitle}px "MaruBuri"`); } catch (e) {}
+
+  const margin = Math.round(18 * s);           // 그림자가 들어갈 바깥 여백
+  const cardW = width - margin * 2;
+  const pad = Math.round(POLAROID.pad * s);    // 좌·우·상 16px(372 기준)
+  const photoSize = cardW - pad * 2;
+  const maxW = photoSize - Math.round(8 * s);
+  const capGap = Math.round(14 * s);
+  const dateGap = Math.round(6 * s);
+  const capPad = Math.round(12 * s);
+
   const mctx = document.createElement('canvas').getContext('2d');
-  mctx.font = `800 ${fsTitle}px ${FONT}`;
+  mctx.font = `700 ${fsTitle}px ${POLAROID.titleFont}`;
   const titleLines = title ? wrapLines(mctx, title, maxW).slice(0, 3) : [];
-  mctx.font = `600 ${fsNote}px ${FONT}`;
+  mctx.font = `600 ${fsNote}px ${POLAROID.bodyFont}`;
   const noteLines = note ? wrapLines(mctx, note, maxW).slice(0, 4) : [];
-  const capNeed = Math.round(width * 0.05) + titleLines.length * fsTitle * 1.22 + noteLines.length * fsNote * 1.3 + Math.round(width * 0.055);
-  const captionH = Math.max(Math.round(width * 0.27), capNeed);
-  const height = pad + photoSize + captionH;
+  const dateLine = polaroidDateText(date, time);
+
+  let capNeed = capGap + capPad;
+  if (titleLines.length) capNeed += titleLines.length * fsTitle * 1.22;
+  if (noteLines.length) capNeed += noteLines.length * fsNote * 1.34 + Math.round(4 * s);
+  if (dateLine) capNeed += fsDate * 1.5 + dateGap;
+  const captionH = Math.max(Math.round(photoSize * POLAROID.bottomRatio), Math.round(capNeed));
+  const cardH = pad + photoSize + captionH;
+  const height = margin * 2 + cardH;
+
   const canvas = document.createElement('canvas');
   canvas.width = width; canvas.height = height;
   const ctx = canvas.getContext('2d');
-  // 종이 프레임
-  ctx.fillStyle = '#FFFDF7'; ctx.fillRect(0, 0, width, height);
-  ctx.strokeStyle = 'rgba(0,0,0,.06)'; ctx.lineWidth = 2; ctx.strokeRect(1, 1, width - 2, height - 2);
-  // 사진 영역(정사각 중앙 크롭)
-  ctx.fillStyle = '#E9E7E0'; ctx.fillRect(pad, pad, photoSize, photoSize);
+  const cX = margin, cY = margin;
+
+  // 배경(내보내기 PNG는 투명이 아니다) — 인화지가 놓인 따뜻한 종이 바탕 위에 그림자가 보이도록
+  ctx.fillStyle = '#EFEAE0'; ctx.fillRect(0, 0, width, height);
+
+  // 바깥 그림자 3겹
+  const cardR = Math.round(POLAROID.radius * s);
+  for (const sh of POLAROID.shadowLayers) {
+    ctx.save();
+    ctx.shadowColor = `rgba(${sh.rgb},${sh.a})`;
+    ctx.shadowOffsetX = 0; ctx.shadowOffsetY = Math.round(sh.oy * s); ctx.shadowBlur = Math.round(sh.blur * s);
+    ctx.fillStyle = '#F7F0E0';
+    roundRectPath(ctx, cX, cY, cardW, cardH, cardR); ctx.fill();
+    ctx.restore();
+  }
+
+  // 프레임 바탕: linear-gradient(162deg, #FDF9EF 0%, #F7F0E0 46%, #EDE3CD 100%)
+  const ang = (POLAROID.bgAngle - 90) * Math.PI / 180;
+  const dx = Math.sin(ang), dy = -Math.cos(ang);
+  const ccx = cX + cardW / 2, ccy = cY + cardH / 2;
+  const half = (Math.abs(dx) * cardW + Math.abs(dy) * cardH) / 2;
+  const grad = ctx.createLinearGradient(ccx - dx * half, ccy - dy * half, ccx + dx * half, ccy + dy * half);
+  POLAROID.bg.forEach((c, i) => grad.addColorStop(POLAROID.bgStops[i], c));
+  ctx.save();
+  roundRectPath(ctx, cX, cY, cardW, cardH, cardR);
+  ctx.fillStyle = grad; ctx.fill(); ctx.clip();
+
+  // 종이 grain (fractal noise · rgb(92,76,51) · 알파 0.14 · multiply)
+  try {
+    const gN = 128;
+    const noise = document.createElement('canvas'); noise.width = gN; noise.height = gN;
+    const nctx = noise.getContext('2d');
+    const nimg = nctx.createImageData(gN, gN);
+    const [gr, gg, gb] = POLAROID.grainRGB.split(',').map(Number);
+    for (let i = 0; i < nimg.data.length; i += 4) {
+      const v = Math.random();
+      nimg.data[i] = gr; nimg.data[i + 1] = gg; nimg.data[i + 2] = gb;
+      nimg.data[i + 3] = Math.round(v * v * 255 * POLAROID.grainAlpha * 0.45);
+    }
+    nctx.putImageData(nimg, 0, 0);
+    const pat = ctx.createPattern(noise, 'repeat');
+    // CSS background-size(180px)·카드 폭 비율처럼 노이즈를 키워 1px 모래알이 아닌 은은한 종이 결로 보이게
+    try { if (pat && pat.setTransform && typeof DOMMatrix === 'function') pat.setTransform(new DOMMatrix().scale(3.2, 3.2)); } catch (e0) {}
+    ctx.save(); ctx.globalCompositeOperation = 'multiply'; ctx.fillStyle = pat; ctx.fillRect(cX, cY, cardW, cardH); ctx.restore();
+  } catch (e) { /* grain 생략 */ }
+  ctx.restore();
+
+  // 가장자리 1px 하이라이트 + 얇은 테두리
+  //  v1.2.26(검수 반영): 위·왼쪽 하이라이트가 또렷한 직선으로 보이지 않도록 둥근 카드로 클립하고 알파를 낮춘다
+  ctx.save();
+  const edge = Math.max(1, Math.round(s));
+  roundRectPath(ctx, cX + edge / 2, cY + edge / 2, cardW - edge, cardH - edge, cardR);
+  ctx.lineWidth = edge; ctx.strokeStyle = POLAROID.edgeBorder; ctx.stroke();
+  ctx.save();
+  roundRectPath(ctx, cX + edge / 2, cY + edge / 2, cardW - edge, cardH - edge, cardR);
+  ctx.clip();
+  ctx.globalAlpha = 0.5;
+  ctx.beginPath();
+  ctx.moveTo(cX + edge, cY + edge / 2 + edge * 0.4); ctx.lineTo(cX + cardW - edge, cY + edge / 2 + edge * 0.4);
+  ctx.lineWidth = edge * 0.8; ctx.strokeStyle = POLAROID.edgeTop; ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(cX + edge / 2 + edge * 0.4, cY + edge); ctx.lineTo(cX + edge / 2 + edge * 0.4, cY + cardH - edge);
+  ctx.lineWidth = edge * 0.8; ctx.strokeStyle = POLAROID.edgeLeft; ctx.stroke();
+  ctx.restore();
+  ctx.restore();
+
+  // 사진 영역(정사각 중앙 크롭) + 안쪽 inset shadow
+  const px = cX + pad, py = cY + pad;
+  const photoR = Math.max(1, Math.round(POLAROID.photoRadius * s));
+  ctx.save();
+  roundRectPath(ctx, px, py, photoSize, photoSize, photoR); ctx.clip();
+  ctx.fillStyle = '#E9E7E0'; ctx.fillRect(px, py, photoSize, photoSize);
   const side = Math.min(img.width, img.height);
-  ctx.drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, pad, pad, photoSize, photoSize);
-  // 날짜·시간 스탬프 (필름 카메라 감성 주황 글씨)
+  ctx.drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, px, py, photoSize, photoSize);
+  // inset 0 3px 7px rgba(20,12,0,.38) — 위쪽 어두운 안쪽 그림자
+  const insetH = Math.round(7 * s * 2.2);
+  const gTop = ctx.createLinearGradient(0, py, 0, py + insetH);
+  gTop.addColorStop(0, 'rgba(20,12,0,.38)'); gTop.addColorStop(1, 'rgba(20,12,0,0)');
+  ctx.fillStyle = gTop; ctx.fillRect(px, py, photoSize, insetH);
+  // inset 0 -1px 3px rgba(0,0,0,.18) — 아래쪽 은은한 그림자
+  const botH = Math.round(3 * s);
+  const gBot = ctx.createLinearGradient(0, py + photoSize - botH, 0, py + photoSize);
+  gBot.addColorStop(0, 'rgba(0,0,0,0)'); gBot.addColorStop(1, 'rgba(0,0,0,.18)');
+  ctx.fillStyle = gBot; ctx.fillRect(px, py + photoSize - botH, photoSize, botH);
+  // inset 0 0 0 1px rgba(0,0,0,.22)
+  ctx.strokeStyle = 'rgba(0,0,0,.22)'; ctx.lineWidth = Math.max(1, Math.round(s));
+  roundRectPath(ctx, px + ctx.lineWidth / 2, py + ctx.lineWidth / 2, photoSize - ctx.lineWidth, photoSize - ctx.lineWidth, photoR);
+  ctx.stroke();
+  // 날짜·시간 스탬프 (필름 카메라 감성 주황 글씨 — 기존 형식 보존)
   if (stamp) {
-    const dstr = String(date || '').replace(/-/g, '.');
-    const txt = [dstr, time].filter(Boolean).join('  ');
+    const txt = polaroidStampText(date, time);
     if (txt) {
-      const fs = Math.round(width * 0.05);
+      const fs = Math.round(POLAROID.titlePx * 0.9 * s);
       ctx.font = `700 ${fs}px "Courier New", Consolas, monospace`;
       ctx.textAlign = 'right'; ctx.textBaseline = 'bottom';
-      const x = pad + photoSize - Math.round(width * 0.035), y = pad + photoSize - Math.round(width * 0.03);
-      ctx.fillStyle = 'rgba(0,0,0,.5)'; ctx.fillText(txt, x + 3, y + 3);
-      ctx.fillStyle = '#FF8A3D'; ctx.fillText(txt, x, y);
+      const x = px + photoSize - Math.round(13 * s), y = py + photoSize - Math.round(11 * s);
+      const off = Math.max(1, Math.round(1.2 * s));
+      ctx.fillStyle = POLAROID.stampShadow; ctx.fillText(txt, x + off, y + off);
+      ctx.fillStyle = POLAROID.stampColor; ctx.fillText(txt, x, y);
     }
   }
-  // 캡션
-  const capX = pad + Math.round(width * 0.012);
-  let y = pad + photoSize + Math.round(width * 0.075);
+  ctx.restore();
+
+  // 캡션 — 가운데 정렬: 제목(마루부리 Bold 22px #39322A) · 일기(선택) · 날짜(13px #8A7C64, 자간 .04em)
+  ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+  const midX = cX + cardW / 2;
+  let y = py + photoSize + capGap + capPad;
   if (titleLines.length) {
-    ctx.textAlign = 'left'; ctx.textBaseline = 'top';
-    ctx.fillStyle = '#1F2328';
-    ctx.font = `800 ${fsTitle}px ${FONT}`;
-    for (const ln of titleLines) { ctx.fillText(ln, capX, y); y += fsTitle * 1.22; }
+    ctx.fillStyle = POLAROID.titleColor;
+    ctx.font = `700 ${fsTitle}px ${POLAROID.titleFont}`;
+    for (const ln of titleLines) { ctx.fillText(ln, midX, y); y += fsTitle * 1.22; }
   }
   if (noteLines.length) {
-    ctx.textAlign = 'left'; ctx.textBaseline = 'top';
-    ctx.fillStyle = '#5B616B';
-    ctx.font = `600 ${fsNote}px ${FONT}`;
-    for (const ln of noteLines) { if (y + fsNote > height - Math.round(width * 0.03)) break; ctx.fillText(ln, capX, y); y += fsNote * 1.3; }
+    ctx.fillStyle = POLAROID.noteColor;
+    ctx.font = `600 ${fsNote}px ${POLAROID.bodyFont}`;
+    for (const ln of noteLines) { ctx.fillText(ln, midX, y); y += fsNote * 1.34; }
+    y += Math.round(4 * s);
+  }
+  if (dateLine) {
+    ctx.fillStyle = POLAROID.dateColor;
+    ctx.font = `500 ${fsDate}px ${POLAROID.bodyFont}`;
+    try { if ('letterSpacing' in ctx) ctx.letterSpacing = `${(POLAROID.datePx * 0.04 * s).toFixed(1)}px`; } catch (e) {}
+    ctx.fillText(dateLine, midX, y + dateGap);
+    try { if ('letterSpacing' in ctx) ctx.letterSpacing = '0px'; } catch (e) {}
   }
   return canvas;
 }

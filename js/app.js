@@ -192,6 +192,8 @@ window.addEventListener('resize', () => { const tb = document.getElementById('to
 document.addEventListener('toggle', () => requestAnimationFrame(runFabGuard), true);
 // localStorage 용량 초과 등 저장 실패는 무음으로 넘기지 않는다
 window.addEventListener('rakhome-save-failed', () => { try { toast('저장 공간이 부족해요. 오래된 사진이나 백업을 정리해 주세요.'); } catch (e) {} });
+// v1.2.26: 더 새로운 스키마의 데이터를 구버전 앱이 덮어쓰지 않도록 저장을 막았을 때 알림
+window.addEventListener('rakhome-schema-newer', () => { try { toast('더 새로운 버전의 데이터예요 — 앱을 업데이트한 뒤 수정해 주세요'); } catch (e) {} });
 // 날짜 칸을 잘못 입력한 채 저장을 누르면 알려 준다(빨간 표시는 입력칸에 함께 표시)
 window.addEventListener('rakhome-date-invalid', () => { try { toast('날짜를 확인해 주세요 (예: 1990-01-31)'); } catch (e) {} });
 function switchTab(tab) {
@@ -286,6 +288,7 @@ const GLOBAL_ACTIONS = {
   'accent-toggle': () => toggleAccent(),
   'open-settings': () => Extra.openSettingsSheet(ctx),
   'open-drawer': () => Extra.openDrawerSheet(ctx),
+  'open-records': (ds, el, e, ctx2) => { import('./records.js').then(m => m.openRecordsSheet(ctx2 || ctx)); },
   'open-scan': () => openScanModal(null, ctx),
   'switch-tab': (ds) => switchTab(ds.tab),
   'noop': () => {},
@@ -440,9 +443,23 @@ async function boot() {
   installPickers();
   installNotifyHook();
   store.init();
+  // v1.2.26: 기록장 사진 자산 — 30일 지난 삭제 표식(tombstone)을 부팅 때 실제로 정리하고,
+  //   IndexedDB에만 남은 자산(storage:'idb')은 동기화가 연결돼 있으면 Storage로 다시 올린다.
+  try { import('./media-store.js').then(m => m.purgeExpiredAssets().then(() => m.retryPendingUploads(store.state))).catch(() => {}); } catch (e) {}
   try {
     syncEngine = createSyncEngine(store);
     syncEngine.start();
+    // v1.2.26: 동기화가 'synced'로 바뀔 때마다 idb 자산 재업로드 재시도(연결 직후·재연결 포함)
+    try {
+      let prevSyncState = '';
+      syncEngine.subscribe((stSync) => {
+        const now = stSync && stSync.state;
+        if (now === 'synced' && prevSyncState !== 'synced' && syncEngine.client) {
+          import('./media-store.js').then(m => m.retryPendingUploads(store.state)).catch(() => {});
+        }
+        prevSyncState = now || '';
+      });
+    } catch (e) {}
   } catch (e) { console.warn('[rakhome] sync init failed', e); }
   applyTheme();
   // v1.2.2: Android 앱이면 시작할 때 홈 화면 위젯에 지금 요약을 바로 푸시한다.
@@ -484,7 +501,7 @@ async function boot() {
   setTimeout(() => { try { syncReminders(store.state); } catch (e) {} }, 1200);
 
   window.__rakhome = {
-    version: APP_VERSION, store, tab: currentTab, applyTheme, refreshThemeFromSettings,
+    version: APP_VERSION, store, tab: currentTab, applyTheme, refreshThemeFromSettings, ctx,
     getState: () => store.state, updateFabGuard, quickAdd: () => openQuickAdd(),
     openTab: (tab) => openTab(tab),
     get sync() { return syncEngine; },

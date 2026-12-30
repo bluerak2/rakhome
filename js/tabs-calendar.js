@@ -6,6 +6,8 @@ import {
   addDays, eventSpanDays, eventCovers, eventEndDate, HOLIDAYS, visibleAppliances,
 } from './util.js';
 import { renderPolaroid, exportPolaroidPng } from './polaroid.js';
+import { openLightbox } from './lightbox.js';
+import { polaroidDateText } from './polaroid-theme.js';
 import {
   getTxSums, getMonthIncome, getLivingBudget, getActivePlan, getUpcoming,
   catById, categoryLabel, ensureCategory, monthlyAmount,
@@ -403,10 +405,11 @@ function renderDetail(state, date, sums, opt = {}) {
       <span class="cal-ramt${t.kind === 'income' ? ' inc' : t.kind === 'transfer' ? ' trf' : ''}">${sign}${esc(fmtWon(t.amount))}</span>
     </button>`;
   }).join('');
+  // v1.2.26: 추억 썸네일을 누르면 추억 수정 폼 대신 읽기 전용 뷰어(openLightbox, kind:'polaroid')가 열린다. 수정은 뷰어의 [수정]에서만.
   const memHTML = memories.length ? `<div class="mem-list cal-mem-list">${memories.map(m => `<div class="mem-card" data-memory-id="${esc(m.id)}">
-      <img src="${esc(m.photo)}" alt="">
+      <button type="button" class="mem-thumb" data-act="memory-view" data-id="${esc(m.id)}" aria-label="${esc(m.title || '추억')} · ${esc(prettyDate(m.date))} 크게 보기"><img src="${esc(m.photo)}" alt="${esc(m.title || '추억')} · ${esc(m.date || '')}"></button>
       <div class="grow" style="min-width:0">
-        <div class="small bold ellipsis"><span class="dot entry-dot memory" aria-hidden="true"></span>${esc(m.title || '추억')}</div>
+        <button type="button" class="mem-title-btn small bold ellipsis" data-act="memory-view" data-id="${esc(m.id)}"><span class="dot entry-dot memory" aria-hidden="true"></span>${esc(m.title || '추억')}</button>
         ${m.note ? `<div class="tiny muted" style="overflow-wrap:anywhere">${esc(m.note)}</div>` : ''}
         <div class="row mt4" style="gap:4px">
           <button type="button" class="btn ghost sq" style="min-height:44px;padding:0 10px" data-act="memory-polaroid" data-id="${esc(m.id)}">사진 저장</button>
@@ -1138,6 +1141,33 @@ export function openBillDetailSheet(state, ctx, billId) {
   openSheet({ title: '관리비 상세', html, wide: true });
 }
 
+// ── v1.2.26: 추억 읽기 전용 뷰어 — 공용 라이트박스(인화지 질감 + 날짜·시간 + 제목 + 일기 + [수정][사진 저장]) ──
+function openMemoryViewer(mem, ctx) {
+  const dateLine = polaroidDateText(mem.date, mem.taken_time || '');
+  const heading = dateLine || prettyDate(mem.date);
+  openLightbox({
+    kind: 'polaroid',
+    heading,
+    badge: '추억',
+    items: [{
+      kind: 'polaroid', src: mem.photo || '', title: mem.title || '', note: mem.note || '',
+      date: mem.date || '', time: mem.taken_time || '', stamp: mem.stamp !== false,
+      alt: [mem.title || '추억', mem.date || '', mem.taken_time || ''].filter(Boolean).join(' · '),
+    }],
+    actions: [
+      { id: 'edit', label: '✎ 수정', onClick: ({ close }) => { close('action'); const st = import_store().state; openMemorySheet(st, ctx, null, mem.id); } },
+      { id: 'save', label: '사진 저장', primary: true, onClick: async () => {
+        try {
+          const info = await exportPolaroidPng(mem);
+          window.__rakhome.lastPolaroid = info;
+          if (info.android) toast(info.ok === false ? (info.message || '사진을 저장하지 못했어요') : (info.message || '사진으로 저장했어요'));
+          else toast(`사진으로 저장 · ${info.width}×${info.height}`);
+        } catch (err) { toast('사진을 만들지 못했어요'); }
+      } },
+    ],
+  });
+}
+
 // ── 시트: 캘린더 추억(폴라로이드 사진 + 일기) ───────────────────────────────
 function openMemorySheet(state, ctx, date, memoryId = null) {
   const mem = memoryId ? (state.memories || []).find(m => m.id === memoryId) : null;
@@ -1345,6 +1375,8 @@ export const actions = {
   'open-stats': () => openStatsSheet(),
   'open-bill': () => openBillAnalysisSheet(),
   'memory-add': (ds, el, e, ctx) => openMemorySheet(import_store().state, ctx, ds.date, null),
+  // v1.2.26: 읽기 전용 추억 뷰어 → [수정]을 눌렀을 때만 수정 폼
+  'memory-view': (ds, el, e, ctx) => { const st = import_store(); const m = (st.state.memories || []).find(x => x.id === ds.id); if (m) openMemoryViewer(m, ctx); },
   'memory-edit': (ds, el, e, ctx) => openMemorySheet(import_store().state, ctx, null, ds.id),
   'memory-polaroid': (ds) => {
     const st = import_store().store; const m = (st.state.memories || []).find(x => x.id === ds.id); if (!m) return;
