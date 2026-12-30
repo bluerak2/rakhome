@@ -1,13 +1,9 @@
-// 락홈 v1.2.26 — 「기록장」 Phase 1 MVP
-//  · 상단 「문화 | 일기」 세그먼트 · 카테고리 5종(게임·영화·드라마·책·공연·뮤지컬) · 상태 4종 칩(완료·하는 중·보류·위시)
-//  · 작성자 필터 전체 / 이름1 / 이름2(프로필 이름 연동 · '나/아내' 표기 금지)
-//  · content_key 로 같은 작품을 「작품 1 + 리뷰 카드 N」으로 묶음 · 리뷰마다 재관람 회차(session_no) 필드
-//  · 10초 기록: 제목 + 상태만 입력해도 저장 가능(별점·후기·기간·사진은 선택)
-//  · 사진: 표지(최대 640px WebP) 1장 + 스크린샷(최대 1280px WebP) 최대 6장 · HEIC는 기존 네이티브 디코드 재사용
-//    원본급은 IndexedDB(js/media-store.js)에 저장 성공 후에만 자산 id를 기록하고, 작은 썸네일만 상태 문서에 넣는다.
-//  · 공개 범위는 부부 공개(shared) 고정 — 비공개 토글은 Phase 2 전까지 UI에 노출하지 않는다.
+// 락홈 v1.2.27 — 「기록장」 에디토리얼 문화 달력 + 폴더블 책 펼침 읽기 뷰
+//  · v1.2.26: 문화|일기 세그먼트 · 카테고리 5종 · 상태 4칩 · 작성자 필터 · content_key 작품 1+리뷰 N · 10초 기록 · 사진 자산(IndexedDB/Storage) · 30일 유예 · schema_version 2 가드
+//  · v1.2.27: 기록장 안 「목록 | 달력」 토글 — 격자선 없는 에디토리얼 문화 달력(기간 리본 게임·책·드라마 · 하루 포스터 영화·공연·뮤지컬 · 마루부리 월 제목 · 작성자 필터 연동 · 월 요약 · 선택한 날 카드)
+//  · v1.2.27: 넓은 화면(≥700px · 갤럭시 폴드 내부 디스플레이)에서 리뷰·일기 상세를 종이책 2쪽 스프레드로 — 왼쪽 표지·작품 메타·스크린샷 / 오른쪽 아이보리 종이 + 제목 마루부리 + 본문 오뮤 다예쁨체 + 책등 그림자 + 쪽 번호
 import {
-  esc, uid, todayKST, nowKST, textOrNull, memberName, dateInputHTML, timeInputHTML,
+  esc, uid, todayKST, nowKST, textOrNull, memberName, dateInputHTML, timeInputHTML, currentMonthKST,
   isLikelyImageFile, processRecordPhoto, photoErrorMessage, photoErrorShort,
 } from './util.js';
 import { openSheet, closeSheet, toast, confirmSheet, resetSheetHistory } from './ui.js';
@@ -21,6 +17,8 @@ export const REC_STATUS_LABEL = { done: '완료', doing: '하는 중', paused: '
 export const REC_STATUS_TONE = { done: 'ok', doing: 'accent', paused: 'muted', wish: 'muted' };
 export const REC_TAGS = ['액션/RPG', '힐링', '스릴러/추리', '로맨스', 'SF/판타지', '드라마/일상', '다큐/교양', '자기계발', '코미디'];
 export const REC_SHOT_MAX = 6;
+export const REC_KIND_TONE = { game: '#8A6A2E', book: '#56705A', drama: '#7A3B45', movie: '#8A4B3A', show: '#6A4C8A' }; // v1.2.27 문화 달력 리본 기본색(포스터 대표색 meta.tone 이 있으면 그걸 우선)
+export const REC_CAL_WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
 const PERIOD_KINDS = new Set(['game', 'drama', 'book']); // 기간형(시작~종료) · 나머지(영화·공연)는 본 날짜 하나
 
 function store() { return window.__rakhome.store; }
@@ -50,6 +48,147 @@ export function recEntryDateText(e) {
 }
 function authorName(st, author) { return memberName(st.profile, author === 'wife' ? 'wife' : 'me'); }
 function authorRank(e) { return e.author === 'wife' ? 1 : 0; }
+
+// ── v1.2.27 문화 달력 계산(순수 함수 — 테스트에서 직접 검증) ───────────────
+function calDateOf(s) { return /^\d{4}-\d{2}-\d{2}/.test(String(s || '')) ? String(s).slice(0, 10) : null; }
+function calDayNum(ds) { return Math.round(Date.parse(ds + 'T00:00:00Z') / 86400000); }
+// 항목이 달력에서 차지하는 날짜 범위 — 기간형은 started_at~finished_at(진행 중이면 오늘까지), 하루형은 watched_at. 상태 wish는 달력에 그리지 않는다
+export function recEntrySpan(e, today) {
+  if (!e || e.status === 'wish') return null;
+  if (PERIOD_KINDS.has(e.kind)) {
+    let s = calDateOf(e.started_at) || calDateOf(e.finished_at);
+    let f = calDateOf(e.finished_at) || calDateOf(e.started_at);
+    if (!s || !f) return null;
+    if (!calDateOf(e.finished_at) && (e.status === 'doing' || e.status === 'paused')) f = (today && today > s) ? today : s;
+    if (f < s) { const t = s; s = f; f = t; }
+    return { start: s, end: f, day: false };
+  }
+  const w = calDateOf(e.watched_at);
+  return w ? { start: w, end: w, day: true } : null;
+}
+// 한 달치 주(週) 목록 · 리본(최대 2줄 · 넘치면 overflow +N) · 하루 포스터 · 월 요약
+export function buildCultureCalendar(entries, month, opts = {}) {
+  const today = opts.today || todayKST();
+  const author = opts.author || 'all';
+  const mm0 = /^(\d{4})-(\d{2})$/.exec(String(month || ''));
+  const yy = mm0 ? Number(mm0[1]) : Number(today.slice(0, 4));
+  const mm = mm0 ? Number(mm0[2]) : Number(today.slice(5, 7));
+  const monthStart = `${yy}-${String(mm).padStart(2, '0')}-01`;
+  const lastDayN = new Date(Date.UTC(yy, mm, 0)).getUTCDate();
+  const monthEnd = `${yy}-${String(mm).padStart(2, '0')}-${String(lastDayN).padStart(2, '0')}`;
+  const startWeekday = new Date(Date.UTC(yy, mm - 1, 1)).getUTCDay();
+  const weeksCount = Math.ceil((startWeekday + lastDayN) / 7);
+  const list = (entries || []).filter(e => e && (author === 'all' || e.author === author));
+  const keyOf = (e) => e.content_key ? 'ck:' + e.content_key : 'id:' + e.id;
+  // 같은 작품(content_key)의 기간 리본은 "겹치거나 하루 차이로 이어질 때만" 합친다 — 부부가 같은 게임을 기록해도 리본 1줄 + 작성자 점 2개.
+  //  (클로드 v1.2.27 확인 반영: 3월·12월처럼 사이가 빈 재관람 기록을 min~max로 합치면 그 사이 달 전체에 리본이 생기므로 구간별로 나눈다)
+  const timedMap = new Map();
+  const posterMap = new Map(); // date → Map(key → { key, title, kind, cover, authors:Set, entries:[] })
+  for (const e of list) {
+    const sp = recEntrySpan(e, today);
+    if (!sp) continue;
+    const k = keyOf(e);
+    if (sp.day) {
+      if (sp.start >= monthStart && sp.start <= monthEnd) {
+        if (!posterMap.has(sp.start)) posterMap.set(sp.start, new Map());
+        const dm = posterMap.get(sp.start);
+        if (!dm.has(k)) dm.set(k, { key: k, title: e.title || '', kind: e.kind || 'movie', cover: e.cover || null, authors: new Set(), entries: [] });
+        const it = dm.get(k); it.entries.push(e); it.authors.add(e.author === 'wife' ? 'wife' : 'me');
+        if (!it.cover && e.cover) it.cover = e.cover;
+      }
+    } else {
+      if (!timedMap.has(k)) timedMap.set(k, []);
+      timedMap.get(k).push({ e, sp });
+    }
+  }
+  const timed = [];
+  for (const [key, items] of timedMap) {
+    items.sort((a, b) => a.sp.start.localeCompare(b.sp.start));
+    let cur = null;
+    for (const { e, sp } of items) {
+      const au = e.author === 'wife' ? 'wife' : 'me';
+      if (cur && calDayNum(sp.start) <= calDayNum(cur.sp.end) + 1) {
+        if (sp.end > cur.sp.end) cur.sp.end = sp.end;
+        if (!cur.authors.includes(au)) cur.authors.push(au);
+        cur.priv = cur.priv && e.visibility === 'private';
+      } else {
+        cur = { e, key, title: e.title || '', tone: ribbonColor(e), authors: [au], priv: e.visibility === 'private', date: sp.start, sp: { start: sp.start, end: sp.end } };
+        timed.push(cur);
+      }
+    }
+  }
+  const weeks = [];
+  const monthDaySet = new Set();
+  for (let w = 0; w < weeksCount; w++) {
+    const wStartNum = calDayNum(monthStart) - startWeekday + w * 7;
+    const days = [];
+    for (let c = 0; c < 7; c++) {
+      const n = wStartNum + c;
+      const ds = new Date(n * 86400000).toISOString().slice(0, 10);
+      const inMonth = ds >= monthStart && ds <= monthEnd;
+      const posters = inMonth && posterMap.has(ds) ? [...posterMap.get(ds).values()] : [];
+      days.push({ date: ds, n: Number(ds.slice(8, 10)), inMonth, isToday: ds === today, posters });
+    }
+    const wStart = days[0].date, wEnd = days[6].date;
+    const wStartNum2 = calDayNum(wStart);
+    const segs = [];
+    for (const it of timed) {
+      if (it.sp.end < monthStart || it.sp.start > monthEnd) continue; // 이 달과 겹치지 않는 항목(다른 달)은 그리지 않는다
+      const s = it.sp.start < monthStart ? monthStart : it.sp.start;
+      const f = it.sp.end > monthEnd ? monthEnd : it.sp.end;
+      if (f < wStart || s > wEnd) continue;
+      const lo = s > wStart ? s : wStart, hi = f < wEnd ? f : wEnd;
+      segs.push({ e: it.e, key: it.key, title: it.title, tone: it.tone, authors: it.authors, priv: it.priv, col0: calDayNum(lo) - wStartNum2, col1: calDayNum(hi) - wStartNum2, clipL: it.sp.start < wStart, clipR: it.sp.end > wEnd, day: false });
+    }
+    // 하루형(영화·공연·뮤지컬)은 포스터로, 기간형은 리본으로 — 같은 작품은 이미 하나로 합쳐졌다
+    segs.sort((a, b) => (b.col1 - b.col0) - (a.col1 - a.col0) || a.col0 - b.col0 || String(a.title || '').localeCompare(String(b.title || '')));
+    const occupied = [new Set(), new Set()];
+    const ribbons = [];
+    let overflow = 0;
+    for (const sg of segs) {
+      let lane = -1;
+      for (let l = 0; l < 2; l++) {
+        let free = true;
+        for (let c = sg.col0; c <= sg.col1; c++) if (occupied[l].has(c)) { free = false; break; }
+        if (free) { lane = l; break; }
+      }
+      if (lane < 0) { overflow++; continue; }
+      for (let c = sg.col0; c <= sg.col1; c++) occupied[lane].add(c);
+      ribbons.push({ ...sg, lane });
+      for (let c = sg.col0; c <= sg.col1; c++) monthDaySet.add(calDayNum(wStart) + c);
+    }
+    const laneCount = occupied.filter(s => s.size).length;
+    weeks.push({ days, ribbons, lanes: Math.min(2, laneCount), overflow });
+  }
+  // 월 요약 — 그 달에 걸친 항목(기간형은 달과 겹치면, 하루형은 그 달 안에 본 것)
+  const monthEntries = list.filter(e => { const sp = recEntrySpan(e, today); if (!sp) return false; return sp.start <= monthEnd && sp.end >= monthStart; });
+  const rated = monthEntries.filter(e => Number(e.rating) >= 0.5);
+  const avg = rated.length ? Number((rated.reduce((a, e) => a + Number(e.rating), 0) / rated.length).toFixed(1)) : null;
+  // "편"은 리뷰 수가 아니라 작품 수(목록처럼 content_key로 묶은 groupEntries 기준) · 완료는 리뷰 중 하나라도 done인 작품
+  const groups = groupEntries(monthEntries);
+  const together = groups.filter(g => g.authors.size >= 2).length;
+  const stats = {
+    total: groups.length,                                   // 작품 수
+    reviews: monthEntries.length,                          // 리뷰 수(참고)
+    done: groups.filter(g => g.entries.some(e => e.status === 'done')).length,
+    doing: groups.filter(g => g.entries.some(e => e.status === 'doing')).length,
+    avg,
+    me: groups.filter(g => g.authors.has('me')).length,
+    wife: groups.filter(g => g.authors.has('wife')).length,
+    together,
+    priv: groups.filter(g => g.entries.some(e => e.visibility === 'private')).length,
+  };
+  return { month: `${yy}-${String(mm).padStart(2, '0')}`, year: yy, monthNum: mm, monthStart, monthEnd, weeks, stats, today, monthEntries };
+}
+export function calShiftMonth(month, delta) {
+  const [y, m] = String(month || currentMonthKST()).split('-').map(Number);
+  const d = new Date(Date.UTC(y, m - 1 + delta, 1));
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+}
+// 넓은 화면(폴드 펼침 ≥700px)에서만 책 펼침 읽기 뷰
+export function isWideBook() {
+  try { return !!(window.matchMedia && window.matchMedia('(min-width: 700px)').matches); } catch (e) { return false; }
+}
 
 // content_key(없으면 자기 id) 기준으로 작품 1 + 리뷰 N 묶음
 export function groupEntries(entries) {
@@ -86,10 +225,12 @@ function findGroup(st, key) {
 }
 
 // ── 화면 상태 ───────────────────────────────
-const ui = { seg: 'culture', kind: 'all', author: 'all', status: 'all', mode: 'list', detailKey: null, diaryId: null };
+const ui = { seg: 'culture', kind: 'all', author: 'all', status: 'all', mode: 'list', view: 'list', detailKey: null, diaryId: null, calMonth: null, calDay: null };
 let activeSheet = null;
 let activePaint = null;
 let activeCtx = null;
+let mqWide = null;
+let mqWideHandler = null;
 
 function repaint() { try { if (activePaint) activePaint(); } catch (e) { console.error('[rakhome] records repaint', e); } }
 
@@ -97,7 +238,10 @@ export function openRecordsSheet(ctx, opts = {}) {
   activeCtx = ctx || null;
   if (!opts.keepView) {
     ui.mode = 'list'; ui.seg = 'culture'; ui.kind = 'all'; ui.author = 'all'; ui.status = 'all'; ui.detailKey = null; ui.diaryId = null;
+    ui.view = 'list'; ui.calMonth = currentMonthKST(); ui.calDay = todayKST();
   }
+  if (!ui.calMonth) ui.calMonth = currentMonthKST();
+  if (!ui.calDay) ui.calDay = todayKST();
   resetSheetHistory();
   return openSheet({
     title: '기록장', html: '', wide: true, id: 'records-sheet',
@@ -113,6 +257,15 @@ export function openRecordsSheet(ctx, opts = {}) {
       sheet.addEventListener('change', onRecordsChange);
       sheet.addEventListener('input', onRecordsInput);
       activePaint = () => paint(sheet);
+      // v1.2.27: 폴드 접기↔펼치기(≥700px 경계)에 따라 모바일 상세 ↔ 책 펼침 뷰를 자동 전환
+      try {
+        if (!mqWide && window.matchMedia) {
+          mqWide = window.matchMedia('(min-width: 700px)');
+          mqWideHandler = () => { if (activeSheet && activeSheet.isConnected) paint(activeSheet); };
+          if (mqWide.addEventListener) mqWide.addEventListener('change', mqWideHandler);
+          else if (mqWide.addListener) mqWide.addListener(mqWideHandler);
+        }
+      } catch (e) {}
       paint(sheet);
     },
   });
@@ -126,6 +279,7 @@ function paint(sheet) {
   if (ui.mode === 'detail' && ui.detailKey) { body.innerHTML = detailHTML(st); afterDetailPaint(sheet); return; }
   if (ui.mode === 'diary' && ui.diaryId) { body.innerHTML = diaryDetailHTML(st); return; }
   if (ui.seg === 'diary') { body.innerHTML = diaryListHTML(st); return; }
+  if (ui.view === 'calendar') { body.innerHTML = calendarHTML(st); return; }
   body.innerHTML = listHTML(st);
 }
 
@@ -149,6 +303,13 @@ function authorSegHTML(st) {
     `<button type="button" class="${ui.author === k ? 'active' : ''}" aria-pressed="${ui.author === k ? 'true' : 'false'}" data-rec-author="${k}">${k === 'all' ? '전체' : `<i class="rec-audot ${k}" aria-hidden="true"></i>${esc(l)}`}</button>`).join('')}</div>`;
 }
 
+function viewSegHTML() {
+  return `<div class="seg rec-viewseg" role="group" aria-label="보기 방식">
+    <button type="button" class="${ui.view !== 'calendar' ? 'active' : ''}" aria-pressed="${ui.view !== 'calendar' ? 'true' : 'false'}" data-rec-view="list">목록</button>
+    <button type="button" class="${ui.view === 'calendar' ? 'active' : ''}" aria-pressed="${ui.view === 'calendar' ? 'true' : 'false'}" data-rec-view="calendar">달력</button>
+  </div>`;
+}
+
 function listHTML(st) {
   const entries = st.culture_entries || [];
   const allGroups = groupEntries(entries);
@@ -158,7 +319,8 @@ function listHTML(st) {
   const together = allGroups.filter(g => g.authors.size >= 2).length;
   const stats = [`${allGroups.length}편`, together ? `함께 본 작품 ${together}` : '', avg ? `평균 ★ ${avg}` : ''].filter(Boolean).join(' · ');
   return `<div class="rec-wrap">
-    <div class="rec-top">${segHTML()}<div class="rec-stats tiny muted">${esc(stats)}</div></div>
+    <div class="rec-top">${segHTML()}${viewSegHTML()}</div>
+    <div class="rec-stats tiny muted">${esc(stats)}</div>
     <div class="chip-row chip-scroll rec-kinds" role="group" aria-label="카테고리">
       ${[['all', '전체'], ...REC_KINDS].map(([k, l]) => `<button type="button" class="chip${ui.kind === k ? ' active' : ''}" aria-pressed="${ui.kind === k ? 'true' : 'false'}" data-rec-kind="${k}">${esc(l)}</button>`).join('')}
     </div>
@@ -216,6 +378,95 @@ function diaryListHTML(st) {
   </div>`;
 }
 
+// ── v1.2.27 에디토리얼 문화 달력 ───────────────
+function calAuthorTabsHTML(st) {
+  return `<div class="rec-cal-authors" role="group" aria-label="작성자 필터">${[['all', '전체'], ['me', authorName(st, 'me')], ['wife', authorName(st, 'wife')]].map(([k, l]) =>
+    `<button type="button" class="rec-cal-atab${ui.author === k ? ' active' : ''}" aria-pressed="${ui.author === k ? 'true' : 'false'}" data-rec-author="${k}">${k === 'all' ? '전체' : `<i class="rec-audot ${k}" aria-hidden="true"></i>${esc(l)}`}</button>`).join('')}</div>`;
+}
+function ribbonColor(e) {
+  const t = e && e.meta && typeof e.meta.tone === 'string' ? e.meta.tone : '';
+  return /^#[0-9a-fA-F]{6}$/.test(t) ? t : (REC_KIND_TONE[e && e.kind] || '#6A6A6A');
+}
+function calRibbonHTML(r, st) {
+  const priv = !!r.priv;
+  const authors = Array.isArray(r.authors) && r.authors.length ? r.authors : ['me'];
+  const left = (r.col0 / 7) * 100, width = ((r.col1 - r.col0 + 1) / 7) * 100;
+  const cls = `rec-cal-rib${priv ? ' priv' : ''}${r.clipL ? ' clip-l' : ''}${r.clipR ? ' clip-r' : ''}${r.e && r.e.status === 'doing' ? ' doing' : ''}`;
+  const style = `left:calc(${left.toFixed(4)}% + 2px);width:calc(${width.toFixed(4)}% - 4px);top:${r.lane * 22}px;${priv ? '' : `background:${r.tone || ribbonColor(r.e)}`}`;
+  const dots = authors.map(a => `<i class="rec-cal-dot ${a === 'wife' ? 'wife' : 'me'}" aria-hidden="true"></i>`).join('');
+  return `<button type="button" class="${cls}" style="${style}" data-rec-open="${esc(r.key)}" data-rec-cal-rib="${esc(r.key)}" aria-label="${esc(r.title || '기록')}"><span class="rec-cal-dots">${dots}</span><span class="rec-cal-ribt">${priv ? '🔒 ' : ''}${esc(r.title || '제목 없음')}</span></button>`;
+}
+function calDayCellHTML(d, sel) {
+  const p0 = d.posters[0] || null;
+  const thumb = p0 && p0.cover && p0.cover.thumb ? p0.cover.thumb : '';
+  const pAuthors = p0 && p0.authors ? [...p0.authors] : [];
+  const cls = `rec-cal-day${d.inMonth ? '' : ' out'}${d.isToday ? ' today' : ''}${sel === d.date ? ' sel' : ''}${p0 ? ' has-poster' : ''}`;
+  return `<button type="button" class="${cls}" data-rec-cal-day="${d.date}"${d.inMonth ? '' : ' disabled aria-hidden="true"'} aria-label="${d.date}${d.posters.length ? ` · ${d.posters.length}편` : ''}"${sel === d.date ? ' aria-pressed="true"' : ''}>
+    <span class="rec-cal-num">${d.n}</span>
+    ${p0 ? `<span class="rec-cal-poster">${thumb ? `<img src="${esc(thumb)}" alt="">` : `<span class="rec-cal-poster-ph rec-k-${esc(p0.kind || 'movie')}">${esc(recKindShort(p0))}</span>`}${d.posters.length > 1 ? `<span class="rec-cal-pn">+${d.posters.length - 1}</span>` : ''}${pAuthors.map(a => `<i class="rec-cal-pdot ${a === 'wife' ? 'wife' : 'me'}" aria-hidden="true"></i>`).join('')}</span>` : ''}
+  </button>`;
+}
+// 선택한 날에 걸린 항목(기간 리본이 그날을 덮거나, 하루형이 그날인 것)
+function calDayEntries(st, date) {
+  const out = [];
+  for (const e of (st.culture_entries || [])) {
+    if (ui.author !== 'all' && e.author !== ui.author) continue;
+    const sp = recEntrySpan(e, todayKST());
+    if (!sp) continue;
+    if (date >= sp.start && date <= sp.end) out.push(e);
+  }
+  return out;
+}
+function calendarHTML(st) {
+  const cal = buildCultureCalendar(st.culture_entries || [], ui.calMonth, { author: ui.author, today: todayKST() });
+  const sel = ui.calDay && cal.weeks.some(w => w.days.some(d => d.inMonth && d.date === ui.calDay)) ? ui.calDay : null;
+  const dayGroups = sel ? groupEntries(calDayEntries(st, sel)) : [];
+  const weekHTML = cal.weeks.map(w => `
+    <div class="rec-cal-week" data-rec-cal-week="${w.days[0].date}">
+      <div class="rec-cal-days">${w.days.map(d => calDayCellHTML(d, sel)).join('')}</div>
+      ${(w.ribbons.length || w.overflow) ? `<div class="rec-cal-ribrows" style="height:${Math.max(1, w.lanes) * 22}px">${w.ribbons.map(r => calRibbonHTML(r, st)).join('')}${w.overflow ? `<span class="rec-cal-ovf" aria-label="더 있음 ${w.overflow}">+${w.overflow}</span>` : ''}</div>` : ''}
+    </div>`).join('');
+  const s = cal.stats;
+  const badges = [
+    s.me ? `<span class="badge tone-me">${esc(authorName(st, 'me'))} ${s.me}</span>` : '',
+    s.wife ? `<span class="badge tone-wife">${esc(authorName(st, 'wife'))} ${s.wife}</span>` : '',
+    s.together ? `<span class="badge tone-ok">함께 본 작품 ${s.together}</span>` : '',
+    s.priv ? `<span class="badge tone-muted">🔒 나만 보기 ${s.priv}</span>` : '',
+  ].filter(Boolean).join('');
+  const dayCards = dayGroups.map(g => {
+    const e = g.latest;
+    const thumb = g.entries.map(x => x.cover).find(c => c && c.thumb) ? g.entries.map(x => x.cover).find(c => c && c.thumb).thumb : '';
+    const dt = recEntryDateText(e);
+    const priv = g.entries.some(x => x.visibility === 'private');
+    const aBadges = g.entries.map(x => `<span class="badge tone-${x.author === 'wife' ? 'wife' : 'me'}">${esc(authorName(st, x.author))}${x.rating >= 0.5 ? ' ' + fmtRating(x.rating) : ''}</span>`).join('');
+    return `<button type="button" class="card rec-cal-daycard" data-rec-open="${esc(g.key)}" data-rec-cal-open="${esc(e.id)}">
+      <span class="rec-cal-dayposter ${thumb ? '' : 'rec-cover-empty rec-k-' + esc(e.kind || 'movie')}">${thumb ? `<img src="${esc(thumb)}" alt="">` : `<span class="rec-cover-txt">${esc(recKindShort(e))}</span>`}</span>
+      <span class="rec-main">
+        <span class="rec-head"><span class="rec-title">${esc(e.title || '제목 없음')}</span>${e.rating >= 0.5 ? `<span class="rec-rating">★ ${fmtRating(e.rating)}</span>` : ''}</span>
+        <span class="rec-meta">${esc([recKindShort(e), dt].filter(Boolean).join(' · '))}</span>
+        <span class="rec-badges">${aBadges}${g.authors.size >= 2 ? '<span class="badge tone-accent">둘 다 봄</span>' : ''}<span class="badge tone-${priv ? 'muted' : 'shared'}">${priv ? '🔒 나만 보기' : '부부 공개'}</span></span>
+      </span>
+    </button>`;
+  }).join('');
+  return `<div class="rec-wrap rec-cal-wrap">
+    <div class="rec-top">${segHTML()}${viewSegHTML()}</div>
+    <div class="rec-cal-head">
+      <div class="rec-cal-title"><span class="rec-cal-year">${cal.year}</span><span class="rec-cal-month">${cal.monthNum}월</span></div>
+      <div class="rec-cal-nav"><button type="button" class="rec-cal-arrow" data-rec-cal-prev aria-label="이전 달">‹</button><button type="button" class="rec-cal-arrow" data-rec-cal-next aria-label="다음 달">›</button></div>
+    </div>
+    <div class="rec-cal-filterrow">${calAuthorTabsHTML(st)}<span class="rec-cal-count tiny muted">이번 달 ${s.total}편</span></div>
+    <div class="rec-cal-weekdays" aria-hidden="true">${REC_CAL_WEEKDAYS.map((w, i) => `<span class="rec-cal-wd${i === 0 ? ' sun' : i === 6 ? ' sat' : ''}">${w}</span>`).join('')}</div>
+    <div class="rec-cal-weeks" role="grid" aria-label="${cal.year}년 ${cal.monthNum}월 문화 달력">${weekHTML}</div>
+    <div class="rec-cal-legend tiny muted"><span><i class="rec-cal-lg-bar" aria-hidden="true">기간</i>게임·책·드라마</span><span><i class="rec-cal-lg-poster" aria-hidden="true"></i>하루(영화·공연·뮤지컬)</span><span>🔒 나만 보기</span></div>
+    <div class="card rec-cal-summary">
+      <div class="row between"><span class="small bold">${cal.monthNum}월 ${s.done}편 완료${s.avg != null ? ` · 평균 ★ ${s.avg.toFixed(1)}` : ''}</span><span class="tiny muted">이번 달 요약</span></div>
+      ${badges ? `<div class="rec-cal-badges">${badges}</div>` : ''}
+    </div>
+    ${sel ? `<div class="rec-cal-daylist"><div class="tiny muted rec-cal-daylbl">${esc(dotDate(sel))} (${REC_CAL_WEEKDAYS[new Date(sel + 'T00:00:00Z').getUTCDay()]})</div>${dayCards || '<div class="empty">이 날의 기록이 없어요</div>'}</div>` : ''}
+    <div class="tiny muted rec-foot">기간 리본은 게임·책·드라마 · 하루 포스터는 영화·공연·뮤지컬 · 위시는 목록에만 보여요</div>
+  </div>`;
+}
+
 function reviewCardHTML(e, st) {
   const bits = [REC_STATUS_LABEL[e.status] || e.status];
   const dt = recEntryDateText(e); if (dt) bits.push(dt);
@@ -239,6 +490,7 @@ function reviewCardHTML(e, st) {
 function detailHTML(st) {
   const g = findGroup(st, ui.detailKey);
   if (!g) return '<div class="empty">기록을 찾을 수 없어요</div>';
+  if (isWideBook()) return bookDetailHTML(g, st);
   const latest = g.latest;
   const cover = g.entries.map(e => e.cover).find(c => c && (c.thumb || c.asset)) || null;
   const heroThumb = cover ? (cover.thumb || '') : '';
@@ -276,6 +528,7 @@ function detailHTML(st) {
 function diaryDetailHTML(st) {
   const d = (st.culture_diary || []).find(x => x.id === ui.diaryId);
   if (!d) return '<div class="empty">일기를 찾을 수 없어요</div>';
+  if (isWideBook()) return bookDiaryHTML(d, st);
   const photos = d.photos || [];
   return `<div class="rec-wrap rec-detail">
     <div class="rec-detail-bar">
@@ -293,12 +546,106 @@ function diaryDetailHTML(st) {
   </div>`;
 }
 
+// ── v1.2.27 책 펼침 읽기 뷰(폴드 내부 디스플레이 ≥700px) ───────────────
+function bookStatsText(g) {
+  const stats = [];
+  const rated = g.entries.filter(e => e.rating >= 0.5);
+  if (rated.length) stats.push(`평균 ★ ${(rated.reduce((a, e) => a + e.rating, 0) / rated.length).toFixed(1)}`);
+  const doneN = g.entries.filter(e => e.status === 'done').length; if (doneN) stats.push(`완료 ${doneN}명`);
+  const shotsN = g.entries.reduce((a, e) => a + ((e.shots || []).length), 0); if (shotsN) stats.push(`스크린샷 ${shotsN}장`);
+  if (g.authors.size >= 2) stats.push('둘 다 봤어요');
+  return stats;
+}
+function bookDetailHTML(g, st) {
+  const latest = g.latest;
+  const cover = g.entries.map(e => e.cover).find(c => c && (c.thumb || c.asset)) || null;
+  const heroThumb = cover ? (cover.thumb || '') : '';
+  const infoBits = [];
+  if (latest.meta && latest.meta.year) infoBits.push(String(latest.meta.year));
+  if (latest.meta && latest.meta.creator) infoBits.push(latest.meta.creator);
+  if (latest.meta && latest.meta.genre) infoBits.push(latest.meta.genre);
+  const metaBits = [recKindShort(latest), ...infoBits];
+  const stats = bookStatsText(g);
+  const otherAuthor = g.authors.has('me') ? (g.authors.has('wife') ? null : 'wife') : 'me';
+  const shotBtns = [];
+  for (const e of g.entries) (e.shots || []).forEach((s, i) => shotBtns.push(`<button type="button" class="rec-shot rec-book-shot" data-rec-shot="${esc(e.id)}:${i}" aria-label="${esc(e.title || '')} 스크린샷 ${i + 1} 크게 보기"><img src="${esc(s.thumb || '')}" alt=""><span class="rec-shot-ico" aria-hidden="true">⤢</span></button>`));
+  const reviews = g.entries.map(e => {
+    const bits = [REC_STATUS_LABEL[e.status] || e.status];
+    const dt = recEntryDateText(e); if (dt) bits.push(dt);
+    if (e.venue) bits.push(e.venue);
+    if (e.progress_note) bits.push(e.progress_note);
+    if (Number(e.session_no) > 1) bits.push(`${Number(e.session_no)}회차`);
+    return `<article class="rec-book-review" data-rec-review="${esc(e.id)}">
+      <div class="rec-book-review-head"><span class="badge tone-${e.author === 'wife' ? 'wife' : 'me'}">${esc(authorName(st, e.author))}</span>${e.rating >= 0.5 ? `<span class="rec-rating">★ ${fmtRating(e.rating)}</span>` : ''}<span class="tiny muted rec-book-review-meta">${esc(bits.join(' · '))}</span></div>
+      ${e.review ? `<div class="rec-book-body">${esc(e.review).replace(/\n/g, '<br>')}</div>` : '<div class="rec-book-body rec-book-empty">아직 후기가 없어요</div>'}
+      ${(e.tags || []).length ? `<div class="rec-book-tags">${e.tags.map(t => `<span class="badge tone-muted">#${esc(t)}</span>`).join('')}</div>` : ''}
+    </article>`;
+  }).join('<div class="rec-book-sep" aria-hidden="true">◦ ◦ ◦</div>');
+  return `<div class="rec-wrap rec-detail rec-detail-book">
+    <div class="rec-detail-bar">
+      <button type="button" class="btn ghost sq rec-back" data-rec-back>‹ 목록</button>
+      <span class="tiny muted grow rec-crumb">기록장 › ${esc(REC_KIND_LABEL[latest.kind] || '기록')}</span>
+      <button type="button" class="btn soft sq" data-rec-edit="${esc(latest.id)}">수정</button>
+    </div>
+    <div class="rec-book" data-rec-book>
+      <section class="rec-book-page rec-book-left" aria-label="표지와 작품 정보">
+        <div class="rec-book-cover ${heroThumb ? '' : 'rec-hero-empty rec-k-' + esc(latest.kind || 'game')}" data-rec-hero="${esc(latest.id)}" role="button" tabindex="0" aria-label="${esc(latest.title || '기록')} 표지 크게 보기">
+          ${cover ? `<img data-rec-hero-img data-asset="${esc(cover.asset || '')}" src="${esc(heroThumb)}" alt="${esc(latest.title || '')} 표지">` : ''}
+          <span class="rec-hero-badge">${g.authors.size >= 2 ? '둘 다 봄 · ' : ''}리뷰 ${g.entries.length}</span>
+          <div class="rec-hero-overlay"><div class="rec-hero-title">${esc(latest.title || '제목 없음')}</div><div class="rec-hero-meta">${esc(metaBits.join(' · '))}</div></div>
+        </div>
+        <div class="rec-book-info">
+          <div class="rec-book-kicker">${esc(recKindShort(latest))}</div>
+          <div class="rec-book-metaline">${esc(infoBits.join(' · ') || '정보 없음')}</div>
+          ${stats.length ? `<div class="tiny muted mt4">${esc(stats.join(' · '))}</div>` : ''}
+        </div>
+        ${shotBtns.length ? `<div class="rec-book-shots" aria-label="스크린샷">${shotBtns.join('')}</div>` : ''}
+      </section>
+      <section class="rec-book-page rec-book-right" aria-label="리뷰">
+        <div class="rec-book-running">${esc(latest.title || '')}</div>
+        <h1 class="rec-book-title">${esc(latest.title || '제목 없음')}</h1>
+        ${reviews}
+        <div class="rec-book-pageno" aria-hidden="true">— ${g.entries.length > 1 ? '1–' + g.entries.length : '1'} —</div>
+      </section>
+    </div>
+    ${otherAuthor ? `<button type="button" class="btn ghost block rec-prefill" data-rec-prefill="${esc(latest.id)}" data-rec-author-next="${otherAuthor}">＋ ${esc(authorName(st, otherAuthor))} 이름으로 이 작품 기록 추가</button>` : ''}
+    <div class="tiny muted rec-foot">표지·스크린샷을 누르면 크게 볼 수 있어요 · 책 펼침 뷰는 펼친 화면(700px 이상)에서만 보여요</div>
+  </div>`;
+}
+function bookDiaryHTML(d, st) {
+  const photos = d.photos || [];
+  return `<div class="rec-wrap rec-detail rec-detail-book">
+    <div class="rec-detail-bar">
+      <button type="button" class="btn ghost sq rec-back" data-rec-dback>‹ 목록</button>
+      <span class="tiny muted grow rec-crumb">기록장 › 일기</span>
+      <button type="button" class="btn soft sq" data-rec-dedit="${esc(d.id)}">수정</button>
+    </div>
+    <div class="rec-book rec-book-diary" data-rec-book>
+      <section class="rec-book-page rec-book-left rec-book-left-photos" aria-label="사진">
+        ${photos.length ? `<div class="rec-book-photos${photos.length === 1 ? ' one' : ''}">${photos.map((p, i) => `<button type="button" class="rec-shot rec-book-photo" data-rec-dshot="${i}" aria-label="일기 사진 ${i + 1} 크게 보기"><img src="${esc(p.thumb || '')}" alt=""><span class="rec-shot-ico" aria-hidden="true">⤢</span></button>`).join('')}</div>` : `<div class="rec-book-nophoto">사진 없이 남긴 글이에요</div>`}
+      </section>
+      <section class="rec-book-page rec-book-right" aria-label="일기 본문">
+        <div class="rec-book-running">일기</div>
+        <h1 class="rec-book-title">${esc(d.title || '제목 없는 일기')}</h1>
+        <div class="rec-book-byline"><span class="badge tone-${d.author === 'wife' ? 'wife' : 'me'}">${esc(authorName(st, d.author))}</span><span class="tiny muted">${esc(dotDate(d.date) || '날짜 미입력')}</span></div>
+        ${d.body ? `<div class="rec-book-body">${esc(d.body).replace(/\n/g, '<br>')}</div>` : '<div class="rec-book-body rec-book-empty">본문이 없어요</div>'}
+        <div class="rec-book-pageno" aria-hidden="true">— 1 —</div>
+      </section>
+    </div>
+    <div class="tiny muted rec-foot">사진을 누르면 크게 볼 수 있어요 · 책 펼침 뷰는 펼친 화면(700px 이상)에서만 보여요</div>
+  </div>`;
+}
+
 // ── 목록·상세 이벤트 ───────────────────────────────
 function onRecordsClick(e) {
   const t = e.target;
   if (!t || !t.closest) return;
   const add = t.closest('[data-rec-add]'); if (add) { if (ui.seg === 'diary') openDiaryEditor(); else openRecordEditor({}); return; }
   const seg = t.closest('[data-rec-seg]'); if (seg) { ui.seg = seg.dataset.recSeg === 'diary' ? 'diary' : 'culture'; ui.mode = 'list'; repaint(); return; }
+  const vw = t.closest('[data-rec-view]'); if (vw) { ui.view = vw.dataset.recView === 'calendar' ? 'calendar' : 'list'; repaint(); return; }
+  const cp = t.closest('[data-rec-cal-prev]'); if (cp) { ui.calMonth = calShiftMonth(ui.calMonth, -1); ui.calDay = null; repaint(); return; }
+  const cn = t.closest('[data-rec-cal-next]'); if (cn) { ui.calMonth = calShiftMonth(ui.calMonth, 1); ui.calDay = null; repaint(); return; }
+  const cday = t.closest('[data-rec-cal-day]'); if (cday && !cday.disabled) { ui.calDay = cday.dataset.recCalDay; repaint(); return; }
   const kind = t.closest('[data-rec-kind]'); if (kind) { ui.kind = kind.dataset.recKind; repaint(); return; }
   const au = t.closest('[data-rec-author]'); if (au) { ui.author = au.dataset.recAuthor; repaint(); return; }
   const stf = t.closest('[data-rec-status]'); if (stf) { ui.status = stf.dataset.recStatus; repaint(); return; }

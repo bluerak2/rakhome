@@ -1652,3 +1652,97 @@ html.lb-open, html.lb-open body { overflow: hidden !important; }
 .rec-hero.rec-k-diary { background: linear-gradient(160deg, #7A8C6A, #33402C); }
 /* v1.2.26 AA: 기록장 배지의 부부 공개(공유) — 라이트에서 4.5:1 이상이 되도록 ok 토큰 사용 */
 .rec-badges .badge.tone-shared { background: var(--ok-bg); color: var(--ok-text); }
+
+/* ══ v1.2.27 기록장 — 에디토리얼 문화 달력 · 폴드 책 펼침 읽기 뷰 ═══════════════════════ */
+/* ─ 에디토리얼 문화 달력 (격자선 0 · 마루부리 월 제목 · 기간 리본 최대 2줄 · 하루 포스터) ─ */
+.rec-viewseg { border-bottom: 0; gap: 2px; background: var(--s2); border-radius: 10px; padding: 3px; flex: none; margin-left: auto; }
+.rec-viewseg button { min-height: 36px; border-radius: 8px; border-bottom: 0; padding: 0 12px; font-size: 13px; }
+.rec-viewseg button.active, html[data-theme="dark"] .rec-viewseg button.active { background: var(--card); border-radius: 8px; border-bottom: 0; color: var(--accent-text); box-shadow: 0 1px 2px rgba(0, 0, 0, .08); }
+.rec-cal-wrap .rec-stats { margin-top: -2px; }
+.rec-cal-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 8px; margin-top: 2px; }
+.rec-cal-title { display: flex; align-items: baseline; gap: 6px; }
+.rec-cal-year { font-size: 14px; font-weight: 700; color: var(--text-sub); letter-spacing: .04em; }
+.rec-cal-month { font-family: var(--serif); font-size: 38px; font-weight: 700; line-height: 1.05; letter-spacing: -.01em; }
+.rec-cal-nav { display: flex; gap: 6px; }
+.rec-cal-arrow { width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--line); background: var(--card); color: var(--text); font-size: 20px; line-height: 1; display: inline-flex; align-items: center; justify-content: center; }
+.rec-cal-filterrow { display: flex; align-items: center; justify-content: space-between; gap: 8px; border-bottom: 1px solid var(--line); margin-top: 2px; }
+.rec-cal-authors { display: flex; gap: 14px; }
+.rec-cal-atab { display: inline-flex; align-items: center; gap: 5px; min-height: 40px; padding: 0 2px; border: 0; border-bottom: 2px solid transparent; background: transparent; font-size: 14px; font-weight: 700; color: var(--text-sub); white-space: nowrap; }
+.rec-cal-atab.active { color: var(--text); border-bottom-color: var(--accent); }
+.rec-cal-count { white-space: nowrap; padding-bottom: 4px; }
+.rec-cal-weekdays { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); text-align: center; font-size: 12px; font-weight: 700; color: var(--text-sub); padding: 4px 0 2px; }
+.rec-cal-wd.sun { color: #C0464F; }
+html[data-theme="dark"] .rec-cal-wd.sun { color: #F08A91; }
+.rec-cal-weeks { display: flex; flex-direction: column; gap: 14px; }
+.rec-cal-week { display: flex; flex-direction: column; }
+.rec-cal-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.rec-cal-day { position: relative; min-height: 30px; border: 0; background: transparent; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 2px; padding: 2px 0 0; color: var(--text); }
+.rec-cal-day.has-poster { min-height: 58px; }
+.rec-cal-day.out { visibility: hidden; pointer-events: none; }
+.rec-cal-num { width: 24px; height: 24px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 13.5px; font-weight: 700; }
+.rec-cal-day.today .rec-cal-num { background: #047857; color: #FFFFFF; }
+html[data-accent="emerald"] .rec-cal-day.today .rec-cal-num { background: var(--accent); color: var(--on-accent); }
+.rec-cal-day.sel .rec-cal-num { box-shadow: 0 0 0 2px var(--accent); }
+.rec-cal-poster { position: relative; width: 24px; height: 31px; border-radius: 4px; overflow: visible; display: block; box-shadow: 0 1px 3px rgba(0, 0, 0, .18); }
+.rec-cal-poster > img { width: 100%; height: 100%; object-fit: cover; display: block; border-radius: 4px; }
+.rec-cal-poster-ph { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; font-size: 9px; font-weight: 800; color: #FFFFFF; text-align: center; line-height: 1.05; word-break: keep-all; border-radius: 4px; overflow: hidden; }
+.rec-cal-pn { position: absolute; right: -6px; top: -5px; background: var(--card); color: var(--text); border: 1px solid var(--line); border-radius: 999px; font-size: 10px; font-weight: 800; padding: 0 4px; line-height: 1.35; }
+.rec-cal-pdot { position: absolute; left: 2px; bottom: 2px; width: 7px; height: 7px; border-radius: 50%; border: 1px solid #FFFFFF; background: var(--me); }
+.rec-cal-pdot + .rec-cal-pdot { left: 10px; }
+.rec-cal-pdot.wife { background: var(--wife); }
+.rec-cal-ribrows { position: relative; margin-top: 2px; }
+.rec-cal-rib { position: absolute; height: 20px; border-radius: 10px; border: 0; color: #FFFFFF; font-size: 11.5px; font-weight: 700; display: flex; align-items: center; gap: 4px; padding: 0 8px; overflow: hidden; white-space: nowrap; text-align: left; box-shadow: 0 1px 2px rgba(0, 0, 0, .10); }
+.rec-cal-rib.clip-l { border-top-left-radius: 0; border-bottom-left-radius: 0; }
+.rec-cal-rib.clip-r { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.rec-cal-rib.priv { background: #FFF6E2; color: #6A5A3A; border: 1.5px dashed #C9A86A; }
+html[data-theme="dark"] .rec-cal-rib.priv { background: #2A2518; color: #E4D3A8; border-color: #8A7343; }
+.rec-cal-ribt { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.rec-cal-dots { display: inline-flex; align-items: center; gap: 2px; flex: none; }
+.rec-cal-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; box-shadow: 0 0 0 1.5px rgba(255, 255, 255, .9); background: var(--me); }
+.rec-cal-dot.wife { background: var(--wife); }
+.rec-cal-ovf { position: absolute; right: 2px; bottom: -2px; font-size: 11px; font-weight: 800; color: var(--text-sub); background: var(--s2); border-radius: 999px; padding: 0 5px; }
+.rec-cal-legend { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.rec-cal-lg-bar { font-style: normal; font-size: 10px; font-weight: 800; color: #FFFFFF; background: #8A6A2E; border-radius: 999px; padding: 1px 6px; margin-right: 4px; }
+.rec-cal-lg-poster { display: inline-block; width: 9px; height: 12px; border-radius: 2px; background: var(--text-sub); vertical-align: -1px; margin-right: 4px; }
+.rec-cal-summary { display: flex; flex-direction: column; gap: 6px; padding: 10px; }
+.rec-cal-badges { display: flex; flex-wrap: wrap; gap: 4px; }
+.rec-cal-daylist { display: flex; flex-direction: column; gap: 6px; }
+.rec-cal-daylbl { font-weight: 700; padding: 0 2px; }
+.rec-cal-daycard { display: flex; align-items: flex-start; gap: 10px; text-align: left; width: 100%; padding: 8px; }
+.rec-cal-dayposter { width: 42px; height: 56px; border-radius: 5px; overflow: hidden; flex: none; background: var(--s2); display: flex; align-items: center; justify-content: center; }
+.rec-cal-dayposter img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+/* ─ 폴드 내부 디스플레이(≥700px) 책 펼침 읽기 뷰 — 왼쪽 표지·메타·스크린샷 / 오른쪽 아이보리 종이 ─ */
+.rec-detail-book { gap: 8px; }
+.rec-book { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); border-radius: 14px; overflow: hidden; background: var(--card); box-shadow: 0 2px 4px rgba(40, 30, 10, .10), 0 14px 30px rgba(40, 30, 10, .16); }
+.rec-book::after { content: ''; position: absolute; top: 0; bottom: 0; left: 50%; width: 44px; transform: translateX(-50%); pointer-events: none; z-index: 3; background: linear-gradient(90deg, rgba(60, 45, 20, 0), rgba(60, 45, 20, .10) 38%, rgba(40, 28, 10, .24) 50%, rgba(60, 45, 20, .10) 62%, rgba(60, 45, 20, 0)); }
+.rec-book-page { padding: 26px 30px 22px; min-height: 620px; display: flex; flex-direction: column; min-width: 0; }
+.rec-book-left { background: var(--card2); gap: 12px; }
+.rec-book-cover { position: relative; width: 100%; aspect-ratio: 3 / 2; max-height: 300px; border-radius: 10px; overflow: hidden; background: var(--s2); }
+.rec-book-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.rec-book-info { display: flex; flex-direction: column; gap: 2px; }
+.rec-book-kicker { font-size: 12px; font-weight: 800; color: var(--accent-text); letter-spacing: .04em; }
+.rec-book-metaline { font-size: 15px; font-weight: 700; color: var(--text); }
+.rec-book-shots { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 2px; }
+.rec-book-shot { aspect-ratio: 4 / 3; }
+.rec-book-right { position: relative; overflow: hidden; background: linear-gradient(180deg, #FBF7EE 0%, #F7F1E3 55%, #F1E9D6 100%); color: #2A2620; }
+html[data-theme="dark"] .rec-book-right { background: linear-gradient(180deg, #201E1A 0%, #1B1916 60%, #171512 100%); color: #E9E2D4; }
+.rec-book-running { font-size: 12px; font-weight: 700; letter-spacing: .06em; color: #8A7C64; padding-bottom: 10px; margin-bottom: 18px; border-bottom: 1px solid rgba(120, 100, 60, .22); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html[data-theme="dark"] .rec-book-running { color: #A99C82; border-bottom-color: rgba(200, 180, 140, .18); }
+.rec-book-title { font-family: var(--serif); font-weight: 700; font-size: 30px; line-height: 1.25; margin: 0 0 10px; letter-spacing: -.01em; overflow-wrap: anywhere; }
+.rec-book-byline { display: flex; align-items: center; gap: 6px; margin-bottom: 16px; }
+.rec-book-review { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.rec-book-review-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.rec-book-review-meta { flex: 1 1 auto; min-width: 0; }
+.rec-book-body { font-family: "omyu_pretty", "MaruBuri", "Wanted Sans", -apple-system, "Noto Sans KR", sans-serif; font-size: 17px; line-height: 2.05; letter-spacing: .01em; color: #332E25; overflow-wrap: anywhere; }
+html[data-theme="dark"] .rec-book-body { color: #E3DCCB; }
+.rec-book-body.rec-book-empty { color: #8A7C64; }
+.rec-book-tags { display: flex; flex-wrap: wrap; gap: 4px; }
+.rec-book-sep { text-align: center; color: #A8956F; font-size: 13px; letter-spacing: .3em; margin: 10px 0 2px; }
+.rec-book-pageno { margin-top: auto; padding-top: 22px; text-align: center; font-family: var(--serif); font-size: 13px; color: #8A7C64; letter-spacing: .08em; }
+html[data-theme="dark"] .rec-book-pageno { color: #A99C82; }
+.rec-book-left-photos { justify-content: center; }
+.rec-book-photos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.rec-book-photo { aspect-ratio: 1 / 1; border-radius: 10px; }
+.rec-book-photos.one { grid-template-columns: minmax(0, 1fr); max-width: 320px; margin: 0 auto; }
+.rec-book-nophoto { text-align: center; color: var(--text-sub); font-size: 14px; padding: 40px 0; margin: auto; }

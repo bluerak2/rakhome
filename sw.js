@@ -1,9 +1,9 @@
-// 락홈(RakHome) v1.2.26 — Service Worker (오프라인 앱 셸 · 데이터 JSON network-first)
-const CACHE_NAME = 'rakhome-v1.2.26';
+// 락홈(RakHome) v1.2.27 — Service Worker (오프라인 앱 셸 · 데이터 JSON network-first)
+const CACHE_NAME = 'rakhome-v1.2.27';
 const STATIC_ASSETS = [
   './', './index.html', './styles.css', './manifest.json', './robots.txt',
   './fonts/WantedSansVariable.woff2', './fonts/MaruBuri-Bold.woff2', './fonts/OFL-WantedSans.txt', './fonts/OFL-MaruBuri.txt',
-  './fonts/Pretendard-Regular.woff2', './fonts/Pretendard-Medium.woff2', './fonts/Pretendard-SemiBold.woff2', './fonts/Pretendard-Bold.woff2', './fonts/Pretendard-ExtraBold.woff2', './fonts/OFL-Pretendard.txt',
+  './fonts/Pretendard-Regular.woff2', './fonts/Pretendard-Medium.woff2', './fonts/Pretendard-SemiBold.woff2', './fonts/Pretendard-Bold.woff2', './fonts/Pretendard-ExtraBold.woff2', './fonts/OFL-Pretendard.txt', './fonts/omyu-pretty.css',
   './icons/icon-192.png', './icons/icon-512.png', './icons/icon-512-maskable.png', './icons/apple-touch-icon.png',
   './js/app.js', './js/util.js', './js/categories.js', './js/store.js', './js/engine.js', './js/ui.js',
   './js/parsers.js', './js/benefits.js', './js/cycle.js', './js/health.js', './js/widgets.js', './js/scan.js', './js/supplements.js', './js/baby.js', './js/polaroid.js',
