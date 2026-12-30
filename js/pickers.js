@@ -180,11 +180,20 @@ export function openDatePickerSheet(textInput) {
 function nowHM() { return new Date(Date.now() + 9 * 3600e3).toISOString().slice(11, 16); }
 
 // ── v1.2.24: 3열 휠 다이얼 시간 선택 시트 (오전/오후 · 1~12시 · 00~59분) ─────────────
+// 락홈 v1.2.25 — 시(1~12)·분(00~59) 열 무한 순환.
+//  · 같은 항목을 TP_BANDS(5)밴드로 복제해 가운데 밴드(TP_MID_BAND=2 → 2n + 값)에서 시작한다.
+//  · 가장자리 밴드에 닿으면(가운데 인덱스 v < n 또는 v ≥ 4n) 같은 값의 가운데 밴드로 정확히 2n칸
+//    scrollTop만 대입해 조용히 옮긴다. 복제된 항목은 글자·이웃이 같아 화면 변화가 0(깜빡임·튐 없음).
+//    이동은 스크롤이 멈춘 뒤(scrollend 또는 140ms 디바운스)에만 하고, 손가락이 스크롤 중일 때는 하지 않는다.
+//  · 오전/오후 열은 항목이 2개뿐이라 복제 없이 기존 그대로(비순환).
 //  · 값 형식은 기존 그대로 24시간제 'HH:MM' — 자정 00:xx = 오전 12:xx, 정오 12:xx = 오후 12:xx, 13:xx~23:xx = 오후 1~11:xx
-//  · scroll-snap 3열 휠(중앙 선택 하이라이트 밴드 + 위/아래 페이드) · 항목 탭 즉시 선택+스무스 이동 · 마우스 휠 · 키보드 ↑/↓/Home/End
+//  · scroll-snap 3열 휠(중앙 선택 하이라이트 밴드 + 위/아래 페이드) · 항목 탭 즉시 선택+스무스 이동 · 마우스 휠 · 키보드 ↑/↓/Home/End 순환
 //  · [적용] 확정(input.value='HH:MM' + input·change 이벤트), 닫기는 취소 · [지금]은 초안만 채우고 유지
 //  · [비우기]는 비울 수 있는 필드(data-time-empty="1")에만 노출 → '' 확정 후 닫기
 export const TP_ITEM_H = 44;   // 휠 항목 한 칸 높이(px) — CSS --tp-item-h 와 일치
+export const TP_BANDS = 5;     // v1.2.25: 순환 열(시·분)의 복제 밴드 수(홀수) — 가운데 밴드 = TP_MID_BAND
+export const TP_MID_BAND = 2;  // 가운데 밴드 번호(0부터) — 시작·복귀 위치
+export const TP_LOOP = { ampm: false, hour: true, min: true };   // v1.2.25: 시·분 열 무한 순환(오전/오후는 2개뿐이라 그대로)
 
 export function timeStrToWheel(hm) {
   const v = String(hm == null ? '' : hm).trim();
@@ -211,14 +220,30 @@ export function openTimePickerSheet(input) {
   const COLS = ['ampm', 'hour', 'min'];
   const KEY_OF = { ampm: 'ampm', hour: 'h12', min: 'm' };
   const LEN_OF = { ampm: 2, hour: 12, min: 60 };
+  const CFG = {};
+  COLS.forEach(col => {
+    const n = LEN_OF[col], loop = !!TP_LOOP[col], bands = loop ? TP_BANDS : 1;
+    CFG[col] = { n, loop, bands, total: n * bands };
+  });
   const itemRows = {
     ampm: [[0, '오전'], [1, '오후']],
     hour: Array.from({ length: 12 }, (_, i) => [i, String(i + 1)]),
     min: Array.from({ length: 60 }, (_, i) => [i, pad2(i)]),
   };
-  const colHTML = (col, label, rows) => `<div class="tp-col" role="listbox" tabindex="0" aria-label="${esc(label)}" data-tp-col="${col}">
-      <div class="tp-pad" aria-hidden="true"></div>${rows.map(([idx, text]) => `<button type="button" class="tp-item" role="option" tabindex="-1" id="tp-${col}-${idx}" data-tp-idx="${idx}" aria-selected="false">${text}</button>`).join('')}<div class="tp-pad" aria-hidden="true"></div>
+  const itemId = (col, idx, band) => (band === 0 ? `tp-${col}-${idx}` : `tp-${col}-${idx}-b${band}`);
+  const colHTML = (col, label, rows) => {
+    const cf = CFG[col];
+    let btns = '';
+    for (let b = 0; b < cf.bands; b++) {
+      for (let i = 0; i < rows.length; i++) {
+        const idx = rows[i][0], text = rows[i][1], v = b * cf.n + i;
+        btns += `<button type="button" class="tp-item" role="option" tabindex="-1" id="${itemId(col, idx, b)}" data-tp-idx="${idx}" data-tp-vidx="${v}" aria-selected="false">${text}</button>`;
+      }
+    }
+    return `<div class="tp-col" role="listbox" tabindex="0" aria-label="${esc(label)}" data-tp-col="${col}">
+      <div class="tp-pad" aria-hidden="true"></div>${btns}<div class="tp-pad" aria-hidden="true"></div>
     </div>`;
+  };
   const html = `<div class="stack tp-wrap">
     <div class="tp-now" aria-live="polite"><span class="tp-now-main" data-tp-preview>${formatTimeKo(draft.ampm, draft.h12, draft.m)}</span><span class="tp-now-24" data-tp-preview24>${wheelToTimeStr(draft.ampm, draft.h12, draft.m)}</span></div>
     <div class="tp-heads" aria-hidden="true"><span>오전/오후</span><span>시</span><span>분</span></div>
@@ -235,82 +260,130 @@ export function openTimePickerSheet(input) {
   openSheet({
     title: '시간 선택', html, foot, nested: true, wide: false, id: 'rk-time-picker',
     onMount(sheet) {
-      const cols = {};
-      COLS.forEach(c => { cols[c] = sheet.querySelector(`[data-tp-col="${c}"]`); });
+      const cols = {}, items = {};
+      COLS.forEach(c => {
+        cols[c] = sheet.querySelector(`[data-tp-col="${c}"]`);
+        items[c] = Array.from(cols[c].querySelectorAll('.tp-item'));
+      });
       const preview = sheet.querySelector('[data-tp-preview]');
       const preview24 = sheet.querySelector('[data-tp-preview24]');
       const locks = { ampm: 0, hour: 0, min: 0 };
       const lockTimers = { ampm: 0, hour: 0, min: 0 };
-      const idxOf = (col) => { const v = draft[KEY_OF[col]]; return col === 'hour' ? v - 1 : v; };
-      const valOf = (col, idx) => (col === 'hour' ? idx + 1 : idx);
-      const paint = (only = null) => {
+      const settleTimers = { ampm: 0, hour: 0, min: 0 };
+      const selEl = { ampm: null, hour: null, min: null };
+      const selV = { ampm: -1, hour: -1, min: -1 };
+      let reduceMotion = false;
+      try { reduceMotion = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) {}
+      const idxOf = (col) => { const v = draft[KEY_OF[col]]; return col === 'hour' ? v - 1 : v; };   // 실제 인덱스 0..n-1
+      const valOf = (col, realIdx) => (col === 'hour' ? realIdx + 1 : realIdx);
+      const clampV = (col, v) => Math.max(0, Math.min(CFG[col].total - 1, v));
+      const centerV = (col) => clampV(col, Math.round(cols[col].scrollTop / TP_ITEM_H));
+      const realOf = (col, v) => (CFG[col].loop ? ((v % CFG[col].n) + CFG[col].n) % CFG[col].n : clampV(col, v));
+      const valueAtV = (col, v) => valOf(col, realOf(col, v));
+      const initV = (col) => (CFG[col].loop ? TP_MID_BAND * CFG[col].n + idxOf(col) : idxOf(col));
+      // 현재 중앙 위치에서 가장 가까운 '같은 값' 항목의 가상 인덱스(밴드 포함)
+      const nearestV = (col, realIdx) => {
+        const cf = CFG[col];
+        if (!cf.loop) return realIdx;
+        const cur = centerV(col);
+        let best = realIdx, bd = Infinity;
+        for (let v = realIdx; v < cf.total; v += cf.n) { const d = Math.abs(v - cur); if (d < bd) { bd = d; best = v; } }
+        return best;
+      };
+      const applySelAt = (col, v) => {
+        if (selV[col] === v && selEl[col] === items[col][v]) return;
+        const prev = selEl[col];
+        if (prev) { prev.classList.remove('sel'); prev.setAttribute('aria-selected', 'false'); }
+        const el = items[col][v] || null;
+        if (el) { el.classList.add('sel'); el.setAttribute('aria-selected', 'true'); cols[col].setAttribute('aria-activedescendant', el.id); }
+        selEl[col] = el; selV[col] = v;
+      };
+      const paintPreview = () => {
         preview.textContent = formatTimeKo(draft.ampm, draft.h12, draft.m);
         preview24.textContent = wheelToTimeStr(draft.ampm, draft.h12, draft.m);
-        (only ? [only] : COLS).forEach(col => {
-          const cur = idxOf(col), c = cols[col];
-          c.querySelectorAll('.tp-item').forEach(b => {
-            const on = Number(b.dataset.tpIdx) === cur;
-            b.classList.toggle('sel', on);
-            b.setAttribute('aria-selected', on ? 'true' : 'false');
-          });
-          c.setAttribute('aria-activedescendant', `tp-${col}-${cur}`);
-        });
       };
-      const setColFromScroll = (col) => {
-        const c = cols[col];
-        const idx = Math.max(0, Math.min(LEN_OF[col] - 1, Math.round(c.scrollTop / TP_ITEM_H)));
-        const v = valOf(col, idx), k = KEY_OF[col];
-        if (draft[k] !== v) { draft[k] = v; paint(col); }
+      const paint = (only = null) => {
+        paintPreview();
+        (only ? [only] : COLS).forEach(col => applySelAt(col, nearestV(col, idxOf(col))));
+      };
+      // v1.2.25: 가장자리 밴드 → 같은 값의 가운데 밴드로 조용히 이동(±2n칸). 스크롤이 멈춘 뒤에만 호출.
+      const recenter = (col) => {
+        const cf = CFG[col];
+        if (!cf.loop || locks[col]) return;
+        const v = centerV(col);
+        if (v >= cf.n && v < (cf.bands - 1) * cf.n) return;
+        const nv = v < cf.n ? v + 2 * cf.n : v - 2 * cf.n;
+        if (nv < 0 || nv >= cf.total) return;
+        cols[col].scrollTop = nv * TP_ITEM_H;
+        applySelAt(col, nv);
       };
       const finishProg = (col) => {
         if (!locks[col]) return;
         locks[col] = 0;
         clearTimeout(lockTimers[col]);
-        setColFromScroll(col);
+        clearTimeout(settleTimers[col]);
+        const v = centerV(col);
+        const k = KEY_OF[col], val = valueAtV(col, v);
+        if (draft[k] !== val) { draft[k] = val; paintPreview(); }
+        applySelAt(col, v);
+        recenter(col);
       };
-      let reduceMotion = false;
-      try { reduceMotion = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) {}
-      const scrollToIdx = (col, idx, smooth) => {
-        const c = cols[col];
-        const top = idx * TP_ITEM_H;
-        clearTimeout(lockTimers[col]);
-        if (!smooth || reduceMotion) { locks[col] = 0; c.scrollTop = top; return; }
+      const scrollToV = (col, v, smooth) => {
+        const c = cols[col], cf = CFG[col], top = clampV(col, v) * TP_ITEM_H;
+        clearTimeout(lockTimers[col]); clearTimeout(settleTimers[col]);
+        if (!smooth || reduceMotion || Math.abs(c.scrollTop - top) < 1) {
+          locks[col] = 0; c.scrollTop = top;
+          if (cf.loop && (v < cf.n || v >= (cf.bands - 1) * cf.n)) recenter(col);
+          return;
+        }
         locks[col] = Date.now();
-        try { c.scrollTo({ top, behavior: 'smooth' }); } catch (e) { c.scrollTop = top; finishProg(col); return; }
+        try { c.scrollTo({ top, behavior: 'smooth' }); } catch (e) { c.scrollTop = top; locks[col] = 0; finishProg(col); return; }
         lockTimers[col] = setTimeout(() => finishProg(col), 600);
       };
-      const selectIdx = (col, idx, smooth) => {
-        const n = LEN_OF[col];
-        idx = ((idx % n) + n) % n;
-        draft[KEY_OF[col]] = valOf(col, idx);
-        paint();
-        scrollToIdx(col, idx, smooth);
+      const selectV = (col, v, smooth) => {
+        v = clampV(col, v);
+        draft[KEY_OF[col]] = valueAtV(col, v);
+        paintPreview();
+        applySelAt(col, v);
+        scrollToV(col, v, smooth);
+      };
+      const selectIdx = (col, realIdx, smooth) => {
+        const n = CFG[col].n;
+        realIdx = ((realIdx % n) + n) % n;
+        selectV(col, nearestV(col, realIdx), smooth);
       };
       COLS.forEach(col => {
         const c = cols[col];
         c.addEventListener('scroll', () => {
           if (locks[col]) { clearTimeout(lockTimers[col]); lockTimers[col] = setTimeout(() => finishProg(col), 160); return; }
-          setColFromScroll(col);
+          const v = centerV(col);
+          const k = KEY_OF[col], val = valueAtV(col, v);
+          if (draft[k] !== val) { draft[k] = val; paintPreview(); }
+          applySelAt(col, v);
+          clearTimeout(settleTimers[col]);
+          settleTimers[col] = setTimeout(() => recenter(col), 140);
         }, { passive: true });
-        c.addEventListener('scrollend', () => { if (locks[col]) finishProg(col); });
+        c.addEventListener('scrollend', () => { if (locks[col]) finishProg(col); else recenter(col); });
         c.addEventListener('keydown', (e) => {
           const step = { ArrowUp: -1, ArrowDown: 1, PageUp: -5, PageDown: 5 }[e.key];
           let target = null;
           if (step != null) target = idxOf(col) + step;
           else if (e.key === 'Home') target = 0;
-          else if (e.key === 'End') target = LEN_OF[col] - 1;
+          else if (e.key === 'End') target = CFG[col].n - 1;
           if (target == null) return;
           e.preventDefault(); e.stopPropagation();
           selectIdx(col, target, true);
         });
-        c.scrollTop = idxOf(col) * TP_ITEM_H;
+        c.scrollTop = initV(col) * TP_ITEM_H;
       });
       sheet.addEventListener('click', (e) => {
         const item = e.target.closest ? e.target.closest('.tp-item') : null;
         if (!item) return;
         const colEl = item.closest('.tp-col');
         if (!colEl) return;
-        selectIdx(colEl.dataset.tpCol, Number(item.dataset.tpIdx), true);
+        const col = colEl.dataset.tpCol;
+        const v = item.dataset.tpVidx != null ? Number(item.dataset.tpVidx) : Number(item.dataset.tpIdx);
+        selectV(col, v, true);
       });
       const apply = (value) => {
         const v = String(value == null ? '' : value).trim();
@@ -330,7 +403,7 @@ export function openTimePickerSheet(input) {
         if (!w) return;
         draft.ampm = w.ampm; draft.h12 = w.h12; draft.m = w.m;
         paint();
-        COLS.forEach(col => scrollToIdx(col, idxOf(col), true));
+        COLS.forEach(col => scrollToV(col, nearestV(col, idxOf(col)), true));
       });
       const clearBtn = sheet.querySelector('[data-tp-clear]');
       if (clearBtn) clearBtn.addEventListener('click', () => { apply(''); closeSheet(); });
