@@ -26,6 +26,7 @@ export function freshState() {
       calendar_filter: 'event', care_filter: 'appliance', assets_segment: 'month', fridge_filter: 'all',
       cal_week_collapsed: false, // v1.2.20: 선택한 날이 있는 주 한 줄만 접어 보기
       week_start: 'sun', // 달력 시작 요일: 'sun' | 'mon'
+      cal_theme: 'default', // v1.2.34: 달력 테마 5종 — 'default' | 'wall' | 'poster' | 'monoha' | 'gallery' (로컬+동기화 설정)
       calendar_month: currentMonthKST(), selected_date: todayKST(),
       supabase: { url: '', anon_key: '', connected: false },
       macro: null, // data/macro_ko.json 오버라이드(수동 수정)
@@ -232,6 +233,7 @@ export function normalizeState(raw) {
   out.settings.notify_prefs = { ...base.settings.notify_prefs, ...((raw.settings || {}).notify_prefs || {}) };
   // v1.2.15: 소모품 탭 제거 — 예전에 저장된 케어 탭 선택값('stock' 등)은 '가전'으로 안전하게 옮긴다
   if (!['appliance', 'fabric', 'clean', 'shopping', 'health', 'cycle'].includes(out.settings.care_filter)) out.settings.care_filter = 'appliance';
+  if (!['default', 'wall', 'poster', 'monoha', 'gallery'].includes(out.settings.cal_theme)) out.settings.cal_theme = 'default'; // v1.2.34 달력 테마
   out.settings.supabase = { ...base.settings.supabase, ...((raw.settings || {}).supabase || {}) };
   out.profile = { ...base.profile, ...(raw.profile || {}) };
   out.benefit_profile = { ...base.benefit_profile, ...(raw.benefit_profile || {}) };

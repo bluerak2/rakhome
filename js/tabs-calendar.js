@@ -4,6 +4,7 @@ import {
   monthRange, addMonths, monthOf, parseDate, diffDays, ddayInfo, fmtDateUTC, uid, numOrNull, textOrNull, fmtPct,
   memberName, ownerName, processImageSquare, isLikelyImageFile, photoErrorMessage, photoErrorShort, dateInputHTML, timeInputHTML, enableDragSort, reorderSubset,
   addDays, eventSpanDays, eventCovers, eventEndDate, HOLIDAYS, visibleAppliances,
+  CAL_THEME_IDS, normalizeCalTheme, ganjiYear, lunarDate, solarTerm,
 } from './util.js';
 import { renderPolaroid, exportPolaroidPng } from './polaroid.js';
 import { openLightbox } from './lightbox.js';
@@ -238,6 +239,9 @@ function renderCalendarCell(state, date, inMonth, today, data, opt = {}) {
   const { sums, filter, selected, leaveLayout: ll, cycleMap, showCycle, memMap, narrow } = data;
   const mode = data.mode || (filter === 'ledger' ? 'ledger' : 'event');
   const dnum = +date.slice(8, 10);
+  const isWall = data.calTheme === 'wall'; // v1.2.34: 옛날 벽걸이 테마 — 음력·24절기 표시
+  const lunar = isWall ? lunarDate(date) : null;
+  const term = isWall ? solarTerm(date) : '';
   const dt = parseDate(date);
   const dow = dt ? dt.getUTCDay() : 0;
   const hol = HOLIDAYS[date];
@@ -332,13 +336,17 @@ function renderCalendarCell(state, date, inMonth, today, data, opt = {}) {
   if (cyc.some(c => c.type === 'fertile')) bandLabels.push('가임기');
   const ariaBits = [];
   if (hol) ariaBits.push(hol);
+  if (lunar) ariaBits.push(lunar.full);
+  if (term) ariaBits.push(`절기 ${term}`);
   if (dotLabels.length) ariaBits.push(dotLabels.join(' '));
   if (bandLabels.length) ariaBits.push(bandLabels.join(' '));
   if (shownTitles.length) ariaBits.push(`${shownTitles.join(', ')}${rest > 0 ? ` 외 ${rest}개` : ''}`);
   else if (rest > 0) ariaBits.push(`일정 외 ${rest}개`);
   const cellAria = `${date}${ariaBits.length ? ' · ' + ariaBits.join(' · ') : ''}`;
+  // v1.2.34: 옛날 벽걸이 — 날짜 옆 오른쪽에 음력(초하루·보름) · 24절기 · 남은 일정 +N 을 세로로 쌓는다(바·칸과 절대 안 겹침)
+  const wallLR = isWall ? `<span class="cal-lr">${lunar ? `<span class="cal-lunar" title="${esc(lunar.full)}">${esc(lunar.text)}</span>` : ''}${term ? `<span class="cal-term" title="24절기 ${esc(term)}">${esc(term)}</span>` : ''}${topMore}</span>` : topMore;
   return `<button type="button" class="${cls}"${actAttrs} aria-label="${esc(cellAria)}"${selAria}>
-    <span class="cal-top"><span class="cal-d ${dcls}">${dnum}</span>${dotsHTML}${topMore}</span>
+    <span class="cal-top"><span class="cal-d ${dcls}">${dnum}</span>${dotsHTML}${wallLR}</span>
     ${inner || multiHTML ? `<span class="cal-chips">${inner}</span>${multiHTML}` : ''}${bandHTML}
   </button>`;
 }
@@ -464,7 +472,7 @@ function renderDetail(state, date, sums, opt = {}) {
     mainHTML = txs.length ? txRows : emptyTxHTML;
   }
 
-  const peek = !!state.settings.cal_panel_collapsed; // v1.2.33: 손잡이를 아래로 쓸어내리면 날짜 상세 접힘 — 달력이 화면 가득
+  const peek = opt.peek != null ? !!opt.peek : !!state.settings.cal_panel_collapsed; // v1.2.33: 손잡이를 아래로 쓸어내리면 날짜 상세 접힘 — 달력이 화면 가득 · v1.2.34 가로 2단 스플릿은 항상 펼침
   return `<div class="cal-panel detail-panel${peek ? ' is-peek' : ''}" data-mode="${mode}" data-peek="${peek ? '1' : '0'}">
     <button type="button" class="cal-grab" aria-label="${peek ? '날짜 상세 펼치기' : '날짜 상세 접고 달력 크게 보기'}" aria-expanded="${peek ? 'false' : 'true'}" title="아래로 쓸어내려 달력 크게 보기 · 다시 탭하면 펼침"><i></i></button>
     <div class="cal-phead">
@@ -641,8 +649,9 @@ function monthInfo(state, month, o) {
   const selIdx = cells.findIndex(c => c.date === selected);
   const selWeek = selIdx >= 0 ? Math.floor(selIdx / 7) : -1;
   const collapsed = !!state.settings.cal_week_collapsed && selWeek >= 0;
-  const maxLines = short ? 2 : 3;
-  const data = { sums, evMap, planMap, mode, filter, selected, leaveLayout: leaveLayoutData, cycleMap, showCycle, memMap, profile: state.profile, colMap, evLongStart, evLongEnd, maxLines, narrow, collapsed, slotInteractive: interactive };
+  // v1.2.34: 넓은 화면(≥700px)에서는 주 수에 맞춰 4~5줄, 좁은 화면은 기존 2~3줄
+  const maxLines = o.wide ? (Math.ceil(cells.length / 7) >= 6 ? 4 : 5) : (short ? 2 : 3);
+  const data = { sums, evMap, planMap, mode, filter, selected, leaveLayout: leaveLayoutData, cycleMap, showCycle, memMap, profile: state.profile, colMap, evLongStart, evLongEnd, maxLines, narrow, collapsed, slotInteractive: interactive, calTheme: o.calTheme };
   const grid = cells.map((c, i) => renderCalendarCell(state, c.date, c.inMonth, today, data, { inSelWeek: Math.floor(i / 7) === selWeek, hide: collapsed && Math.floor(i / 7) !== selWeek })).join('');
   return { month, y, m, sums, evMap, planMap, leaveLayoutData, memMap, longEv, cells, colMap, selWeek, collapsed, grid };
 }
@@ -670,15 +679,24 @@ export function render(state) {
   const cycleAn = computeCycleAnalysis({ periods: cycState.periods, pills: cycState.pills, ovulations: cycState.ovulations, luteal: cycState.luteal, today });
   const cycleMap = showCycle ? cycleCalendarMap(cycleAn, cycState.intercourse || []) : {};
   const weekStart = state.settings.week_start === 'mon' ? 'mon' : 'sun';
+  const calTheme = normalizeCalTheme(state.settings.cal_theme); // v1.2.34 달력 테마 5종
   const weekdays = weekStart === 'mon' ? ['월', '화', '수', '목', '금', '토', '일'] : ['일', '월', '화', '수', '목', '금', '토'];
-  const weekdaysHTML = weekdays.map(w => `<span class="${w === '일' ? 'sun' : w === '토' ? 'sat' : ''}">${w}</span>`).join('');
-  const short = typeof window !== 'undefined' && window.innerHeight <= 700;
+  // v1.2.34 테마별 요일 표기 — 옛날 벽걸이: 한자 요일(日 月 火 水 木 金 土) · 에디토리얼 포스터: 영문 대문자(SUN MON …)
+  const WD_HANJA = { '일': '日', '월': '月', '화': '火', '수': '水', '목': '木', '금': '金', '토': '土' };
+  const WD_EN = { '일': 'SUN', '월': 'MON', '화': 'TUE', '수': 'WED', '목': 'THU', '금': 'FRI', '토': 'SAT' };
+  const wdLabel = (w) => calTheme === 'wall' ? WD_HANJA[w] : calTheme === 'poster' ? WD_EN[w] : w;
+  const weekdaysHTML = weekdays.map(w => `<span class="${w === '일' ? 'sun' : w === '토' ? 'sat' : ''}">${wdLabel(w)}</span>`).join('');
+  const wide = typeof window !== 'undefined' && window.innerWidth >= 700; // v1.2.34: 폴드 8 펼침(≥700px) — 칸에 최대 4~5줄
+  // v1.2.34: 가로 2단 스플릿(≥700px 가로)은 손잡이 숨김 · 항상 펼침 상태로 그린다(접힘 설정은 세로에서만 적용)
+  const splitLandscape = wide && typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(orientation: landscape)').matches;
+  const peekPanel = !!state.settings.cal_panel_collapsed && !splitLandscape;
+  const short = typeof window !== 'undefined' && window.innerWidth < 700 && window.innerHeight <= 700;
   const narrow = typeof window !== 'undefined' && window.innerWidth <= 360;
   const selDateRaw = parseDate(selected) ? selected : today;
   // v1.2.20(검수 반영): 보고 있는 달과 선택일이 어긋나면(월만 바꾼 경우) 그 달의 오늘, 오늘이 없으면 1일을 선택일로 쓴다
   const selDate = monthOf(selDateRaw) === month ? selDateRaw : monthAnchorDate(month, today);
   const prevMonth = addMonths(month, -1), nextMonth = addMonths(month, 1);
-  const base = { today, mode, filter, cycleMap, showCycle, weekStart, short, narrow };
+  const base = { today, mode, filter, cycleMap, showCycle, weekStart, short, narrow, wide, calTheme };
   const curInfo = monthInfo(state, month, { ...base, selected: selDate, interactive: true });
   const prevInfo = monthInfo(state, prevMonth, { ...base, selected: monthAnchorDate(prevMonth, today), interactive: false });
   const nextInfo = monthInfo(state, nextMonth, { ...base, selected: monthAnchorDate(nextMonth, today), interactive: false });
@@ -725,9 +743,21 @@ export function render(state) {
 
   const addAct = mode === 'ledger' ? 'add-tx' : 'add-event';
   const addLabel = mode === 'ledger' ? '지출 추가' : '일정 등록';
-  return `<div class="cal-app" data-mode="${mode}" data-panel="${state.settings.cal_panel_collapsed ? 'peek' : 'full'}">
+  // v1.2.34 테마별 월 표기 — 벽걸이 12月 · 에디토리얼 DEC. · 모노하 12 / 기본·갤러리는 기존 '2026년 12월'
+  const MON_EN = ['JAN.', 'FEB.', 'MAR.', 'APR.', 'MAY', 'JUN.', 'JUL.', 'AUG.', 'SEP.', 'OCT.', 'NOV.', 'DEC.'];
+  const themedMonth = calTheme === 'wall' ? `${m}月` : calTheme === 'poster' ? MON_EN[m - 1] : calTheme === 'monoha' ? String(m).padStart(2, '0') : '';
+  // v1.2.34: 옛날 벽걸이 헤더 — 丙午年 간지 + 음력 범위(이 달 1일~마지막 날의 음력)
+  const lastInMonth = `${month}-${String(curInfo.cells.filter(c => c.inMonth).length).padStart(2, '0')}`;
+  const lFirst = calTheme === 'wall' ? lunarDate(`${month}-01`) : null;
+  const lLast = calTheme === 'wall' ? lunarDate(lastInMonth) : null;
+  const lunarRange = lFirst && lLast ? `음력 ${lFirst.leap ? '윤' : ''}${lFirst.m}.${lFirst.d}–${lLast.leap ? '윤' : ''}${lLast.m}.${lLast.d}` : '';
+  const themedHTML = calTheme === 'wall'
+    ? `<span class="ct-m">${esc(themedMonth)}</span><span class="ct-side"><span class="ct-y">${y} <span class="ct-gj">${esc(ganjiYear(y))}年</span></span>${lunarRange ? `<span class="ct-lr">${esc(lunarRange)}</span>` : ''}</span>`
+    : (themedMonth ? `<span class="ct-y">${y}</span><span class="ct-m">${esc(themedMonth)}</span>` : '');
+  const monthBtnInner = `${themedMonth ? `<span class="cal-mb-full">${y}년 ${m}월</span><span class="cal-mb-themed" aria-hidden="true">${themedHTML}</span>` : `<span class="cal-mb-full">${y}년 ${m}월</span>`}${iconSvg('chevron-down', 13)}`;
+  return `<div class="cal-app" data-mode="${mode}" data-panel="${peekPanel ? 'peek' : 'full'}" data-cal-theme="${esc(calTheme)}" data-weeks="${Math.round(curInfo.cells.length / 7)}">
     <div class="cal-hdr">
-      <button class="cal-month-btn" type="button" data-act="cal-month-pick" aria-label="${y}년 ${m}월 · 월 선택과 주기 설정">${y}년 ${m}월${iconSvg('chevron-down', 13)}</button>
+      <button class="cal-month-btn" type="button" data-act="cal-month-pick" aria-label="${y}년 ${m}월 · 월 선택과 주기 설정">${monthBtnInner}</button>
       <button class="cal-today-pill" type="button" data-act="cal-today" aria-label="오늘로 이동"><span>오늘</span></button>
       <div class="cal-mode-seg" role="group" aria-label="달력 모드">
         <button type="button" class="cal-mode-btn cal-filter-chip${mode === 'event' ? ' active' : ''}" data-act="cal-filter" data-filter="event" aria-pressed="${mode === 'event' ? 'true' : 'false'}"><span>일정</span></button>
@@ -744,7 +774,7 @@ export function render(state) {
         ${monthSlotHTML(nextMonth, nextInfo, 'next', weekdaysHTML, weekStart)}
       </div>
     </div>
-    ${renderDetail(state, selDate, sums, { mode, planMap, longBadges: leaveLayoutData.longBadges || [], collapsed })}
+    ${renderDetail(state, selDate, sums, { mode, planMap, longBadges: leaveLayoutData.longBadges || [], collapsed, peek: peekPanel })}
   </div>`;
 }
 
@@ -1664,39 +1694,166 @@ function swipeAnimate(dir) {
 }
 
 // v1.2.33(사용자 지시) — 날짜 상세 시트 손잡이: 아래로 쓸어내리면 시트가 접히고 달력이 화면 가득 · 위로 쓸어올리거나 탭하면 복귀
+// v1.2.34: 손가락을 따라 시트 높이가 실시간으로 움직이고, 손을 떼면 cubic-bezier(0.22, 1, 0.36, 1) 감속 애니메이션으로 접힘/펼침에 안착한다
+const PEEK_H = 54;             // 접힘 시트 높이(.cal-panel.is-peek min-height)
+const PEEK_ANIM_MS = 320;      // 안착 모션 길이(styles.css .cal-app.peek-anim transition)
 let peekDrag = null;
+let peekAnim = null;
+function peekReduced() { try { return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) { return false; } }
 function peekSet(v) {
   const st = window.__rakhome && window.__rakhome.store; if (!st) return;
   if (!!st.state.settings.cal_panel_collapsed === v) return;
   if (v) st.state.settings.cal_week_collapsed = false; // v1.2.33(클로드 2차): 접힘(달력 크게)은 항상 한 달 전체로
   st.state.settings.cal_panel_collapsed = v; st.save('panel-peek');
 }
+function peekSplit(app) { // v1.2.34: 가로 2단 스플릿(폴드 펼친 가로·PC 와이드)은 세로 높이 드래그 대신 탭/스와이프 토글만
+  try { return getComputedStyle(app).display === 'grid'; } catch (e) { return false; }
+}
+function peekWidePortrait() { try { return !!(window.matchMedia && window.matchMedia('(min-width: 700px) and (orientation: portrait)').matches); } catch (e) { return false; } }
+// 현재 DOM 상태(펼침/접힘)에서 전체 펼침 패널 높이와 전체 높이(달력+상세)를 계산
+function peekMetrics() {
+  const app = document.querySelector('.cal-app'); if (!app) return null;
+  const panel = app.querySelector('.cal-panel'), pager = app.querySelector('.cal-pager'); if (!panel || !pager) return null;
+  const state = app.dataset.panel;
+  const total = pager.offsetHeight + panel.offsetHeight;
+  let fullPanelH, fullPagerH;
+  if (state === 'full') { fullPanelH = panel.offsetHeight; fullPagerH = pager.offsetHeight; }
+  else if (peekWidePortrait()) { fullPagerH = Math.round(total * 4 / 5); fullPanelH = total - fullPagerH; } // 넓은 세로: 달력 4 : 상세 1 (CSS flex 4 : 1)
+  else {
+    const slot = pager.querySelector('.cal-slot[data-slot="cur"]');
+    const grid = slot && slot.querySelector('.cal-grid'); if (!grid) return null;
+    const rows = Math.ceil(grid.querySelectorAll('.cal-cell').length / 7);
+    const wk = slot.querySelector('.cal-weekdays'), ll = slot.querySelector('.cal-longline');
+    const cs = getComputedStyle(app);
+    const evh = parseFloat(cs.getPropertyValue(app.dataset.mode === 'ledger' ? '--cal-ldh' : '--cal-evh')) || 62;
+    fullPagerH = (wk ? wk.offsetHeight : 0) + (ll ? ll.offsetHeight : 0) + rows * evh;
+    fullPanelH = Math.max(PEEK_H, total - fullPagerH);
+  }
+  return { app, panel, pager, total, fullPanelH: Math.max(PEEK_H, fullPanelH), fullPagerH: Math.max(0, total - Math.max(PEEK_H, fullPanelH)) };
+}
+// 끌기/토글 중 임시 레이아웃 — data-panel="drag": 달력이 남은 높이를 1fr 로 채우고 상세 패널은 인라인 높이를 따른다
+function peekBeginDrag(d) {
+  const { app, panel, pager } = d; if (!app || !panel || !pager) return;
+  d.wasPeekCls = panel.classList.contains('is-peek');
+  panel.classList.remove('is-peek');
+  app.dataset.panel = 'drag';
+  app.classList.add('peek-dragging');
+  panel.style.flex = '0 0 auto';
+  panel.style.height = d.panelH + 'px';
+  pager.style.height = Math.max(0, d.total - d.panelH) + 'px';
+}
+// v1.2.33(검수): 상태를 실제로 커밋(store.save → 다시 그리기). 그리기 후 손잡이 포커스 유지
+function peekCommit(target, hadFocus) {
+  const st = window.__rakhome && window.__rakhome.store; if (!st) return;
+  if (!!st.state.settings.cal_panel_collapsed === target) { peekRestoreDom(); return; }
+  if (target) st.state.settings.cal_week_collapsed = false;
+  st.state.settings.cal_panel_collapsed = target; st.save('panel-peek');
+  if (hadFocus) requestAnimationFrame(() => { const g2 = document.querySelector('.cal-grab'); if (g2) { try { g2.focus({ preventScroll: true }); } catch (err) {} } });
+}
+function peekRestoreDom() { // 커밋 없이 원래 상태의 DOM 모습으로 되돌림
+  const app = document.querySelector('.cal-app'); if (!app) return;
+  const panel = app.querySelector('.cal-panel'), pager = app.querySelector('.cal-pager'); if (!panel || !pager) return;
+  panel.style.height = ''; pager.style.height = ''; panel.style.flex = '';
+  app.classList.remove('peek-anim', 'peek-dragging');
+  const st = window.__rakhome && window.__rakhome.store;
+  const peek = st ? !!st.state.settings.cal_panel_collapsed : false;
+  app.dataset.panel = peek ? 'peek' : 'full';
+  panel.classList.toggle('is-peek', peek);
+}
+function peekCancelAnim() {
+  if (!peekAnim) return;
+  const a = peekAnim; peekAnim = null;
+  try { a.cancel(); } catch (e) {}
+}
+// 손을 뗀 뒤 목표 상태까지 부드럽게 안착 → transition 끝(또는 320ms+여유)에 커밋
+function peekSettle(d, target) {
+  const { app, panel, pager } = d; if (!app || !panel || !pager || !app.isConnected) { peekCommit(target, d.hadFocus); return; }
+  const targetPanelH = target ? PEEK_H : d.fullPanelH;
+  const targetPagerH = Math.max(0, d.total - targetPanelH);
+  if (peekReduced()) { peekCommit(target, d.hadFocus); return; }
+  app.classList.remove('peek-dragging');
+  app.classList.add('peek-anim');
+  let done = false;
+  const finish = () => {
+    if (done) return; done = true;
+    clearTimeout(timer); app.removeEventListener('transitionend', onEnd);
+    app.classList.remove('peek-anim'); peekAnim = null;
+    peekCommit(target, d.hadFocus);
+  };
+  const onEnd = (ev) => { if (ev.target === panel && ev.propertyName === 'height') finish(); };
+  app.addEventListener('transitionend', onEnd);
+  const timer = setTimeout(finish, PEEK_ANIM_MS + 120);
+  peekAnim = { cancel: () => { if (done) return; done = true; clearTimeout(timer); app.removeEventListener('transitionend', onEnd); app.classList.remove('peek-anim'); peekRestoreDom(); } };
+  requestAnimationFrame(() => {
+    if (!app.isConnected) { finish(); return; }
+    panel.style.height = targetPanelH + 'px';
+    pager.style.height = targetPagerH + 'px';
+  });
+}
+function peekStartToggle(g) {
+  const panel = g.closest('.cal-panel'), app = panel && panel.closest('.cal-app'); if (!app) return;
+  const m = peekMetrics(); if (!m) return;
+  const wasPeek = panel.classList.contains('is-peek');
+  const target = !wasPeek;
+  const d = { g, app, panel: m.panel, pager: m.pager, total: m.total, fullPanelH: m.fullPanelH, panelH: m.panel.offsetHeight, wasPeek, hadFocus: document.activeElement === g, split: peekSplit(app) };
+  if (peekReduced() || d.split) { peekCommit(target, d.hadFocus); return; }
+  peekBeginDrag(d);
+  peekSettle(d, target);
+}
 function peekOnDown(e) {
   const g = e.target && e.target.closest && e.target.closest('.cal-grab'); if (!g) return;
   const panel = g.closest('.cal-panel'); if (!panel) return;
-  peekDrag = { pointerId: e.pointerId, y: e.clientY, x: e.clientX, dy: 0, wasPeek: panel.classList.contains('is-peek'), t: performance.now() };
+  peekCancelAnim();
+  peekDrag = { pointerId: e.pointerId, y: e.clientY, x: e.clientX, dy: 0, wasPeek: panel.classList.contains('is-peek'), t: performance.now(), moved: false, g, hadFocus: document.activeElement === g, split: peekSplit(panel.closest('.cal-app')) };
   try { g.setPointerCapture(e.pointerId); } catch (err) {}
   try { e.preventDefault(); } catch (err) {}
 }
 function peekOnMove(e) {
   if (!peekDrag || e.pointerId !== peekDrag.pointerId) return;
-  peekDrag.dy = e.clientY - peekDrag.y;
+  const d = peekDrag;
+  d.dy = e.clientY - d.y;
+  if (d.split) return;
+  if (!d.moved) {
+    if (Math.abs(d.dy) < 3) return;
+    const m = peekMetrics(); if (!m) return;
+    d.moved = true;
+    d.app = m.app; d.panel = m.panel; d.pager = m.pager; d.total = m.total; d.fullPanelH = m.fullPanelH; d.panelH = m.panel.offsetHeight;
+    peekBeginDrag(d);
+  }
+  if (!d.app || !d.app.isConnected) return;
+  let h = d.panelH - d.dy; // 위로 끌면(dy<0) 시트가 커지고, 아래로 끌면(dy>0) 달력이 커진다
+  if (h < PEEK_H) h = PEEK_H - (PEEK_H - h) * 0.18;              // 바닥·천장에서는 약한 저항 — 뚝 끊기지 않게
+  else if (h > d.fullPanelH) h = d.fullPanelH + (h - d.fullPanelH) * 0.18;
+  h = Math.max(PEEK_H - 14, Math.min(d.fullPanelH + 28, h));
+  d.panel.style.height = h + 'px';
+  d.pager.style.height = Math.max(0, d.total - h) + 'px';
 }
 function peekOnUp(e) {
   if (!peekDrag || e.pointerId !== peekDrag.pointerId) return;
   const d = peekDrag; peekDrag = null;
   const dy = d.dy, dist = Math.abs(dy), dt = performance.now() - d.t;
-  if (dist < 10 && dt < 700) { peekSet(!d.wasPeek); return; } // 탭 → 접기/펼치기
-  if (dy > 26) peekSet(true); else if (dy < -26) peekSet(false);
+  if (!d.moved) { // 탭 → 접기/펼치기
+    if (dist < 10 && dt < 700) peekStartToggle(d.g);
+    return;
+  }
+  let target;
+  if (dy > 26) target = true; else if (dy < -26) target = false;
+  else target = d.wasPeek; // 26px 미만 짧은 끌기는 제자리로
+  try { d.g.releasePointerCapture(e.pointerId); } catch (err) {}
+  peekSettle(d, target);
 }
 // v1.2.33(클로드 1차): 제스처 취소(pointercancel)는 접힘/펼침을 바꾸지 않는다 · 키보드 Enter/Space(click detail 0)는 탭과 같은 토글
-function peekOnCancel(e) { if (peekDrag && e.pointerId === peekDrag.pointerId) peekDrag = null; }
+function peekOnCancel(e) {
+  if (!peekDrag || e.pointerId !== peekDrag.pointerId) return;
+  const d = peekDrag; peekDrag = null;
+  if (d.moved) peekSettle(d, d.wasPeek); // 원래 상태로 부드럽게 복귀(토글 없음)
+}
 function peekOnClick(e) {
   if (e.detail !== 0) return; // 포인터 탭은 pointerup 에서 처리
   const g = e.target && e.target.closest && e.target.closest('.cal-grab'); if (!g) return;
   const panel = g.closest('.cal-panel'); if (!panel) return;
-  peekSet(!panel.classList.contains('is-peek'));
-  requestAnimationFrame(() => { const g2 = document.querySelector('.cal-grab'); if (g2) { try { g2.focus(); } catch (err) {} } }); // 다시 그린 뒤에도 손잡이에 포커스 유지
+  peekCancelAnim();
+  peekStartToggle(g);
 }
 if (typeof document !== 'undefined') {
   document.addEventListener('pointerdown', swipeOnDown, { passive: true });
@@ -1708,6 +1865,24 @@ if (typeof document !== 'undefined') {
   document.addEventListener('pointerup', peekOnUp);
   document.addEventListener('pointercancel', peekOnCancel);
   document.addEventListener('click', peekOnClick);
+}
+
+// v1.2.34: 폴드 펼치기·접기(≥700px) · 가로↔세로 회전 · 높이 700px 경계가 바뀌면 달력을 다시 그려 줄 수(3↔5줄)와 레이아웃을 맞춘다
+if (typeof window !== 'undefined' && window.matchMedia) {
+  try {
+    const calMqls = [window.matchMedia('(min-width: 700px)'), window.matchMedia('(orientation: landscape)'), window.matchMedia('(max-height: 700px)')];
+    let calMediaTimer = 0;
+    const onCalMedia = () => {
+      clearTimeout(calMediaTimer);
+      calMediaTimer = setTimeout(() => {
+        if (document.documentElement.dataset.tab !== 'calendar') return;
+        if (peekDrag || peekAnim) return;
+        const ctx = window.__rakhome && window.__rakhome.ctx;
+        if (ctx && ctx.rerender) ctx.rerender();
+      }, 80);
+    };
+    calMqls.forEach(mq => { if (mq.addEventListener) mq.addEventListener('change', onCalMedia); else if (mq.addListener) mq.addListener(onCalMedia); });
+  } catch (e) {}
 }
 
 export { renderDetail, planItemsByDay };

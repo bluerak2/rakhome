@@ -2,6 +2,7 @@
 import {
   esc, fmtWon, fmtMan, todayKST, currentMonthKST, prettyDate, ddayInfo, ddayChip, uid, textOrNull, numOrNull,
   sha256Hex, downloadText, readFileText, processImageSquare, processImageCover, isLikelyImageFile, photoErrorMessage, dateInputHTML, APP_VERSION, memberName, memberInitial,
+  CAL_THEME_META, normalizeCalTheme,
 } from './util.js';
 import { computeAllocation, getFixedSummary, applyAllocation, getMacro, getLatestMacro, hasManualMacro, regimeOf, REGIME_LABEL, STAGE_LABEL, WORK_LABEL, HOUSING_LABEL } from './engine.js';
 import { openSheet, closeSheet, toast, confirmSheet, resetSheetHistory } from './ui.js';
@@ -918,6 +919,29 @@ export function openPwaGuide() {
   return openSheet({ title: '💻 PC 앱 설치 안내', html, wide: true, nested: true, id: 'pwa-guide-sheet' });
 }
 
+// v1.2.34 달력 테마 5종 — 설정 화면 미니 프리뷰 카드(7열 격자 · 월 표기 · 요일)
+export function calThemeCardHTML(state) {
+  const cur = normalizeCalTheme(state.settings.cal_theme);
+  const wd = ['일', '월', '화', '수', '목', '금', '토'];
+  const cell = (i) => `<i${[3, 10, 17, 21, 24].includes(i) ? ' class="on"' : ''}></i>`;
+  const prev = {
+    default: { m: '12월', wd }, wall: { m: '12月', wd: ['日', '月', '火', '水', '木', '金', '土'] },
+    poster: { m: 'DEC.', wd: ['S', 'M', 'T', 'W', 'T', 'F', 'S'] }, monoha: { m: '12', wd }, gallery: { m: '12월', wd },
+  };
+  const meta = CAL_THEME_META.find(x => x.id === cur) || CAL_THEME_META[0];
+  return `<div class="card set-card set-cal-theme-card" id="set-cal-theme-card">
+    <div class="set-title">달력 테마</div>
+    <div class="tiny muted">달력 탭의 종이·격자·숫자 분위기를 바꿔요 · 두 분 폰 같은 테마(동기화)</div>
+    <div class="cth-row" role="group" aria-label="달력 테마 5종">
+      ${CAL_THEME_META.map(t => { const p = prev[t.id]; return `<button type="button" class="cth-card${cur === t.id ? ' active' : ''}" data-set-cal-theme="${t.id}" data-cal-theme="${t.id}" aria-pressed="${cur === t.id ? 'true' : 'false'}">
+        <span class="cth-name">${esc(t.name)}</span>
+        <span class="cth-prev" aria-hidden="true"><span class="cth-m">${esc(p.m)}</span><span class="cth-wd">${p.wd.map(w => `<span>${esc(w)}</span>`).join('')}</span><span class="cth-grid">${Array.from({ length: 28 }, (_, i) => cell(i)).join('')}</span></span>
+      </button>`; }).join('')}
+    </div>
+    <div class="tiny muted cth-desc" data-cth-desc>${esc(meta.desc)}</div>
+  </div>`;
+}
+
 export function openSettingsSheet(ctx) {
   let includeSensitive = false;
   const renderBody = (sheet) => {
@@ -943,6 +967,8 @@ export function openSettingsSheet(ctx) {
           </div>
         </div>
       </div>
+
+      ${calThemeCardHTML(st)}
 
       <div class="card set-card">
         <div class="set-title">이름 · 사진</div>
@@ -1066,7 +1092,7 @@ export function openSettingsSheet(ctx) {
 
       ${supabaseCardHTML(s)}
 
-      <div class="card tight center tiny muted">락홈 v${esc(APP_VERSION)} · 이 기기에 저장${s.supabase.connected ? ' · Supabase 동기화 켜짐' : ' · Supabase 연결 안 함'} · 비밀번호·카드번호 저장 안 함</div>
+      <div class="card tight center tiny muted">락홈 v${esc(APP_VERSION)} · 이 기기에 저장${s.supabase.connected ? ' · Supabase 동기화 켜짐' : ' · Supabase 연결 안 함'}<br>비밀번호·카드번호 저장 안 함</div>
     </div>`;
     sheet.querySelector('.sheet-body').innerHTML = html;
   };
@@ -1104,6 +1130,8 @@ export function openSettingsSheet(ctx) {
         if (ac) { st().state.settings.accent = ac.dataset.setAccent; st().save('accent'); window.__rakhome.applyTheme(); window.__rakhome.refreshThemeFromSettings(); renderBody(sheet); return; }
         const ws = t.closest('[data-set-week-start]');
         if (ws) { st().state.settings.week_start = ws.dataset.setWeekStart === 'mon' ? 'mon' : 'sun'; st().save('week-start'); renderBody(sheet); toast(`달력 시작: ${st().state.settings.week_start === 'mon' ? '월요일' : '일요일'}`); return; }
+        const cth = t.closest('[data-set-cal-theme]');
+        if (cth) { const id = normalizeCalTheme(cth.dataset.setCalTheme); const changed = st().state.settings.cal_theme !== id; st().state.settings.cal_theme = id; st().save('cal-theme'); renderBody(sheet); const card = sheet.querySelector('#set-cal-theme-card'); if (card) { const b = card.querySelector(`[data-set-cal-theme="${id}"]`); if (b) { try { b.focus({ preventScroll: true }); } catch (err) {} } } toast(`달력 테마: ${(CAL_THEME_META.find(x => x.id === id) || CAL_THEME_META[0]).name}${changed ? '' : ' (이미 사용 중)'}`); return; }
         const pick = t.closest('[data-set-pick]');
         if (pick) { const k = pick.dataset.setPick; q(k === 'cover' ? '#set-file-cover' : k === 'me' ? '#set-file-me' : '#set-file-wife').click(); return; }
         const clr = t.closest('[data-set-clear]');

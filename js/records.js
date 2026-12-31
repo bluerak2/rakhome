@@ -16,8 +16,8 @@ import { searchMeta, candidateToMeta, fetchCoverDraft, META_SOURCE_LABEL } from 
 import { REC_CATALOG } from './recommend-catalog.js';
 import { BABY_GUIDE_STAGES, BABY_GUIDE_SOURCES, BABY_GUIDE_DISCLAIMER, BABY_GUIDE_UPDATED, BABY_GUIDE_BADGE, babyGuideStageFor, babyGuideStageOf } from './baby-guide.js';
 
-export const REC_KINDS = [['game', '게임'], ['movie', '영화'], ['drama', '드라마'], ['anime', '애니메이션'], ['book', '책'], ['show', '공연·뮤지컬']]; // v1.2.33: 애니메이션 정식 카테고리(진격의 거인 같은 TV 애니메이션)
-export const REC_KIND_LABEL = { game: '게임', movie: '영화', drama: '드라마', anime: '애니메이션', book: '책', show: '공연·뮤지컬' };
+export const REC_KINDS = [['game', '게임'], ['movie', '영화'], ['drama', '드라마'], ['anime', '애니메이션'], ['book', '책'], ['show', '공연']]; // v1.2.33: 애니메이션 정식 카테고리 · v1.2.34: 카테고리 칩 라벨 '공연·뮤지컬' → '공연' (뮤지컬은 공연 종류 subtype 으로 유지)
+export const REC_KIND_LABEL = { game: '게임', movie: '영화', drama: '드라마', anime: '애니메이션', book: '책', show: '공연' };
 export const REC_STATUS = [['done', '완료'], ['doing', '하는 중'], ['paused', '보류'], ['wish', '위시']];
 export const REC_STATUS_LABEL = { done: '완료', doing: '하는 중', paused: '보류', wish: '위시' };
 export const REC_STATUS_TONE = { done: 'ok', doing: 'accent', paused: 'muted', wish: 'muted' };
@@ -91,7 +91,7 @@ export function recImgAttrs(extra = '') {
 }
 function recKindShort(e) {
   if (!e) return '';
-  if (e.kind === 'show') return e.subtype || '공연·뮤지컬';
+  if (e.kind === 'show') return e.subtype || '공연';
   return REC_KIND_LABEL[e.kind] || '기록';
 }
 export function recEntryDateText(e) {
@@ -1276,9 +1276,9 @@ function babyListBodyHTML(st) {
       </span>
     </button>`;
   }).join('');
-  const empty = q ? '검색 결과가 없어요' : `<div class="empty rec-baby-empty"><b>아직 육아일기가 없어요 — 임신 준비기 메모부터 남겨 보세요</b><br>엽산 챙기기, 산전검사 예약, 배란일처럼 지금 적어 둘 것이면 충분해요.<br>「＋ 기록」을 누르면 바로 쓸 수 있어요.</div>`;
+  const empty = q ? '검색 결과가 없어요' : `<div class="empty rec-baby-empty"><b>아직 육아일기가 없어요 — 임신 준비기 메모부터 남겨 보세요</b><br>엽산, 산전검사 예약만 적어 둬도 충분해요.<br>「＋ 기록」을 누르면 바로 쓸 수 있어요.</div>`;
   return `<div class="rec-list">${cards || empty}</div>
-    <div class="tiny muted rec-foot">기존 육아수첩에 남긴 일기도 함께 보여요 · 사진 최대 ${REC_SHOT_MAX}장 · 공개 범위는 일기마다 고를 수 있어요</div>`;
+    <div class="tiny muted rec-foot">기존 육아수첩 일기도 함께 보여요 · 사진 최대 ${REC_SHOT_MAX}장 · 공개 범위는 일기마다 골라요</div>`;
 }
 function babyGuideHTML(st) {
   const st0 = st || store().state;
@@ -1546,7 +1546,7 @@ function calendarHTML(st, pcMode) {
       ${badges ? `<div class="rec-cal-badges">${badges}</div>` : ''}
     </div>
     ${sel ? `<div class="rec-cal-daylist"><div class="tiny muted rec-cal-daylbl">${esc(dotDate(sel))} (${REC_CAL_WEEKDAYS[new Date(sel + 'T00:00:00Z').getUTCDay()]})</div>${dayCards || '<div class="empty">이 날의 기록이 없어요</div>'}<button type="button" class="btn ghost block rec-cal-addstart" data-rec-cal-add-start="${esc(sel)}">＋ ${esc(dotDate(sel))}에 시작한 게임·책·드라마 기록</button></div>` : ''}
-    <div class="tiny muted rec-foot">기간 바는 게임·책·드라마·애니메이션 — 시작일~종료일을 연한 색으로 이어요 · 종료일이 없으면 시작일 하루만 ‘시작’ · 하루 포스터는 영화·공연·뮤지컬 · 위시는 목록에만 보여요</div>
+    <div class="tiny muted rec-foot">기간 바는 게임·책·드라마·애니메이션 — 시작일~종료일을 연한 색으로 이어요 · 종료일이 없으면 시작일 하루만 ‘시작’ · 하루 포스터는 영화·공연·뮤지컬</div>
   </div>`;
 }
 
@@ -1663,7 +1663,7 @@ function analysisHTML(st, pcMode) {
         <div class="rec-an-stat"><b>${rating.count}</b><span>별점 개수</span></div>
         <div class="rec-an-stat"><b>${rating.top.toFixed(1)}</b><span>많이 준 별점</span></div>
       </div>`
-    : `<div class="empty">아직 별점이 없어요 — 기록에 별점(0.5 단위)을 남기면 분포가 보여요</div>`;
+    : `<div class="empty">아직 별점이 없어요 — 별점(0.5 단위) 남기면 분포 보여요</div>`;
   const wordsHTML = an.words.length
     ? `<div class="rec-cloud">${an.words.map((w, i) => `<span class="rec-cloud-w c${i % 4}" style="font-size:${w.size}px;opacity:${w.opacity}" title="${esc(w.word)} · ${w.count}회">${esc(w.word)}</span>`).join('')}</div>`
     : `<div class="empty">태그·장르·후기가 쌓이면 선호 키워드가 보여요</div>`;
@@ -2238,7 +2238,7 @@ export const REC_KIND_FORMS = {
   drama: { label: '드라마', reviewPlaceholder: '캐릭터·전개·결말', templates: [['캐릭터', '캐릭터: '], ['전개', '전개: '], ['결말', '결말: ']] },
   anime: { label: '애니메이션', reviewPlaceholder: '작화·스토리·캐릭터·OST', templates: [['작화·연출', '작화·연출: '], ['스토리', '스토리: '], ['한 줄 평', '한 줄 평: ']] },
   book: { label: '책', reviewPlaceholder: '핵심 내용·기억에 남는 문장·생각', templates: [['핵심 내용', '핵심 내용: '], ['기억에 남는 문장', '기억에 남는 문장: '], ['생각', '생각: ']] },
-  show: { label: '공연·뮤지컬', reviewPlaceholder: '가장 좋았던 넘버·연기·무대 연출', templates: [['좋았던 넘버', '좋았던 넘버: '], ['연기', '연기: '], ['무대 연출', '무대 연출: ']] },
+  show: { label: '공연', reviewPlaceholder: '가장 좋았던 넘버·연기·무대 연출', templates: [['좋았던 넘버', '좋았던 넘버: '], ['연기', '연기: '], ['무대 연출', '무대 연출: ']] },
 };
 export const REC_PLATFORM_CHIPS = ['PC', 'Switch', 'PS', '모바일', '기타'];
 // v1.2.31 (클로드 검수 반영): 칩은 하나 고르기 — 정확히 같은 값일 때만 켜진다(NDS 기록이 '기타'로 보이거나 iOS가 '모바일'로 보이지 않게)

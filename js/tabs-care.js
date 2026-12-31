@@ -782,12 +782,12 @@ function renderCycle(state) {
         <div class="section-head"><h3 class="section-title" style="font-size:16px">생리 기록 ${periodsSorted.length}건</h3><button class="link-btn" type="button" data-act="cycle-period-add">+ 기록 추가</button></div>
         ${periodRows || '<div class="empty">기록이 없어요</div>'}
         <div class="section-head" style="flex-wrap:wrap"><h3 class="section-title" style="font-size:16px">관계일 기록 ${intercourseSorted.length}건</h3><span class="row" style="gap:10px"><button class="link-btn" type="button" data-act="cycle-intimacy-today">+ 관계일(오늘)</button><button class="link-btn" type="button" data-act="cycle-intimacy-add">날짜 지정</button></span></div>
-        ${intimacyRows || '<div class="empty">관계일 기록이 없어요 — 오늘 기록하거나 날짜를 지정해 남길 수 있어요</div>'}
-        <div class="tiny muted">관계일은 캘린더 [생리·주기 ON]일 때 💗 점으로 표시되고 홈에는 노출되지 않아요.</div>
+        ${intimacyRows || '<div class="empty">관계일 기록이 없어요 — 오늘 또는 날짜를 골라 남겨요</div>'}
+        <div class="tiny muted">관계일은 캘린더의 [생리·주기 ON]일 때 💗 점으로 표시되고, 홈 화면과 주기 요약에는 나오지 않아요.</div>
       </div>
       <div class="stack">
         <div class="section-head"><h3 class="section-title" style="font-size:16px">확인 배란일 (LH·초음파)</h3><button class="link-btn" type="button" data-act="cycle-ovul-add">+ 입력</button></div>
-        ${ovulRows || '<div class="empty">확인 배란일이 없어요 — 입력하면 예상 배란일보다 우선 반영돼요</div>'}
+        ${ovulRows || '<div class="empty">확인 배란일이 없어요 — 입력하면 배란 예정일보다 우선해요</div>'}
         <div class="section-head"><h3 class="section-title" style="font-size:16px">경구 피임약 복용 기간</h3><button class="link-btn" type="button" data-act="cycle-pill-add">+ 기록</button></div>
         ${pillRows || '<div class="empty">피임약 복용 기록이 없어요</div>'}
       </div>

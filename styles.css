@@ -20,7 +20,7 @@
   --link: #1D4ED8;
   --backdrop: rgba(15, 17, 21, .48);
   --shadow: none;
-  --radius: 10px; --tabbar: 76px;
+  --radius: 10px; --tabbar: 70px; /* v1.2.34: 전 탭 하단 메뉴 바 높이를 달력 탭의 슬림 높이(70px)로 통일 */
   --font: "Wanted Sans", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
   --serif: "MaruBuri", "Noto Sans KR", serif;
   --fs-12: 12px; --fs-14: 14px; --fs-16: 16px; --fs-20: 20px; --fs-28: 28px; --fs-40: 40px;
@@ -831,11 +831,15 @@ html[data-theme="dark"] .fab { box-shadow: 0 6px 18px rgba(0, 0, 0, .5); }
 .fab small { font-size: 12px; }
 .bottomnav { background: var(--bg); border-top: 1px solid var(--line); }
 .bottomnav-inner { height: var(--tabbar); grid-template-columns: repeat(5, 1fr); }
-.nav-btn { gap: 4px; min-height: 48px; color: var(--text-sub); font-size: 12px; font-weight: 600; }
+/* v1.2.34: 하단 메뉴 바 높이는 전 탭 공통 --tabbar(70px · 낮은 화면 54px)로 통일 — 글꼴·아이콘 크기는 탭별 기존 규칙 유지(달력 탭만 Pretendard·22px 슬림) */
+.nav-btn { gap: 4px; min-height: 44px; color: var(--text-sub); font-size: 12px; font-weight: 600; }
 .nav-btn.active { color: var(--accent-text); font-weight: 700; }
 .nav-btn .nav-ico .rk-ico { width: 24px; height: 24px; }
 .nav-btn .nav-ico { opacity: .78; }
 .nav-btn.active .nav-ico { opacity: 1; }
+@media (max-height: 700px) {
+  :root { --tabbar: 54px; }
+}
 
 /* ── 홈: 오늘 한 장 ── */
 .home-stack { max-width: 640px; margin: 0 auto; gap: 0; }
@@ -1150,9 +1154,9 @@ html[data-tab="calendar"] .nav-btn .nav-ico .rk-ico { width: 22px; height: 22px;
 html[data-tab="calendar"] .toast-root { bottom: calc(var(--tabbar) + env(safe-area-inset-bottom, 0px) + 10px); }
 
 /* 달력 앱 프레임 */
-html[data-tab="calendar"] .cal-app { font-family: var(--font-pre); height: calc(100vh - var(--tabbar) - env(safe-area-inset-bottom, 0px) - 1px); height: calc(100dvh - var(--tabbar) - env(safe-area-inset-bottom, 0px) - 1px); display: flex; flex-direction: column; min-height: 0; overflow: hidden; background: var(--bg); color: var(--text); letter-spacing: -.01em; font-size: 13px; line-height: 1.3; }
-html[data-tab="calendar"] .cal-app button { font-family: var(--font-pre); }
-@media (min-width: 700px) { html[data-tab="calendar"] .cal-app { max-width: 560px; margin: 0 auto; } }
+html[data-tab="calendar"] .cal-app { font-family: var(--ct-ui-font, var(--font-pre)); height: calc(100vh - var(--tabbar) - env(safe-area-inset-bottom, 0px) - 1px); height: calc(100dvh - var(--tabbar) - env(safe-area-inset-bottom, 0px) - 1px); display: flex; flex-direction: column; min-height: 0; overflow: hidden; background: var(--bg); color: var(--text); letter-spacing: -.01em; font-size: 13px; line-height: 1.3; }
+html[data-tab="calendar"] .cal-app button { font-family: var(--ct-ui-font, var(--font-pre)); }
+@media (min-width: 700px) { html[data-tab="calendar"] .cal-app { width: 100%; max-width: none; margin: 0; } } /* v1.2.34: 폴드 8 펼침 화면 폭을 꽉 채운다 */
 
 /* 1줄 헤더 (48px) : 2027년 1월⌄ · 오늘 · [일정|가계부] · ＋ · ☰ */
 html[data-tab="calendar"] .cal-hdr { flex: none; height: var(--cal-hdr); display: flex; align-items: center; gap: 0; padding: 0 2px 0 10px; }
@@ -1308,7 +1312,7 @@ html[data-tab="calendar"] .cal-pic .rk-ico { width: 16px; height: 16px; flex: no
 html[data-tab="calendar"] .cal-pic:active .cal-pic-pill { background: var(--accent-line); }
 
 html[data-tab="calendar"] .cal-plist { flex: 1 1 auto; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; padding: 0; }
-html[data-tab="calendar"] .cal-row { height: var(--cal-row); display: flex; align-items: center; gap: 8px; padding: 0 12px 0 6px; border: 0; border-bottom: 1px solid var(--s2); background: transparent; width: 100%; text-align: left; color: var(--text); font-family: var(--font-pre); font-size: 13px; flex: none; }
+html[data-tab="calendar"] .cal-row { height: var(--cal-row); display: flex; align-items: center; gap: 8px; padding: 0 12px 0 6px; border: 0; border-bottom: 1px solid var(--s2); background: transparent; width: 100%; text-align: left; color: var(--text); font-family: var(--ct-ui-font, var(--font-pre)); font-size: 13px; flex: none; }
 html[data-tab="calendar"] .cal-row:last-child { border-bottom: 0; }
 html[data-tab="calendar"] .cal-row-btn { cursor: pointer; }
 html[data-tab="calendar"] .cal-row-btn:active { background: var(--s2); }
@@ -1327,7 +1331,7 @@ html[data-tab="calendar"] .cal-chk.wife::before { border-color: var(--cal-wife);
 html[data-tab="calendar"] .cal-chk.shared::before { border-color: var(--cal-shared); }
 html[data-tab="calendar"] .cal-chk.done::before { content: '✓'; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; color: var(--ok-text); background: var(--ok-bg); border-color: transparent; }
 html[data-tab="calendar"] .cal-event-row.is-done .cal-rtitle { text-decoration: line-through; color: var(--text-sub); }
-html[data-tab="calendar"] .cal-rmain { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 1px; height: 100%; padding: 0; border: 0; background: transparent; text-align: left; color: inherit; font-family: var(--font-pre); }
+html[data-tab="calendar"] .cal-rmain { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 1px; height: 100%; padding: 0; border: 0; background: transparent; text-align: left; color: inherit; font-family: var(--ct-ui-font, var(--font-pre)); }
 html[data-tab="calendar"] .cal-rtitle { display: block; font-size: 13px; font-weight: 600; letter-spacing: -.01em; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 html[data-tab="calendar"] .cal-rsub { display: block; font-size: 11px; font-weight: 500; line-height: 1.25; color: var(--text-sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 html[data-tab="calendar"] .cal-ob { font-weight: 600; }
@@ -1347,8 +1351,8 @@ html[data-tab="calendar"] .cal-mem-list { padding: 6px 10px; gap: 6px; }
 html[data-tab="calendar"] .cal-mem-list .mem-card { background: var(--bg); }
 html[data-tab="calendar"] .cal-row .check-need { font-size: 10px; padding: 1px 4px; border-radius: 4px; background: var(--danger-bg); color: var(--danger-text); font-weight: 700; }
 
-/* 실기기 393×586 (height ≤ 700) */
-@media (max-height: 700px) {
+/* 실기기 393×586 (height ≤ 700) — v1.2.34: 넓은 화면(≥700px, 폴드 펼친 가로 포함)은 자체 와이드 규칙을 쓴다 */
+@media (max-height: 700px) and (max-width: 699px) {
   html[data-tab="calendar"] { --tabbar: 54px; --cal-hdr: 46px; --cal-sum: 31px; --cal-wk: 17px; --cal-evh: 46px; --cal-ldh: 41px; --cal-phead: 26px; --cal-row: 40px; }
   html[data-tab="calendar"] .cal-month-btn { font-size: 17px; }
   html[data-tab="calendar"] .cal-today-pill span { height: 22px; padding: 0 6px; font-size: 10.5px; }
@@ -2114,3 +2118,606 @@ html[data-theme="dark"] .rec-paper .rec-rv-head .link-btn { color: #E4B15A; }
   .rec-bg-badge { font-size: 12px; padding: 0 6px; }
 }
 html[data-theme="dark"] .rec-k-baby { background: linear-gradient(160deg, #6A4E42, #2A1C17); }
+
+/* ══════════════════════════════════════════════════════════════════════════════════════
+   v1.2.34 — 달력 테마 5종 · 폴드 8 펼침(≥700px) 꽉 찬 달력 + 가로 2단 스플릿 · 시트 손잡이 실시간 드래그
+   · 전 탭 빈 상태/안내 keep-all · 기록장 카테고리 칩 7개 한 줄
+   ══════════════════════════════════════════════════════════════════════════════════════ */
+
+/* ── 1) 달력 테마 5종 — 팔레트(달력 .cal-app 과 설정 미니 프리뷰 .cth-card 가 공유) ── */
+[data-cal-theme="default"] {
+  --ct-paper: var(--bg); --ct-panel: var(--s1); --ct-ink: var(--text); --ct-sub: var(--text-sub);
+  --ct-line: var(--line); --ct-grid: var(--s2); --ct-month: var(--text);
+  --ct-sun: var(--danger-text); --ct-sat: var(--me); --ct-mark: var(--accent); --ct-mark-fg: var(--on-accent);
+  --ct-mark2: var(--accent); --ct-num-font: var(--font-pre); --ct-wd-font: var(--font-pre); --ct-month-font: var(--font-pre);
+  --ct-ui-font: var(--font-pre); --ct-en-font: var(--font-pre); --ct-term: var(--danger-text);
+}
+/* ② 옛날 벽걸이 — 농협·전통 인쇄소 벽걸이 달력: 누런 갱지 · 쨍한 빨강/파랑 명조 숫자 · 음력·24절기 */
+[data-cal-theme="wall"] {
+  --ct-paper: #F1E6CB; --ct-panel: #FAF3E0; --ct-ink: #141414; --ct-sub: #5D5344;
+  --ct-line: #7B2A1F; --ct-grid: #A89674; --ct-month: #C41E1E;
+  --ct-sun: #C41E1E; --ct-sat: #1642B0; --ct-mark: #C41E1E; --ct-mark-fg: #FFF8EC; --ct-mark2: #1642B0;
+  --ct-term: #A3261C;
+  --ct-num-font: "Noto Serif KR", "MaruBuri", serif; --ct-wd-font: "Noto Serif KR", "MaruBuri", serif; --ct-month-font: "Noto Serif KR", "MaruBuri", serif;
+  --ct-ui-font: "Noto Serif KR", "MaruBuri", serif; --ct-en-font: "Noto Serif KR", serif;
+}
+html[data-theme="dark"] [data-cal-theme="wall"] {
+  --ct-paper: #1F1C17; --ct-panel: #191713; --ct-ink: #ECE4D4; --ct-sub: #B5AA96;
+  --ct-line: #8C7B60; --ct-grid: #4A4337; --ct-month: #F08E86;
+  --ct-sun: #F08E86; --ct-sat: #8FB4F2; --ct-mark: #F08E86; --ct-mark-fg: #231A18; --ct-mark2: #8FB4F2;
+  --ct-term: #F0A79A;
+}
+/* ③ 에디토리얼 포스터(JAN./DEC.) — 크림 종이 · 딥 버건디 Playfair Display · 정사각 박스 격자 · 각진 포스터 */
+[data-cal-theme="poster"] {
+  --ct-paper: #F2E9D8; --ct-panel: #EFE5D2; --ct-ink: #241D18; --ct-sub: #6F5B4E;
+  --ct-line: #8E7B64; --ct-grid: #BFAE97; --ct-month: #9B1C1C;
+  --ct-sun: #9B1C1C; --ct-sat: #8A4A3A; --ct-mark: #9B1C1C; --ct-mark-fg: #FBF3E2; --ct-mark2: #9B1C1C;
+  --ct-num-font: "Playfair Display", "MaruBuri", serif; --ct-wd-font: "Playfair Display", serif; --ct-month-font: "Playfair Display", "MaruBuri", serif;
+  --ct-ui-font: "MaruBuri", "Noto Serif KR", serif; --ct-en-font: "Playfair Display", serif;
+}
+html[data-theme="dark"] [data-cal-theme="poster"] {
+  --ct-paper: #1D1917; --ct-panel: #181412; --ct-ink: #F1E7D8; --ct-sub: #B7A796;
+  --ct-line: #6B5648; --ct-grid: #3A2E27; --ct-month: #E58C7E;
+  --ct-sun: #E58C7E; --ct-sat: #D9A08A; --ct-mark: #E58C7E; --ct-mark-fg: #1F1412; --ct-mark2: #E58C7E;
+}
+/* ④ 모노하 레트로(2도 리소그래피) — 아이보리 종이 · 코발트 블루(#1D3E8A) · 코랄 레드(#D94126) · 굵은 프레임 */
+[data-cal-theme="monoha"] {
+  --ct-paper: #F3EEDC; --ct-panel: #F8F4E6; --ct-ink: #1D3E8A; --ct-sub: #45588C;
+  --ct-line: #1D3E8A; --ct-grid: #9FAAC6; --ct-month: #D94126;
+  --ct-sun: #C2351D; --ct-sat: #1D3E8A; --ct-mark: #D94126; --ct-mark-fg: #FFFBF0; --ct-mark2: #1D3E8A;
+  --ct-num-font: "Space Mono", "IBM Plex Sans KR", monospace; --ct-wd-font: "IBM Plex Sans KR", "Pretendard", sans-serif; --ct-month-font: "Space Mono", monospace;
+  --ct-ui-font: "IBM Plex Sans KR", "Pretendard", sans-serif; --ct-en-font: "Space Mono", monospace;
+}
+html[data-theme="dark"] [data-cal-theme="monoha"] {
+  --ct-paper: #1A1E2A; --ct-panel: #151822; --ct-ink: #9DB6FF; --ct-sub: #A9B4CF;
+  --ct-line: #7F97E0; --ct-grid: #34405E; --ct-month: #FF8E75;
+  --ct-sun: #FF8E75; --ct-sat: #9DB6FF; --ct-mark: #FF8E75; --ct-mark-fg: #1E1512; --ct-mark2: #9DB6FF;
+}
+/* ⑤ 미니멀 갤러리 — 아트북·전시 도록: 쿨 화이트 · 격자선 없는 부양 그리드 · 얇은 Inter · 딥 세이지 1색 */
+[data-cal-theme="gallery"] {
+  --ct-paper: #F8F9FA; --ct-panel: #FFFFFF; --ct-ink: #22262A; --ct-sub: #5E666E;
+  --ct-line: #DADDE0; --ct-grid: #ECEEF0; --ct-month: #22262A;
+  --ct-sun: #22262A; --ct-sat: #7C858E; --ct-mark: #3F6358; --ct-mark-fg: #FFFFFF; --ct-mark2: #3F6358;
+  --ct-num-font: "Inter", "Pretendard", sans-serif; --ct-wd-font: "Inter", "Pretendard", sans-serif; --ct-month-font: "Inter", "Pretendard", sans-serif;
+  --ct-ui-font: "Pretendard", "Inter", sans-serif; --ct-en-font: "Inter", sans-serif;
+}
+html[data-theme="dark"] [data-cal-theme="gallery"] {
+  --ct-paper: #151618; --ct-panel: #1B1D1F; --ct-ink: #E7E8EA; --ct-sub: #9AA0A8;
+  --ct-line: #34383C; --ct-grid: #24272A; --ct-month: #E7E8EA;
+  --ct-sun: #E7E8EA; --ct-sat: #9AA0A8; --ct-mark: #8FB8AC; --ct-mark-fg: #101817; --ct-mark2: #8FB8AC;
+}
+
+/* 기본 월 표기 숨김 — 테마 월 표기가 있는 테마에서만 보인다 */
+html[data-tab="calendar"] .cal-mb-themed { display: none; }
+html[data-tab="calendar"] .cal-mb-themed .ct-y { font-family: var(--font-pre); font-size: 10.5px; font-weight: 600; letter-spacing: .02em; color: var(--ct-sub); line-height: 1; }
+html[data-tab="calendar"] .cal-mb-themed .ct-m { line-height: 1; }
+html[data-tab="calendar"] .cal-app:is([data-cal-theme="wall"], [data-cal-theme="poster"], [data-cal-theme="monoha"]) .cal-mb-full { display: none; }
+html[data-tab="calendar"] .cal-app:is([data-cal-theme="wall"], [data-cal-theme="poster"], [data-cal-theme="monoha"]) .cal-mb-themed { display: inline-flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; }
+
+/* 테마 공통 — 종이 바탕 · 잉크 · 격자선 · 오늘/선택 마크는 테마 포인트 색 */
+html[data-tab="calendar"] .cal-app:is([data-cal-theme="wall"], [data-cal-theme="poster"], [data-cal-theme="monoha"], [data-cal-theme="gallery"]) { background: var(--ct-paper); color: var(--ct-ink); }
+html[data-tab="calendar"] .cal-app:is([data-cal-theme="wall"], [data-cal-theme="poster"], [data-cal-theme="monoha"], [data-cal-theme="gallery"]) .cal-hdr { background: var(--ct-paper); }
+html[data-tab="calendar"] .cal-app:is([data-cal-theme="wall"], [data-cal-theme="poster"], [data-cal-theme="monoha"], [data-cal-theme="gallery"]) .cal-month-btn { color: var(--ct-month); font-family: var(--ct-month-font); }
+html[data-tab="calendar"] .cal-app:is([data-cal-theme="wall"], [data-cal-theme="poster"], [data-cal-theme="monoha"], [data-cal-theme="gallery"]) .cal-month-btn .rk-ico { color: var(--ct-sub); }
+html[data-tab="calendar"] .cal-app:is([data-cal-theme="wall"], [data-cal-theme="poster"], [data-cal-theme="monoha"], [data-cal-theme="gallery"]) .cal-today-pill span { background: color-mix(in srgb, var(--ct-mark) 14%, transparent); color: var(--ct-mark); }
+html[data-tab="calendar"] .cal-app:is([data-cal-theme="wall"], [data-cal-theme="poster"], [data-cal-theme="monoha"], [data-cal-theme="gallery"]) .cal-mode-seg::before { background: color-mix(in srgb, var(--ct-ink) 8%, transparent); }
+html[data-tab="calendar"] .cal-app:is([data-cal-theme="wall"], [data-cal-theme="poster"], [data-cal-theme="monoha"], [data-cal-theme="gallery"]) .cal-mode-btn { color: var(--ct-sub); }
+html[data-tab="calendar"] .cal-app:is([data-cal-theme="wall"], [data-cal-theme="poster"], [data-cal-theme="monoha"], [data-cal-theme="gallery"]) .cal-mode-btn.active { color: var(--ct-ink); }
+html[data-tab="calendar"] .cal-app:is([data-cal-theme="wall"], [data-cal-theme="poster"], [data-cal-theme="monoha"], [data-cal-theme="gallery"]) .cal-mode-btn.active span { background: var(--ct-panel); }
+html[data-tab="calendar"] .cal-app:is([data-cal-theme="wall"], [data-cal-theme="poster"], [data-cal-theme="monoha"], [data-cal-theme="gallery"]) .cal-icbtn { color: var(--ct-ink); }
+html[data-tab="calendar"] .cal-app:is([data-cal-theme="wall"], [data-cal-theme="poster"], [data-cal-theme="monoha"], [data-cal-theme="gallery"]) .cal-addbtn .cal-addcircle { background: var(--ct-mark); color: var(--ct-mark-fg); }
+html[data-tab="calendar"] .cal-app:is([data-cal-theme="wall"], [data-cal-theme="poster"], [data-cal-theme="monoha"], [data-cal-theme="gallery"]) .cal-weekdays { border-bottom: 1px solid var(--ct-line); }
+html[data-tab="calendar"] .cal-app:is([data-cal-theme="wall"], [data-cal-theme="poster"], [data-cal-theme="monoha"], [data-cal-theme="gallery"]) .cal-weekdays span { color: var(--ct-sub); font-family: var(--ct-wd-font); }
+html[data-tab="calendar"] .cal-app:is([data-cal-theme="wall"], [data-cal-theme="poster"], [data-cal-theme="monoha"], [data-cal-theme="gallery"]) .cal-weekdays span.sun { color: var(--ct-sun); }
+html[data-tab="calendar"] .cal-app:is([data-cal-theme="wall"], [data-cal-theme="poster"], [data-cal-theme="monoha"], [data-cal-theme="gallery"]) .cal-weekdays span.sat { color: var(--ct-sat); }
+html[data-tab="calendar"] .cal-app:is([data-cal-theme="wall"], [data-cal-theme="poster"], [data-cal-theme="monoha"], [data-cal-theme="gallery"]) .cal-grid { border-top: 1px solid var(--ct-line); }
+html[data-tab="calendar"] .cal-app:is([data-cal-theme="wall"], [data-cal-theme="poster"], [data-cal-theme="monoha"], [data-cal-theme="gallery"]) .cal-cell { border-bottom: 1px solid var(--ct-grid); border-right: 1px solid var(--ct-grid); background: transparent; }
+html[data-tab="calendar"] .cal-app:is([data-cal-theme="wall"], [data-cal-theme="poster"], [data-cal-theme="monoha"], [data-cal-theme="gallery"]) .cal-cell:nth-child(7n) { border-right: 0; }
+html[data-tab="calendar"] .cal-app:is([data-cal-theme="wall"], [data-cal-theme="poster"], [data-cal-theme="monoha"], [data-cal-theme="gallery"]) .cal-cell:nth-last-child(-n+7) { border-bottom: 0; }
+html[data-tab="calendar"] .cal-app:is([data-cal-theme="wall"], [data-cal-theme="poster"], [data-cal-theme="monoha"], [data-cal-theme="gallery"]) .cal-cell.sel { border-bottom: 1px solid var(--ct-grid); border-right: 1px solid var(--ct-grid); }
+html[data-tab="calendar"] .cal-app:is([data-cal-theme="wall"], [data-cal-theme="poster"], [data-cal-theme="monoha"], [data-cal-theme="gallery"]) .cal-cell.sel:nth-child(7n) { border-right: 0; }
+html[data-tab="calendar"] .cal-app:is([data-cal-theme="wall"], [data-cal-theme="poster"], [data-cal-theme="monoha"], [data-cal-theme="gallery"]) .cal-d { color: var(--ct-ink); font-family: var(--ct-num-font); font-weight: 700; }
+html[data-tab="calendar"] .cal-app:is([data-cal-theme="wall"], [data-cal-theme="poster"], [data-cal-theme="monoha"], [data-cal-theme="gallery"]) .cal-d.sun,
+html[data-tab="calendar"] .cal-app:is([data-cal-theme="wall"], [data-cal-theme="poster"], [data-cal-theme="monoha"], [data-cal-theme="gallery"]) .cal-d.hol { color: var(--ct-sun); }
+html[data-tab="calendar"] .cal-app:is([data-cal-theme="wall"], [data-cal-theme="poster"], [data-cal-theme="monoha"], [data-cal-theme="gallery"]) .cal-d.sat { color: var(--ct-sat); }
+html[data-tab="calendar"] .cal-app:is([data-cal-theme="wall"], [data-cal-theme="poster"], [data-cal-theme="monoha"], [data-cal-theme="gallery"]) .cal-cell.out .cal-d,
+html[data-tab="calendar"] .cal-app:is([data-cal-theme="wall"], [data-cal-theme="poster"], [data-cal-theme="monoha"], [data-cal-theme="gallery"]) .cal-cell.out .cal-d.sun,
+html[data-tab="calendar"] .cal-app:is([data-cal-theme="wall"], [data-cal-theme="poster"], [data-cal-theme="monoha"], [data-cal-theme="gallery"]) .cal-cell.out .cal-d.hol,
+html[data-tab="calendar"] .cal-app:is([data-cal-theme="wall"], [data-cal-theme="poster"], [data-cal-theme="monoha"], [data-cal-theme="gallery"]) .cal-cell.out .cal-d.sat { color: var(--ct-sub); opacity: .6; }
+html[data-tab="calendar"] .cal-app:is([data-cal-theme="wall"], [data-cal-theme="poster"], [data-cal-theme="monoha"], [data-cal-theme="gallery"]) .cal-cell.today .cal-d,
+html[data-tab="calendar"] .cal-app:is([data-cal-theme="wall"], [data-cal-theme="poster"], [data-cal-theme="monoha"], [data-cal-theme="gallery"]) .cal-cell.today .cal-d.sun,
+html[data-tab="calendar"] .cal-app:is([data-cal-theme="wall"], [data-cal-theme="poster"], [data-cal-theme="monoha"], [data-cal-theme="gallery"]) .cal-cell.today .cal-d.sat,
+html[data-tab="calendar"] .cal-app:is([data-cal-theme="wall"], [data-cal-theme="poster"], [data-cal-theme="monoha"], [data-cal-theme="gallery"]) .cal-cell.today .cal-d.hol,
+html[data-tab="calendar"] .cal-app:is([data-cal-theme="wall"], [data-cal-theme="poster"], [data-cal-theme="monoha"], [data-cal-theme="gallery"]) .cal-cell.out.today .cal-d { background: transparent; box-shadow: inset 0 0 0 1.5px var(--ct-mark); color: var(--ct-mark); opacity: 1; }
+html[data-tab="calendar"] .cal-app:is([data-cal-theme="wall"], [data-cal-theme="poster"], [data-cal-theme="monoha"], [data-cal-theme="gallery"]) .cal-cell.sel .cal-d,
+html[data-tab="calendar"] .cal-app:is([data-cal-theme="wall"], [data-cal-theme="poster"], [data-cal-theme="monoha"], [data-cal-theme="gallery"]) .cal-cell.sel .cal-d.sun,
+html[data-tab="calendar"] .cal-app:is([data-cal-theme="wall"], [data-cal-theme="poster"], [data-cal-theme="monoha"], [data-cal-theme="gallery"]) .cal-cell.sel .cal-d.sat,
+html[data-tab="calendar"] .cal-app:is([data-cal-theme="wall"], [data-cal-theme="poster"], [data-cal-theme="monoha"], [data-cal-theme="gallery"]) .cal-cell.sel .cal-d.hol,
+html[data-tab="calendar"] .cal-app:is([data-cal-theme="wall"], [data-cal-theme="poster"], [data-cal-theme="monoha"], [data-cal-theme="gallery"]) .cal-cell.out.sel .cal-d { background: var(--ct-mark); color: var(--ct-mark-fg); box-shadow: none; opacity: 1; }
+html[data-tab="calendar"] .cal-app:is([data-cal-theme="wall"], [data-cal-theme="poster"], [data-cal-theme="monoha"], [data-cal-theme="gallery"]) .cal-cell.today.sel .cal-d,
+html[data-tab="calendar"] .cal-app:is([data-cal-theme="wall"], [data-cal-theme="poster"], [data-cal-theme="monoha"], [data-cal-theme="gallery"]) .cal-cell.today.sel .cal-d.sun,
+html[data-tab="calendar"] .cal-app:is([data-cal-theme="wall"], [data-cal-theme="poster"], [data-cal-theme="monoha"], [data-cal-theme="gallery"]) .cal-cell.today.sel .cal-d.sat,
+html[data-tab="calendar"] .cal-app:is([data-cal-theme="wall"], [data-cal-theme="poster"], [data-cal-theme="monoha"], [data-cal-theme="gallery"]) .cal-cell.today.sel .cal-d.hol { background: var(--ct-mark); color: var(--ct-mark-fg); box-shadow: none; opacity: 1; }
+html[data-tab="calendar"] .cal-app:is([data-cal-theme="wall"], [data-cal-theme="poster"], [data-cal-theme="monoha"], [data-cal-theme="gallery"]) .cal-top-more { color: var(--ct-month); }
+html[data-tab="calendar"] .cal-app:is([data-cal-theme="wall"], [data-cal-theme="poster"], [data-cal-theme="monoha"], [data-cal-theme="gallery"]) .cal-panel { background: var(--ct-panel); border-top-color: var(--ct-line); color: var(--ct-ink); }
+html[data-tab="calendar"] .cal-app:is([data-cal-theme="wall"], [data-cal-theme="poster"], [data-cal-theme="monoha"], [data-cal-theme="gallery"]) .cal-pdate { color: var(--ct-ink); font-family: var(--ct-num-font); }
+html[data-tab="calendar"] .cal-app:is([data-cal-theme="wall"], [data-cal-theme="poster"], [data-cal-theme="monoha"], [data-cal-theme="gallery"]) .cal-psum { color: var(--ct-ink); }
+html[data-tab="calendar"] .cal-app:is([data-cal-theme="wall"], [data-cal-theme="poster"], [data-cal-theme="monoha"], [data-cal-theme="gallery"]) .cal-row { border-bottom-color: var(--ct-grid); color: var(--ct-ink); }
+html[data-tab="calendar"] .cal-app:is([data-cal-theme="wall"], [data-cal-theme="poster"], [data-cal-theme="monoha"], [data-cal-theme="gallery"]) .cal-rsub,
+html[data-tab="calendar"] .cal-app:is([data-cal-theme="wall"], [data-cal-theme="poster"], [data-cal-theme="monoha"], [data-cal-theme="gallery"]) .cal-rtime.mut,
+html[data-tab="calendar"] .cal-app:is([data-cal-theme="wall"], [data-cal-theme="poster"], [data-cal-theme="monoha"], [data-cal-theme="gallery"]) .cal-empty { color: var(--ct-sub); }
+html[data-tab="calendar"] .cal-app:is([data-cal-theme="wall"], [data-cal-theme="poster"], [data-cal-theme="monoha"], [data-cal-theme="gallery"]) .cal-grab i { background: color-mix(in srgb, var(--ct-ink) 32%, transparent); }
+html[data-tab="calendar"] .cal-app:is([data-cal-theme="wall"], [data-cal-theme="poster"], [data-cal-theme="monoha"], [data-cal-theme="gallery"]) .cal-pic .cal-pic-pill { background: color-mix(in srgb, var(--ct-mark) 12%, transparent); border-color: color-mix(in srgb, var(--ct-mark) 40%, transparent); color: var(--ct-mark); }
+
+/* ══ ② 옛날 벽걸이 — 진짜 한국 벽걸이/농협 달력: 이중 프레임 · 丙午年 · 거대한 붉은 12月 · 음력·24절기 ══ */
+html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] { --cal-hdr: 60px; --cal-wk: 24px; --cal-evh: 68px; --cal-ldh: 64px; background-color: var(--ct-paper); background-image: linear-gradient(180deg, #F6EED9 0%, #EADCB9 100%); }
+html[data-theme="dark"][data-tab="calendar"] .cal-app[data-cal-theme="wall"] { background-color: var(--ct-paper); background-image: linear-gradient(180deg, #23201A 0%, #191612 100%); }
+html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-hdr { position: relative; padding-top: 7px; padding-left: 12px; border-bottom: 2.5px solid var(--ct-sun); box-shadow: 0 2.5px 0 0 var(--ct-sat); }
+html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-hdr::before { content: ''; position: absolute; left: 10px; right: 10px; top: 4px; height: 4px; border-top: 2px solid var(--ct-line); border-bottom: 1px solid var(--ct-line); pointer-events: none; opacity: .85; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-mb-themed { flex-direction: row; align-items: center; gap: 6px; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-mb-themed .ct-m { font-family: var(--ct-month-font); font-size: 31px; font-weight: 900; color: var(--ct-month); letter-spacing: -.01em; line-height: .95; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .ct-side { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; line-height: 1; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .ct-side .ct-y { font-family: var(--ct-num-font); font-size: 11px; font-weight: 700; color: var(--ct-ink); letter-spacing: .01em; white-space: nowrap; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .ct-gj { font-family: var(--ct-num-font); font-size: 13px; font-weight: 900; color: var(--ct-line); letter-spacing: .03em; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .ct-lr { font-family: var(--ct-num-font); font-size: 8.5px; font-weight: 600; color: var(--ct-sub); white-space: nowrap; font-variant-numeric: tabular-nums; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-month-btn .rk-ico { color: var(--ct-line); }
+html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-today-pill span { background: transparent; border: 1.5px solid var(--ct-sun); border-radius: 2px; color: var(--ct-sun); height: 22px; font-weight: 700; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-mode-seg::before { left: 1px; right: 1px; top: 7px; height: 30px; border-radius: 2px; background: transparent; box-shadow: inset 0 0 0 1.5px var(--ct-line); }
+html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-mode-btn { font-weight: 700; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-mode-btn span { border-radius: 0; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-mode-btn.active span { background: var(--ct-ink); color: var(--ct-paper); }
+html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-addbtn .cal-addcircle { border-radius: 4px; background: var(--ct-sun); color: var(--ct-mark-fg); }
+html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-weekdays { border-bottom: 2.5px solid var(--ct-ink); background: color-mix(in srgb, var(--ct-sun) 7%, transparent); }
+html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-weekdays span { font-family: var(--ct-wd-font); font-size: 15px; font-weight: 900; line-height: var(--cal-wk); color: var(--ct-ink); }
+html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-weekdays span.sun { color: var(--ct-sun); }
+html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-weekdays span.sat { color: var(--ct-sat); }
+html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-pager { margin: 0 5px 4px; box-shadow: inset 0 0 0 2px var(--ct-line); }
+html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-grid { border-top: 2px solid var(--ct-line); }
+html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-cell { border-bottom: 1px solid var(--ct-grid); border-right: 1px solid var(--ct-grid); padding: 2px 3px 1px; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-top { height: 28px; min-height: 28px; align-items: flex-start; gap: 1px; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-d { width: 24px; min-width: 24px; height: 26px; padding: 2px 0 0; border-radius: 0; font-family: var(--ct-num-font); font-size: 18px; font-weight: 900; line-height: 1; letter-spacing: -.02em; align-items: flex-start; justify-content: flex-start; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-d.sun,
+html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-d.hol { color: var(--ct-sun); }
+html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-d.sat { color: var(--ct-sat); }
+html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-cell.today .cal-d,
+html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-cell.today .cal-d.sun,
+html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-cell.today .cal-d.sat,
+html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-cell.today .cal-d.hol,
+html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-cell.out.today .cal-d { width: 25px; min-width: 25px; height: 25px; padding: 0; align-items: center; justify-content: center; border-radius: 999px; background: transparent; box-shadow: inset 0 0 0 2px var(--ct-sun); color: var(--ct-sun); }
+html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-cell.sel .cal-d,
+html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-cell.sel .cal-d.sun,
+html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-cell.sel .cal-d.sat,
+html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-cell.sel .cal-d.hol,
+html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-cell.out.sel .cal-d { width: 25px; min-width: 25px; height: 25px; padding: 0; align-items: center; justify-content: center; border-radius: 3px; background: var(--ct-mark); color: var(--ct-mark-fg); box-shadow: none; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-cell.today.sel .cal-d,
+html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-cell.today.sel .cal-d.sun,
+html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-cell.today.sel .cal-d.sat,
+html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-cell.today.sel .cal-d.hol { background: var(--ct-mark); color: var(--ct-mark-fg); box-shadow: none; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-lr { margin-left: auto; display: flex; flex-direction: column; align-items: flex-end; gap: 1px; line-height: 1; flex: none; padding-top: 1px; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-lunar { font-family: var(--ct-num-font); font-size: 8.5px; font-weight: 600; line-height: 1; color: var(--ct-sub); letter-spacing: -.02em; white-space: nowrap; font-variant-numeric: tabular-nums; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-term { font-family: var(--ct-ui-font); font-size: 8.5px; font-weight: 900; line-height: 1.05; color: var(--ct-term); white-space: nowrap; letter-spacing: -.02em; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-lr .cal-top-more { margin: 0; padding: 0; font-family: var(--ct-num-font); font-size: 8.5px; font-weight: 900; line-height: 1; letter-spacing: 0; color: var(--ct-sun); }
+html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-dots { max-width: none; margin-left: 1px; margin-top: 7px; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-panel { border-top: 2.5px solid var(--ct-line); }
+html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-phead { padding: 5px 6px 0 10px; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-pdate { font-family: var(--ct-num-font); font-size: 18.5px; font-weight: 900; letter-spacing: -.01em; min-width: 0; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-pic { flex: none; width: auto; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-pic .cal-pic-pill { border-radius: 3px; background: transparent; border: 1.5px solid var(--ct-sun); color: var(--ct-sun); font-weight: 700; padding: 0 7px 0 6px; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-row { border-bottom: 1px dashed var(--ct-grid); }
+html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-rtitle { font-weight: 700; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-grab i { background: var(--ct-line); }
+
+/* ══ ③ 에디토리얼 포스터 — 잡지 표지·전시 포스터: 큰 Playfair Display DEC. · 사방 정사각 박스 격자 · 각진 UI ══ */
+html[data-tab="calendar"] .cal-app[data-cal-theme="poster"] { --cal-hdr: 64px; --cal-wk: 22px; --cal-evh: 64px; background-color: var(--ct-paper); background-image: linear-gradient(180deg, #F4ECDC 0%, #EEE3CC 100%); }
+html[data-theme="dark"][data-tab="calendar"] .cal-app[data-cal-theme="poster"] { background-color: var(--ct-paper); background-image: linear-gradient(180deg, #1F1B18 0%, #191512 100%); }
+html[data-tab="calendar"] .cal-app[data-cal-theme="poster"] .cal-hdr { padding-left: 16px; border-bottom: 1px solid var(--ct-ink); }
+html[data-tab="calendar"] .cal-app[data-cal-theme="poster"] .cal-mb-themed { gap: 3px; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="poster"] .cal-mb-themed .ct-y { font-family: var(--ct-en-font); font-size: 10px; font-weight: 600; letter-spacing: .30em; color: var(--ct-sub); }
+html[data-tab="calendar"] .cal-app[data-cal-theme="poster"] .cal-mb-themed .ct-m { font-family: var(--ct-month-font); font-size: 38px; font-weight: 700; font-style: italic; color: var(--ct-month); letter-spacing: .01em; line-height: .85; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="poster"] .cal-today-pill span { background: transparent; border: 1px solid var(--ct-ink); border-radius: 0; color: var(--ct-ink); height: 22px; padding: 0 6px; font-family: var(--ct-ui-font); font-size: 10px; font-weight: 600; letter-spacing: .10em; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="poster"] .cal-mode-seg::before { display: none; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="poster"] .cal-mode-btn { font-family: var(--ct-ui-font); font-size: 11.5px; font-weight: 500; letter-spacing: .04em; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="poster"] .cal-mode-btn span { border-radius: 0; height: 26px; padding: 0 6px; border-bottom: 1.5px solid transparent; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="poster"] .cal-mode-btn.active span { background: transparent; border-bottom-color: var(--ct-mark); color: var(--ct-ink); }
+html[data-tab="calendar"] .cal-app[data-cal-theme="poster"] .cal-addbtn .cal-addcircle { border-radius: 0; background: var(--ct-mark); }
+html[data-tab="calendar"] .cal-app[data-cal-theme="poster"] .cal-weekdays { border-bottom: 1.5px solid var(--ct-ink); }
+html[data-tab="calendar"] .cal-app[data-cal-theme="poster"] .cal-weekdays span { font-family: var(--ct-wd-font); font-size: 10px; font-weight: 700; letter-spacing: .16em; line-height: var(--cal-wk); }
+html[data-tab="calendar"] .cal-app[data-cal-theme="poster"] .cal-pager { margin: 0 10px 6px; box-shadow: inset -1.5px 0 0 0 var(--ct-ink), inset 0 -1.5px 0 0 var(--ct-ink); }
+html[data-tab="calendar"] .cal-app[data-cal-theme="poster"] .cal-grid { border-top: 1.5px solid var(--ct-ink); border-left: 1.5px solid var(--ct-ink); }
+html[data-tab="calendar"] .cal-app[data-cal-theme="poster"] .cal-cell { border-bottom: 1px solid var(--ct-grid); border-right: 1px solid var(--ct-grid); padding: 3px 3px 1px; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="poster"] .cal-cell.sel { background: color-mix(in srgb, var(--ct-mark) 5%, transparent); }
+html[data-tab="calendar"] .cal-app[data-cal-theme="poster"] .cal-top { height: 24px; min-height: 24px; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="poster"] .cal-d { width: 24px; min-width: 24px; height: 22px; border-radius: 0; font-family: var(--ct-num-font); font-size: 16px; font-weight: 700; letter-spacing: 0; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="poster"] .cal-cell.today .cal-d,
+html[data-tab="calendar"] .cal-app[data-cal-theme="poster"] .cal-cell.today .cal-d.sun,
+html[data-tab="calendar"] .cal-app[data-cal-theme="poster"] .cal-cell.today .cal-d.sat,
+html[data-tab="calendar"] .cal-app[data-cal-theme="poster"] .cal-cell.today .cal-d.hol,
+html[data-tab="calendar"] .cal-app[data-cal-theme="poster"] .cal-cell.out.today .cal-d { width: 24px; min-width: 24px; height: 22px; border-radius: 0; background: transparent; box-shadow: inset 0 0 0 1.5px var(--ct-mark); color: var(--ct-mark); }
+html[data-tab="calendar"] .cal-app[data-cal-theme="poster"] .cal-cell.sel .cal-d,
+html[data-tab="calendar"] .cal-app[data-cal-theme="poster"] .cal-cell.sel .cal-d.sun,
+html[data-tab="calendar"] .cal-app[data-cal-theme="poster"] .cal-cell.sel .cal-d.sat,
+html[data-tab="calendar"] .cal-app[data-cal-theme="poster"] .cal-cell.sel .cal-d.hol,
+html[data-tab="calendar"] .cal-app[data-cal-theme="poster"] .cal-cell.out.sel .cal-d { width: 24px; min-width: 24px; height: 22px; border-radius: 0; background: var(--ct-mark); color: var(--ct-mark-fg); box-shadow: none; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="poster"] .cal-cell.today.sel .cal-d,
+html[data-tab="calendar"] .cal-app[data-cal-theme="poster"] .cal-cell.today.sel .cal-d.sun,
+html[data-tab="calendar"] .cal-app[data-cal-theme="poster"] .cal-cell.today.sel .cal-d.sat,
+html[data-tab="calendar"] .cal-app[data-cal-theme="poster"] .cal-cell.today.sel .cal-d.hol { border-radius: 0; background: var(--ct-mark); color: var(--ct-mark-fg); box-shadow: none; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="poster"] .cal-chip { border-radius: 0; border-left-width: 2px; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="poster"] .cal-bar { border-radius: 0; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="poster"] .cal-band { border-radius: 0; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="poster"] .cal-panel { border-top: 1.5px solid var(--ct-ink); border-radius: 0; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="poster"] .cal-pdate { font-family: "Playfair Display", "MaruBuri", serif; font-size: 22px; font-weight: 600; letter-spacing: 0; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="poster"] .cal-row { border-bottom: 1px solid var(--ct-line); }
+html[data-tab="calendar"] .cal-app[data-cal-theme="poster"] .cal-rtitle { font-family: "MaruBuri", "Noto Serif KR", serif; font-size: 13.5px; font-weight: 700; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="poster"] .cal-pic .cal-pic-pill { border-radius: 0; background: transparent; border: 1px solid var(--ct-mark); color: var(--ct-mark); }
+html[data-tab="calendar"] .cal-app[data-cal-theme="poster"] .cal-grab i { width: 30px; height: 2px; border-radius: 0; background: var(--ct-ink); }
+
+/* ══ ④ 모노하 레트로 — 일본 2도 리소그래피: 코발트 상단 바·굵은 프레임 · 코랄 스탬프 · Space Mono 숫자 ══ */
+html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] { --cal-hdr: 58px; --cal-wk: 22px; background-color: var(--ct-paper); background-image: none; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-hdr { padding: 0 6px 0 14px; border-top: 6px solid var(--ct-line); border-bottom: 2px solid var(--ct-line); }
+html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-mb-themed { gap: 2px; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-mb-themed .ct-y { font-family: var(--ct-en-font); font-size: 11px; font-weight: 700; color: var(--ct-ink); letter-spacing: .10em; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-mb-themed .ct-m { font-family: var(--ct-month-font); font-size: 30px; font-weight: 700; color: var(--ct-sun); letter-spacing: -.02em; line-height: .9; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-today-pill span { border-radius: 2px; background: var(--ct-sun); color: var(--ct-mark-fg); font-weight: 700; letter-spacing: .02em; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-mode-seg::before { left: 1px; right: 1px; top: 7px; height: 30px; border-radius: 2px; background: transparent; box-shadow: inset 0 0 0 1.5px var(--ct-line); }
+html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-mode-btn { font-family: var(--ct-ui-font); font-weight: 700; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-mode-btn span { border-radius: 2px; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-mode-btn.active span { background: var(--ct-line); color: var(--ct-paper); }
+html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-addbtn .cal-addcircle { border-radius: 2px; background: var(--ct-sun); color: var(--ct-mark-fg); }
+html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-weekdays { background: var(--ct-line); border-bottom: 2px solid var(--ct-line); }
+html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-weekdays span { font-family: var(--ct-ui-font); font-size: 11.5px; font-weight: 700; line-height: var(--cal-wk); letter-spacing: .14em; color: var(--ct-paper); }
+html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-weekdays span.sun { color: #FFD3C6; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-weekdays span.sat { color: #FFD3C6; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-pager { margin: 0 9px 6px; box-shadow: inset 0 0 0 2.5px var(--ct-line); border-radius: 0; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-grid { border-top: 2px solid var(--ct-line); }
+html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-cell { border-bottom: 1.5px solid var(--ct-grid); border-right: 1.5px solid var(--ct-grid); padding: 2px 3px 1px; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-cell.sel { background: color-mix(in srgb, var(--ct-line) 8%, transparent); }
+html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-top { height: 24px; min-height: 24px; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-d { width: 24px; min-width: 24px; height: 22px; border-radius: 2px; font-family: var(--ct-num-font); font-size: 15px; font-weight: 700; letter-spacing: -.04em; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-d.sun,
+html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-d.hol { color: var(--ct-sun); }
+html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-d.sat { color: var(--ct-sat); }
+html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-cell.today .cal-d,
+html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-cell.today .cal-d.sun,
+html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-cell.today .cal-d.sat,
+html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-cell.today .cal-d.hol,
+html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-cell.out.today .cal-d { width: 24px; min-width: 24px; height: 22px; border-radius: 2px; background: var(--ct-sun); color: var(--ct-mark-fg); box-shadow: none; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-cell.sel .cal-d,
+html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-cell.sel .cal-d.sun,
+html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-cell.sel .cal-d.sat,
+html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-cell.sel .cal-d.hol,
+html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-cell.out.sel .cal-d { width: 24px; min-width: 24px; height: 22px; border-radius: 2px; background: var(--ct-line); color: var(--ct-paper); box-shadow: none; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-cell.today.sel .cal-d,
+html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-cell.today.sel .cal-d.sun,
+html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-cell.today.sel .cal-d.sat,
+html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-cell.today.sel .cal-d.hol { background: var(--ct-sun); color: var(--ct-mark-fg); box-shadow: none; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-top-more { color: var(--ct-sun); }
+html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-chip { border-radius: 0; border-left-width: 3px; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-bar { border-radius: 0; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-band { border-radius: 0; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-panel { border-top: 2.5px solid var(--ct-line); border-radius: 0; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-phead { padding-left: 10px; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-pdate { width: fit-content; height: 24px; padding: 0 6px; border: 0; border-radius: 2px; background: var(--ct-sun); color: var(--ct-mark-fg); font-family: var(--ct-ui-font); font-size: 15px; font-weight: 700; letter-spacing: 0; display: inline-flex; align-items: center; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-row { border-bottom: 1.5px solid var(--ct-line); }
+html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-rtitle { font-weight: 700; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-pic .cal-pic-pill { border-radius: 2px; background: transparent; border: 1.5px solid var(--ct-line); color: var(--ct-line); font-weight: 700; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-grab i { border-radius: 0; background: var(--ct-line); }
+
+/* ══ ⑤ 미니멀 갤러리 — 아트북·전시 도록: 부양 그리드(선 0) · 가운데 얇은 Inter 숫자 · 오늘=세이지 언더라인 ══ */
+html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] { --cal-hdr: 54px; background-color: var(--ct-paper); background-image: none; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-hdr { padding: 0 14px 0 20px; border-bottom: 0; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-month-btn { font-family: var(--ct-num-font); font-size: 16px; font-weight: 400; letter-spacing: .14em; color: var(--ct-ink); }
+html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-today-pill span { background: transparent; border: 0; border-radius: 0; color: var(--ct-sub); font-family: var(--ct-num-font); font-size: 10px; font-weight: 400; letter-spacing: .12em; padding: 0; height: 24px; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-mode-seg::before { display: none; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-mode-btn { font-family: var(--ct-num-font); font-size: 11px; font-weight: 400; letter-spacing: .10em; color: var(--ct-sub); }
+html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-mode-btn span { background: transparent; border-radius: 0; padding: 0 5px; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-mode-btn.active span { background: transparent; color: var(--ct-mark); font-weight: 500; box-shadow: inset 0 -1px 0 0 var(--ct-mark); }
+html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-addbtn .cal-addcircle { background: transparent; box-shadow: inset 0 0 0 1.5px var(--ct-mark); color: var(--ct-mark); }
+html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-weekdays { border-bottom: 0; margin: 0 14px; padding: 0; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-weekdays span { font-family: var(--ct-wd-font); font-size: 9px; font-weight: 400; letter-spacing: .28em; color: var(--ct-sub); line-height: var(--cal-wk); }
+html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-weekdays span.sun,
+html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-weekdays span.sat { color: var(--ct-sub); }
+html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-pager { padding: 0 0 10px; box-shadow: none; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-grid { border-top: 0; margin: 0 12px; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-cell { border-right: 0; border-bottom: 0; padding: 3px 2px 3px; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-cell.sel { border-right: 0; border-bottom: 0; background: transparent; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-top { position: relative; justify-content: center; height: 20px; min-height: 20px; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-d { width: auto; min-width: 0; height: 18px; padding: 0 3px; border-radius: 0; font-family: var(--ct-num-font); font-size: 12px; font-weight: 300; letter-spacing: .04em; color: var(--ct-ink); }
+html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-d.sun,
+html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-d.hol { color: var(--ct-ink); font-weight: 400; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-d.sat { color: var(--ct-sub); font-weight: 300; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-cell.today .cal-d,
+html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-cell.today .cal-d.sun,
+html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-cell.today .cal-d.sat,
+html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-cell.today .cal-d.hol,
+html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-cell.out.today .cal-d { width: auto; min-width: 0; height: 18px; line-height: 16px; padding: 0 3px; border-radius: 0; background: transparent; box-shadow: none; border-bottom: 1.5px solid var(--ct-mark); color: var(--ct-mark); font-weight: 500; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-cell.sel .cal-d,
+html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-cell.sel .cal-d.sun,
+html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-cell.sel .cal-d.sat,
+html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-cell.sel .cal-d.hol,
+html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-cell.out.sel .cal-d { width: auto; min-width: 0; height: 18px; line-height: 16px; padding: 0 3px; border-radius: 0; background: transparent; box-shadow: none; border-bottom: 1.5px solid var(--ct-ink); color: var(--ct-ink); font-weight: 500; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-cell.today.sel .cal-d,
+html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-cell.today.sel .cal-d.sun,
+html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-cell.today.sel .cal-d.sat,
+html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-cell.today.sel .cal-d.hol { background: transparent; color: var(--ct-ink); box-shadow: none; border-bottom-color: var(--ct-mark); }
+html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-dots { position: absolute; left: 2px; top: 9px; max-width: none; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-top-more { position: absolute; right: 2px; top: 0; margin: 0; padding: 0; font-family: var(--ct-num-font); font-size: 9px; font-weight: 400; line-height: 22px; letter-spacing: 0; color: var(--ct-sub); }
+html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-chip { border-left: 1.5px solid var(--ct-mark); border-radius: 0; background: transparent; color: var(--ct-ink); font-family: var(--ct-ui-font); font-size: 9.5px; font-weight: 400; letter-spacing: 0; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-chip.me { background: transparent; border-left-color: var(--me); }
+html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-chip.wife { background: transparent; border-left-color: var(--wife); }
+html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-chip.shared { background: transparent; border-left-color: var(--shared); }
+html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-chip.plan { background: transparent; border-left-color: var(--accent); }
+html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-bar { border-radius: 1px; font-weight: 500; letter-spacing: 0; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-band { border-radius: 2px; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-panel { border-top: 1px solid var(--ct-grid); border-radius: 0; background: var(--ct-panel); }
+html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-phead { padding-left: 18px; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-pdate { font-family: var(--ct-num-font); font-weight: 400; font-size: 15px; letter-spacing: .08em; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-row { padding-left: 18px; padding-right: 18px; border-bottom: 1px solid var(--ct-grid); }
+html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-rtitle { font-weight: 400; font-size: 12.5px; letter-spacing: .01em; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-rsub { font-weight: 400; font-size: 10.5px; letter-spacing: .02em; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-pic .cal-pic-pill { background: transparent; border: 0; border-radius: 0; color: var(--ct-mark); font-weight: 400; letter-spacing: .06em; font-size: 11px; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-grab i { width: 28px; height: 2px; border-radius: 0; background: var(--ct-line); }
+
+/* ── 폴드 8 펼침·와이드 — 테마별 확대 크기 ── */
+@media (min-width: 700px) {
+  html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] { --cal-hdr: 62px; --cal-wk: 26px; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-mb-themed .ct-m { font-size: 38px; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .ct-side .ct-y { font-size: 12px; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .ct-gj { font-size: 14px; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .ct-lr { font-size: 9.5px; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-top { height: 34px; min-height: 34px; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-d { width: 28px; min-width: 28px; height: 30px; padding-top: 2px; font-size: 24px; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-cell.today .cal-d,
+  html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-cell.today .cal-d.sun,
+  html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-cell.today .cal-d.sat,
+  html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-cell.today .cal-d.hol { width: 30px; min-width: 30px; height: 30px; padding: 0; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-cell.sel .cal-d,
+  html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-cell.sel .cal-d.sun,
+  html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-cell.sel .cal-d.sat,
+  html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-cell.sel .cal-d.hol { width: 30px; min-width: 30px; height: 30px; padding: 0; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-lunar,
+  html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-term,
+  html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-lr .cal-top-more { font-size: 10.5px; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-chip,
+  html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-bar { height: 13px; line-height: 13px; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="poster"] { --cal-hdr: 74px; --cal-wk: 26px; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="poster"] .cal-mb-themed .ct-m { font-size: 52px; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="poster"] .cal-mb-themed .ct-y { font-size: 12px; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="poster"] .cal-weekdays span { font-size: 12px; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="poster"] .cal-top { height: 30px; min-height: 30px; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="poster"] .cal-d { width: 28px; min-width: 28px; height: 28px; font-size: 20px; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="poster"] .cal-cell.today .cal-d,
+  html[data-tab="calendar"] .cal-app[data-cal-theme="poster"] .cal-cell.today .cal-d.sun,
+  html[data-tab="calendar"] .cal-app[data-cal-theme="poster"] .cal-cell.today .cal-d.sat,
+  html[data-tab="calendar"] .cal-app[data-cal-theme="poster"] .cal-cell.today .cal-d.hol { width: 28px; min-width: 28px; height: 28px; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="poster"] .cal-cell.sel .cal-d,
+  html[data-tab="calendar"] .cal-app[data-cal-theme="poster"] .cal-cell.sel .cal-d.sun,
+  html[data-tab="calendar"] .cal-app[data-cal-theme="poster"] .cal-cell.sel .cal-d.sat,
+  html[data-tab="calendar"] .cal-app[data-cal-theme="poster"] .cal-cell.sel .cal-d.hol { width: 28px; min-width: 28px; height: 28px; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] { --cal-hdr: 66px; --cal-wk: 26px; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-mb-themed .ct-m { font-size: 38px; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-mb-themed .ct-y { font-size: 13px; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-weekdays span { font-size: 13px; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-top { height: 32px; min-height: 32px; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-d { width: 30px; min-width: 30px; height: 28px; font-size: 19px; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-cell.today .cal-d,
+  html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-cell.today .cal-d.sun,
+  html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-cell.today .cal-d.sat,
+  html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-cell.today .cal-d.hol { width: 30px; min-width: 30px; height: 28px; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-cell.sel .cal-d,
+  html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-cell.sel .cal-d.sun,
+  html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-cell.sel .cal-d.sat,
+  html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-cell.sel .cal-d.hol { width: 30px; min-width: 30px; height: 28px; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] { --cal-hdr: 64px; --cal-wk: 22px; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-month-btn { font-size: 20px; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-weekdays span { font-size: 10px; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-d { font-size: 14px; height: 26px; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-chip { font-size: 11px; }
+}
+
+/* ── 좁은 320px · 낮은 화면 — 테마별 헤더/숫자 축소(1줄 유지) ── */
+@media (max-width: 360px) {
+  html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .ct-lr { display: none; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-mb-themed .ct-m { font-size: 25px; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .ct-side .ct-y { font-size: 9.5px; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .ct-gj { font-size: 10.5px; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="poster"] .cal-mb-themed .ct-m { font-size: 27px; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="poster"] .cal-mb-themed .ct-y { font-size: 8px; letter-spacing: .2em; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-mb-themed .ct-m { font-size: 25px; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-month-btn { font-size: 13px; letter-spacing: .08em; }
+}
+@media (max-height: 700px) and (max-width: 699px) {
+  html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] { --cal-hdr: 50px; --cal-wk: 20px; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-mb-themed .ct-m { font-size: 25px; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .ct-lr { display: none; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-top { height: 22px; min-height: 22px; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-d { width: 20px; min-width: 20px; height: 20px; padding-top: 1px; font-size: 14px; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-cell.today .cal-d,
+  html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-cell.today .cal-d.sun,
+  html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-cell.today .cal-d.sat,
+  html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-cell.today .cal-d.hol { width: 20px; min-width: 20px; height: 20px; padding: 0; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-cell.sel .cal-d,
+  html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-cell.sel .cal-d.sun,
+  html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-cell.sel .cal-d.sat,
+  html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-cell.sel .cal-d.hol { width: 20px; min-width: 20px; height: 20px; padding: 0; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-lunar,
+  html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-term,
+  html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-lr .cal-top-more { font-size: 7.5px; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] { --cal-evh: 52px; --cal-ldh: 46px; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="poster"] { --cal-hdr: 52px; --cal-wk: 18px; --cal-evh: 46px; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="poster"] .cal-mb-themed .ct-m { font-size: 30px; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="poster"] .cal-top { height: 20px; min-height: 20px; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="poster"] .cal-d { width: 20px; min-width: 20px; height: 20px; font-size: 14px; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="poster"] .cal-cell.today .cal-d,
+  html[data-tab="calendar"] .cal-app[data-cal-theme="poster"] .cal-cell.today .cal-d.sun,
+  html[data-tab="calendar"] .cal-app[data-cal-theme="poster"] .cal-cell.today .cal-d.sat,
+  html[data-tab="calendar"] .cal-app[data-cal-theme="poster"] .cal-cell.today .cal-d.hol { width: 20px; min-width: 20px; height: 20px; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="poster"] .cal-cell.sel .cal-d,
+  html[data-tab="calendar"] .cal-app[data-cal-theme="poster"] .cal-cell.sel .cal-d.sun,
+  html[data-tab="calendar"] .cal-app[data-cal-theme="poster"] .cal-cell.sel .cal-d.sat,
+  html[data-tab="calendar"] .cal-app[data-cal-theme="poster"] .cal-cell.sel .cal-d.hol { width: 20px; min-width: 20px; height: 20px; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] { --cal-hdr: 50px; --cal-wk: 19px; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-mb-themed .ct-m { font-size: 25px; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-top { height: 22px; min-height: 22px; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-d { width: 21px; min-width: 21px; height: 20px; font-size: 13px; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-cell.today .cal-d,
+  html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-cell.today .cal-d.sun,
+  html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-cell.today .cal-d.sat,
+  html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-cell.today .cal-d.hol { width: 21px; min-width: 21px; height: 20px; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-cell.sel .cal-d,
+  html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-cell.sel .cal-d.sun,
+  html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-cell.sel .cal-d.sat,
+  html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-cell.sel .cal-d.hol { width: 21px; min-width: 21px; height: 20px; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] { --cal-hdr: 46px; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-month-btn { font-size: 14px; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-top { height: 19px; min-height: 19px; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-d { font-size: 11px; height: 18px; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-cell.today .cal-d,
+  html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-cell.today .cal-d.sun,
+  html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-cell.today .cal-d.sat,
+  html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-cell.today .cal-d.hol { height: 17px; line-height: 15px; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-cell.sel .cal-d,
+  html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-cell.sel .cal-d.sun,
+  html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-cell.sel .cal-d.sat,
+  html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-cell.sel .cal-d.hol { height: 17px; line-height: 15px; }
+}
+
+/* ── 옛날 벽걸이 헤더 — 393px·320px 에서 한 줄에 꽉 맞게 ── */
+@media (max-width: 420px) {
+  html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-hdr { padding-left: 9px; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-month-btn { gap: 2px; padding: 0 1px; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-mb-themed { gap: 4px; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-mb-themed .ct-m { font-size: 26px; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .ct-side .ct-y { font-size: 10px; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .ct-gj { font-size: 11.5px; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .ct-lr { font-size: 7.5px; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-today-pill span { padding: 0 5px; font-size: 10.5px; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-mode-btn span { padding: 0 7px; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-hdr .cal-icbtn,
+  html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-hdr .cal-icbtn.cal-addbtn { width: 40px; min-width: 40px; }
+}
+@media (max-width: 360px) {
+  html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-hdr { padding-left: 6px; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-mb-themed { gap: 3px; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-mb-themed .ct-m { font-size: 21px; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .ct-side .ct-y { font-size: 8.5px; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .ct-gj { font-size: 9.5px; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-today-pill span { padding: 0 4px; font-size: 10px; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-mode-btn span { padding: 0 5px; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-hdr .cal-icbtn,
+  html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-hdr .cal-icbtn.cal-addbtn { width: 36px; min-width: 36px; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-addbtn .cal-addcircle { width: 30px; height: 30px; }
+}
+
+/* ── 2) 설정 › 달력 테마 미니 프리뷰 카드 5종 ── */
+.set-cal-theme-card .cth-row { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 5px; }
+.cth-card { display: flex; flex-direction: column; align-items: stretch; gap: 4px; padding: 4px 4px 6px; border: 1px solid var(--line); border-radius: 10px; background: var(--ct-paper, var(--s1)); color: var(--ct-ink, var(--text)); text-align: center; min-width: 0; cursor: pointer; min-height: 44px; }
+.cth-card.active { outline: 2px solid var(--accent); outline-offset: 1px; border-color: var(--accent); }
+.cth-name { font-size: 10.5px; font-weight: 800; line-height: 1.2; color: var(--ct-ink, var(--text)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cth-prev { display: flex; flex-direction: column; gap: 2px; padding: 4px 3px 4px; border-radius: 5px; background: var(--ct-paper, var(--s2)); border: 1px solid var(--ct-grid, var(--s2)); min-height: 66px; overflow: hidden; text-align: left; }
+.cth-m { font-family: var(--ct-month-font, var(--font-pre)); font-size: 12px; font-weight: 700; line-height: 1.1; color: var(--ct-month, var(--text)); letter-spacing: -.02em; white-space: nowrap; }
+.cth-card[data-cal-theme="poster"] .cth-m { font-family: "MaruBuri", "Noto Serif KR", serif; font-size: 12.5px; letter-spacing: 0; }
+.cth-card[data-cal-theme="wall"] .cth-m { font-family: "MaruBuri", "Noto Serif KR", serif; }
+.cth-wd { display: grid; grid-template-columns: repeat(7, 1fr); font-family: var(--ct-wd-font, var(--font-pre)); font-size: 5.5px; line-height: 1; color: var(--ct-sub, var(--text-sub)); text-align: center; font-weight: 700; }
+.cth-wd span:nth-child(1) { color: var(--ct-sun, var(--danger-text)); }
+.cth-wd span:nth-child(7) { color: var(--ct-sat, var(--me)); }
+.cth-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 1px; margin-top: 1px; }
+.cth-grid i { display: block; height: 4px; border-radius: 1px; background: var(--ct-grid, var(--s2)); }
+.cth-grid i.on { background: var(--ct-mark, var(--accent)); opacity: .8; }
+.cth-card[data-cal-theme="wall"] .cth-grid i, .cth-card[data-cal-theme="poster"] .cth-grid i, .cth-card[data-cal-theme="monoha"] .cth-grid i { background: transparent; border: .5px solid var(--ct-grid, var(--s2)); }
+.cth-card[data-cal-theme="wall"] .cth-grid i.on, .cth-card[data-cal-theme="poster"] .cth-grid i.on, .cth-card[data-cal-theme="monoha"] .cth-grid i.on { background: var(--ct-mark, var(--accent)); border-color: var(--ct-mark, var(--accent)); }
+.cth-card[data-cal-theme="monoha"] .cth-prev { box-shadow: inset 0 0 0 1.5px var(--ct-line, var(--line)); border-color: transparent; }
+.cth-card[data-cal-theme="gallery"] .cth-prev { padding: 5px 4px 5px; border-color: transparent; }
+.cth-card[data-cal-theme="poster"] .cth-prev, .cth-card[data-cal-theme="monoha"] .cth-prev { border-radius: 0; }
+.cth-card[data-cal-theme="wall"] .cth-m { color: var(--ct-month); }
+.cth-card[data-cal-theme="gallery"] .cth-grid i { background: transparent; border-radius: 0; border-bottom: 1px solid var(--ct-grid, var(--s2)); height: 4.5px; }
+.cth-card[data-cal-theme="gallery"] .cth-grid i.on { background: var(--ct-mark, var(--accent)); border-bottom-color: var(--ct-mark, var(--accent)); }
+.cth-desc { min-height: 2.7em; line-height: 1.35; }
+
+/* ── 3) 전 탭 빈 상태·안내 문구 — word-break: keep-all; overflow-wrap: break-word (고아 줄바꿈 방지) ── */
+.empty, .empty *, .rec-baby-empty, .rec-foot, .rec-meta-guide, .cal-empty, .cal-empty-state, .notice, .import-hint,
+.tiny.muted, .small.muted, .muted, .empty-state, .card .tiny, .card .small, .sheet-body .tiny, .sheet-body .small,
+.rec-new-note, .rec-bg-src, .rec-bg-note, .cth-desc, .import-hint { word-break: keep-all; overflow-wrap: break-word; text-wrap: balance; }
+
+/* ── 4) 기록장 카테고리 칩 — 393px 에서 전체 | 게임 | 영화 | 드라마 | 애니메이션 | 책 | 공연 7개 한 줄 ── */
+@media (max-width: 480px) {
+  .rec-kinds { gap: 4px; }
+  .rec-kinds .chip { padding: 0 8px; font-size: 12.5px; letter-spacing: -.02em; min-height: 36px; }
+}
+@media (max-width: 360px) {
+  .rec-kinds { gap: 3px; }
+  .rec-kinds .chip { padding: 0 6px; font-size: 12px; }
+}
+
+/* ── 5) 달력 하단 시트 손잡이 — 실시간 따라오기(data-panel="drag") · 감속 안착(peek-anim) ── */
+html[data-tab="calendar"] .cal-app[data-panel="drag"] .cal-pager { height: auto; flex: none; display: flex; flex-direction: column; min-height: 0; transition: none; }
+html[data-tab="calendar"] .cal-app[data-panel="drag"] .cal-track { flex: 1 1 auto; min-height: 0; height: 100%; }
+html[data-tab="calendar"] .cal-app[data-panel="drag"] .cal-slot.slot-cur { height: 100%; }
+html[data-tab="calendar"] .cal-app[data-panel="drag"] .cal-grid { flex: 1 1 auto; min-height: 0; grid-auto-rows: 1fr; }
+html[data-tab="calendar"] .cal-app[data-panel="drag"] .cal-grid .cal-cell { height: auto; min-height: 0; }
+html[data-tab="calendar"] .cal-app[data-panel="drag"][data-mode="ledger"] .cal-grid .cal-cell { height: auto; }
+html[data-tab="calendar"] .cal-app[data-panel="drag"] .cal-panel { flex: 0 0 auto; min-height: 0; overflow: hidden; }
+html[data-tab="calendar"] .cal-app[data-panel="drag"] .cal-grab { cursor: grabbing; }
+html[data-tab="calendar"] .cal-app.peek-anim .cal-pager,
+html[data-tab="calendar"] .cal-app.peek-anim .cal-panel { transition: height 320ms cubic-bezier(0.22, 1, 0.36, 1) !important; }
+html[data-tab="calendar"] .cal-app.peek-dragging .cal-pager,
+html[data-tab="calendar"] .cal-app.peek-dragging .cal-panel { transition: none !important; }
+@media (prefers-reduced-motion: reduce) {
+  html[data-tab="calendar"] .cal-app.peek-anim .cal-pager,
+  html[data-tab="calendar"] .cal-app.peek-anim .cal-panel { transition: none !important; }
+}
+
+/* ── 6) 폴드 8 펼친 화면(≥700px) 세로 — 화면 폭을 꽉 채우고 칸을 키워 최대 5줄 · 달력 3 : 상세 2 ── */
+@media (min-width: 700px) {
+  html[data-tab="calendar"] .cal-hdr { padding: 0 16px 0 20px; }
+  html[data-tab="calendar"] .cal-month-btn { font-size: 22px; }
+  html[data-tab="calendar"] .cal-weekdays { height: 22px; }
+  html[data-tab="calendar"] .cal-weekdays span { font-size: 12px; line-height: 22px; }
+  html[data-tab="calendar"] .cal-app[data-panel="full"] .cal-pager { flex: 4 1 0; min-height: 0; display: flex; flex-direction: column; }
+  html[data-tab="calendar"] .cal-app[data-panel="full"] .cal-track { flex: 1 1 auto; min-height: 0; height: 100%; }
+  html[data-tab="calendar"] .cal-app[data-panel="full"] .cal-slot { height: 100%; }
+  html[data-tab="calendar"] .cal-app[data-panel="full"] .cal-grid { flex: 1 1 auto; min-height: 0; grid-auto-rows: 1fr; }
+  html[data-tab="calendar"] .cal-app[data-panel="full"] .cal-grid .cal-cell { height: auto; min-height: 0; padding: 4px 4px 3px; }
+  html[data-tab="calendar"] .cal-app[data-panel="full"][data-mode="ledger"] .cal-grid .cal-cell { height: auto; }
+  html[data-tab="calendar"] .cal-app[data-panel="full"] .cal-panel { flex: 1 1 0; min-height: 150px; }
+  html[data-tab="calendar"] .cal-top { height: 24px; min-height: 24px; }
+  html[data-tab="calendar"] .cal-d { width: 24px; min-width: 24px; height: 24px; font-size: 12px; }
+  html[data-tab="calendar"] .cal-cell.today .cal-d,
+  html[data-tab="calendar"] .cal-cell.sel .cal-d,
+  html[data-tab="calendar"] .cal-cell.today .cal-d.sun, html[data-tab="calendar"] .cal-cell.today .cal-d.sat, html[data-tab="calendar"] .cal-cell.today .cal-d.hol,
+  html[data-tab="calendar"] .cal-cell.out.today .cal-d,
+  html[data-tab="calendar"] .cal-cell.sel .cal-d.sun, html[data-tab="calendar"] .cal-cell.sel .cal-d.sat, html[data-tab="calendar"] .cal-cell.sel .cal-d.hol { width: 24px; min-width: 24px; height: 24px; }
+  html[data-tab="calendar"] .cal-top-more { line-height: 24px; font-size: 11px; }
+  html[data-tab="calendar"] .cal-chip, html[data-tab="calendar"] .cal-bar { height: 14px; line-height: 14px; font-size: 10.5px; letter-spacing: -.02em; }
+  html[data-tab="calendar"] .cal-chip { padding: 0 3px; }
+  html[data-tab="calendar"] .cal-bar { padding: 0 4px; }
+  html[data-tab="calendar"] .cal-amt { font-size: 10.5px; line-height: 13px; }
+  html[data-tab="calendar"] .cal-pdate { font-size: 20px; }
+  html[data-tab="calendar"] .cal-panel:not(.is-peek) { min-height: 150px; }
+}
+
+/* ── 7) 폴드 8 펼친 화면 가로 · PC 와이드 — 왼쪽 넓은 달력 + 오른쪽 선택일 상세 2단 스플릿 ── */
+@media (min-width: 700px) and (orientation: landscape) {
+  html[data-tab="calendar"] .cal-app { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(300px, .9fr); grid-template-rows: auto auto minmax(0, 1fr); grid-template-areas: "hdr hdr" "sum panel" "pager panel"; column-gap: 0; }
+  html[data-tab="calendar"] .cal-hdr { grid-area: hdr; }
+  html[data-tab="calendar"] .summary-bar { grid-area: sum; }
+  html[data-tab="calendar"] .cal-app[data-panel="full"] .cal-pager,
+  html[data-tab="calendar"] .cal-app[data-panel="peek"] .cal-pager { grid-area: pager; height: auto !important; flex: none; display: flex; flex-direction: column; min-height: 0; align-self: stretch; }
+  html[data-tab="calendar"] .cal-pager .cal-track { flex: 1 1 auto; min-height: 0; height: 100%; }
+  html[data-tab="calendar"] .cal-pager .cal-slot { height: 100%; }
+  html[data-tab="calendar"] .cal-pager .cal-grid { flex: 1 1 auto; min-height: 0; grid-auto-rows: 1fr; }
+  html[data-tab="calendar"] .cal-pager .cal-grid .cal-cell { height: auto; min-height: 0; padding: 4px 4px 3px; }
+  html[data-tab="calendar"] .cal-app[data-panel="full"] .cal-panel { grid-area: panel; flex: none; min-height: 0; margin: 0; border-top: 0; border-left: 1px solid var(--line); border-radius: 0; }
+  html[data-tab="calendar"] .cal-app[data-panel="peek"] .cal-panel { grid-area: panel; align-self: start; min-height: 54px; margin: 0; border-top: 0; border-left: 1px solid var(--line); border-radius: 0; }
+  html[data-tab="calendar"] .cal-app[data-panel="drag"] .cal-pager { grid-area: pager; }
+  html[data-tab="calendar"] .cal-app[data-panel="drag"] .cal-panel { grid-area: panel; align-self: start; margin: 0; border-top: 0; border-left: 1px solid var(--line); border-radius: 0; }
+  html[data-tab="calendar"] .cal-app[data-panel="peek"] .cal-panel.is-peek { padding-top: 10px; }
+  /* v1.2.34: 가로 2단 스플릿에서는 세로 드래그가 없으니 손잡이 막대를 숨긴다(상세는 항상 펼침) */
+  html[data-tab="calendar"] .cal-panel .cal-grab { display: none; }
+}
+
+/* 좁은 320px — 갤러리 테마 헤더 여백·월 글자 축소(헤더 1줄 유지) */
+@media (max-width: 360px) {
+  html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-hdr { padding: 0 2px 0 8px; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-month-btn { font-size: 15px; letter-spacing: 0; }
+}

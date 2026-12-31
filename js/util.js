@@ -1,6 +1,91 @@
 // 공통 유틸 — 날짜(KST 기준), 금액 포맷, DOM/파일 도우미
 import { iconSvg } from './icons.js';
-export const APP_VERSION = '1.2.33';
+export const APP_VERSION = '1.2.34';
+
+// v1.2.34 달력 테마 5종 — 기본(깔끔 모던) · 옛날 벽걸이(한자 요일) · 에디토리얼 포스터(JAN./DEC.) · 모노하 레트로(2도 인쇄) · 미니멀 갤러리
+export const CAL_THEME_IDS = ['default', 'wall', 'poster', 'monoha', 'gallery'];
+export const CAL_THEME_META = [
+  { id: 'default', name: '기본', desc: '깔끔한 모던 — 흰 바탕 · 선 없는 그리드 · Pretendard' },
+  { id: 'wall', name: '옛날 벽걸이', desc: '농협 옛날 달력 — 丙午年 붉은 12月 · 한자 요일 · 음력·24절기 · Noto Serif KR' },
+  { id: 'poster', name: '에디토리얼', desc: '전시 포스터 — 큰 딥 레드 DEC. · Playfair Display · 정사각 박스 격자' },
+  { id: 'monoha', name: '모노하', desc: '2도 리소그래프 — 코발트 프레임·코랄 스탬프 · Space Mono · IBM Plex Sans KR' },
+  { id: 'gallery', name: '갤러리', desc: '아트북 도록 — 쿨 화이트 · 격자선 없는 부양 그리드 · 얇은 Inter · 세이지 1색' },
+];
+export function normalizeCalTheme(v) { return CAL_THEME_IDS.includes(v) ? v : 'default'; }
+
+// ── v1.2.34 옛날 벽걸이 달력 — 연도 간지(丙午年) · 24절기 · 음력(Intl 중국력) ──
+const GANJI_STEMS = ['甲', '乙', '丙', '丁', '戊', '己', '庚', '辛', '壬', '癸'];
+const GANJI_BRANCHES = ['子', '丑', '寅', '卯', '辰', '巳', '午', '未', '申', '酉', '戌', '亥'];
+export function ganjiYear(y) {
+  const n = ((Number(y) - 4) % 60 + 60) % 60;
+  return GANJI_STEMS[n % 10] + GANJI_BRANCHES[n % 12];
+}
+// 한국천문연구원 달력자료(2026·2027년, KST) 24절기 날짜 — 벽걸이 테마에서만 표시
+// 2026: https://astro.kasi.re.kr/life/post/calendarData?search_year=2026 · 2027: ?search_year=2027
+export const SOLAR_TERMS = {
+  '2026-01-05': '소한', '2026-01-20': '대한', '2026-02-04': '입춘', '2026-02-19': '우수', '2026-03-05': '경칩', '2026-03-20': '춘분',
+  '2026-04-05': '청명', '2026-04-20': '곡우', '2026-05-05': '입하', '2026-05-21': '소만', '2026-06-06': '망종', '2026-06-21': '하지',
+  '2026-07-07': '소서', '2026-07-23': '대서', '2026-08-07': '입추', '2026-08-23': '처서', '2026-09-07': '백로', '2026-09-23': '추분',
+  '2026-10-08': '한로', '2026-10-23': '상강', '2026-11-07': '입동', '2026-11-22': '소설', '2026-12-07': '대설', '2026-12-22': '동지',
+  '2027-01-05': '소한', '2027-01-20': '대한', '2027-02-04': '입춘', '2027-02-19': '우수', '2027-03-06': '경칩', '2027-03-21': '춘분',
+  '2027-04-05': '청명', '2027-04-20': '곡우', '2027-05-06': '입하', '2027-05-21': '소만', '2027-06-06': '망종', '2027-06-21': '하지',
+  '2027-07-07': '소서', '2027-07-23': '대서', '2027-08-08': '입추', '2027-08-23': '처서', '2027-09-08': '백로', '2027-09-23': '추분',
+  '2027-10-08': '한로', '2027-10-24': '상강', '2027-11-08': '입동', '2027-11-22': '소설', '2027-12-07': '대설', '2027-12-22': '동지',
+};
+export function solarTerm(dateStr) { return SOLAR_TERMS[dateStr] || ''; }
+// 한국천문연구원 달력자료(2026·2027년) 음력 월 시작일(양력) — Intl 중국력은 2026-10-10 을 음력 9.1 로 보지만
+//  한국 음력(KASI)은 2026-10-11 이 음력 9.1 이다(합삭 시각·기준 시간대 차이). 표 범위 안에서는 KASI 값을 쓴다.
+export const KASI_LUNAR_MONTHS = [
+  ['2025-12-20', 11], ['2026-01-19', 12], ['2026-02-17', 1], ['2026-03-19', 2], ['2026-04-17', 3], ['2026-05-17', 4],
+  ['2026-06-15', 5], ['2026-07-14', 6], ['2026-08-13', 7], ['2026-09-11', 8], ['2026-10-11', 9], ['2026-11-09', 10],
+  ['2026-12-09', 11], ['2027-01-08', 12], ['2027-02-07', 1], ['2027-03-08', 2], ['2027-04-07', 3], ['2027-05-06', 4],
+  ['2027-06-05', 5], ['2027-07-04', 6], ['2027-08-02', 7], ['2027-09-01', 8], ['2027-09-30', 9], ['2027-10-29', 10],
+  ['2027-11-28', 11], ['2027-12-28', 12],
+];
+export function kasiLunar(dateStr) {
+  const a = KASI_LUNAR_MONTHS[0][0], z = KASI_LUNAR_MONTHS[KASI_LUNAR_MONTHS.length - 1][0];
+  if (dateStr < a || dateStr > z) return null;
+  let hit = null;
+  for (const [d0, m] of KASI_LUNAR_MONTHS) { if (d0 <= dateStr) hit = [d0, m]; else break; }
+  if (!hit) return null;
+  const d = diffDays(hit[0], dateStr) + 1;
+  return { m: hit[1], d, leap: false };
+}
+let lunarFmt;
+let lunarOk = true;
+const lunarCache = new Map();
+export function lunarDate(dateStr) {
+  if (!dateStr) return null;
+  if (lunarCache.has(dateStr)) return lunarCache.get(dateStr);
+  let out = null;
+  try {
+    const k = kasiLunar(dateStr); // v1.2.34: 2026~2027 한국천문연구원 음력 우선(Intl 중국력 1일 차이 보정)
+    if (k) {
+      const text = k.d === 1 ? '초하루' : k.d === 15 ? '보름' : `${k.m}.${k.d}`;
+      out = { m: k.m, d: k.d, leap: false, text, full: `음력 ${k.m}월 ${k.d}일` };
+    } else if (lunarOk) {
+      if (lunarFmt === undefined) {
+        try { lunarFmt = new Intl.DateTimeFormat('ko-KR-u-ca-chinese', { month: 'numeric', day: 'numeric', timeZone: 'Asia/Seoul' }); } catch (e) { lunarFmt = null; lunarOk = false; }
+      }
+      if (lunarFmt) {
+        const [yy, mm, dd] = String(dateStr).split('-').map(Number);
+        const dt = new Date(Date.UTC(yy, mm - 1, dd, 3)); // KST 정오 기준 — 시간대 영향 없음
+        let rawM = '', day = '';
+        lunarFmt.formatToParts(dt).forEach((p) => { if (p.type === 'month') rawM = p.value; else if (p.type === 'day') day = p.value; });
+        const leap = /윤/.test(rawM);
+        const m = parseInt(rawM.replace(/[^0-9]/g, ''), 10);
+        const d = parseInt(day, 10);
+        if (m >= 1 && d >= 1) {
+          const p = leap ? `윤${m}` : String(m);
+          const text = d === 1 ? (leap ? `윤${m}.1` : '초하루') : d === 15 ? (leap ? `윤${m}.15` : '보름') : `${p}.${d}`;
+          out = { m, d, leap, text, full: `음력 ${leap ? '윤' : ''}${m}월 ${d}일` };
+        }
+      }
+    }
+  } catch (e) { out = null; }
+  lunarCache.set(dateStr, out);
+  return out;
+}
 
 // ── 대칭 호칭 — 고정 '본인/아내' 없이 설정한 표시 이름을 모든 화면에서 사용 ──
 export const DEFAULT_MEMBER_NAMES = { me: 'A', wife: 'B', shared: '공동' };
