@@ -2,12 +2,13 @@
 //  · v1.2.26: 문화|일기 세그먼트 · 카테고리 5종 · 상태 4칩 · 작성자 필터 · content_key 작품 1+리뷰 N · 10초 기록 · 사진 자산(IndexedDB/Storage) · 30일 유예 · schema_version 2 가드
 //  · v1.2.27: 기록장 안 「목록 | 달력」 토글 — 격자선 없는 에디토리얼 문화 달력(기간 리본 게임·책·드라마 · 하루 포스터 영화·공연·뮤지컬 · 마루부리 월 제목 · 작성자 필터 연동 · 월 요약 · 선택한 날 카드)
 //  · v1.2.27: 넓은 화면(≥700px · 갤럭시 폴드 내부 디스플레이)에서 리뷰·일기 상세를 종이책 2쪽 스프레드로 — 왼쪽 표지·작품 메타·스크린샷 / 오른쪽 아이보리 종이 + 제목 마루부리 + 본문 오뮤 다예쁨체 + 책등 그림자 + 쪽 번호
+//  · v1.2.29: 새 일기는 🔒 나만 보기(private)가 기본 공개 범위(2026-12-31 사용자 지시 · 기존 일기는 저장된 공개 범위 유지 · 문화 리뷰 기본은 부부 공개 그대로) · 나만 보기 사진 메타(culture_private.assets) 저장 실패 롤백 보완
 import {
   esc, uid, todayKST, nowKST, textOrNull, memberName, dateInputHTML, timeInputHTML, currentMonthKST,
   isLikelyImageFile, processRecordPhoto, photoErrorMessage, photoErrorShort,
 } from './util.js';
 import { openSheet, closeSheet, toast, confirmSheet, resetSheetHistory } from './ui.js';
-import { putAsset, resolveAsset, deleteAssetBlob, tryUploadAsset, markAssetsDeleted } from './media-store.js';
+import { putAsset, getAsset, resolveAsset, deleteAssetBlob, tryUploadAsset, tryRemoveUploadedAsset, markAssetsDeleted } from './media-store.js';
 import { openLightbox } from './lightbox.js';
 import { searchMeta, candidateToMeta, fetchCoverDraft, META_SOURCE_LABEL } from './meta-fetch.js';
 
@@ -29,6 +30,35 @@ export function recNormTitle(t) { return String(t || '').toLowerCase().replace(/
 export function recManualKey(kind, title, year) {
   const n = recNormTitle(title);
   return n ? `manual:${kind}:${n}${year ? ':' + year : ''}` : null;
+}
+// ── v1.2.29 원격 표지 URL(cover.url · cover.thumb_url) ───────────────
+//  · 외부 이미지 URL 은 https:// 만 허용(그 외 스킴·따옴표·공백·꺾쇠 제외) · 렌더링 img 에 referrerpolicy="no-referrer" · 실패 시 카테고리 색 박스 fallback
+//  · 로컬 업로드 표지 { asset, thumb } 가 있으면 그걸 우선한다(원격은 url/thumb_url 만 있는 항목용)
+export function recHttpsUrl(u) {
+  const s = typeof u === 'string' ? u.trim() : '';
+  return /^https:\/\/[^\s"'<>]+$/i.test(s) ? s : '';
+}
+export function recCoverOf(cover) {
+  return !!(cover && typeof cover === 'object' && (cover.asset || cover.thumb || recHttpsUrl(cover.url) || recHttpsUrl(cover.thumb_url)));
+}
+// 목록 카드·달력 포스터용 작은 표지 (원격 thumb_url → url → 로컬 thumb)
+export function recCoverThumb(cover) {
+  if (!cover || typeof cover !== 'object') return '';
+  if (cover.thumb) return cover.thumb;
+  const t = recHttpsUrl(cover.thumb_url);
+  if (t) return t;
+  return recHttpsUrl(cover.url);
+}
+// 상세 히어로·책 표지·라이트박스용 큰 표지 (원격 url → 로컬 thumb)
+export function recCoverFull(cover) {
+  if (!cover || typeof cover !== 'object') return '';
+  const u = recHttpsUrl(cover.url);
+  if (u) return u;
+  return cover.thumb || '';
+}
+// 원격 표지 img 공통 속성 — 지연 로드 + 리퍼러 차단
+export function recImgAttrs(extra = '') {
+  return `loading="lazy" decoding="async" referrerpolicy="no-referrer" data-rec-img${extra ? ' ' + extra : ''}`;
 }
 function recKindShort(e) {
   if (!e) return '';
@@ -61,6 +91,37 @@ export function privBag(st) {
 export function readEntries(st) { return [...((st && st.culture_entries) || []), ...privBag(st).entries]; }
 export function readDiary(st) { return [...((st && st.culture_diary) || []), ...privBag(st).diary]; }
 export function recVisOf(e) { return e && e.visibility === 'private' ? 'private' : 'shared'; }
+// v1.2.29 (클로드 검수 반영) ── 「나만 보기」로 옮긴 ID 표시(id→1 맵) — 공유 문서에 ID만 남겨 상대 기기 병합으로 되살아나지 않게 한다
+export function privIds(st, kind) {
+  if (!st) return {};
+  if (!st.culture_private_ids || typeof st.culture_private_ids !== 'object') st.culture_private_ids = { entries: {}, diary: {} };
+  const m = st.culture_private_ids;
+  if (!m.entries || typeof m.entries !== 'object' || Array.isArray(m.entries)) m.entries = {};
+  if (!m.diary || typeof m.diary !== 'object' || Array.isArray(m.diary)) m.diary = {};
+  return kind === 'diary' ? m.diary : m.entries;
+}
+// v1.2.29 ── 이 기기 사용자의 작성자 슬롯('me' | 'wife'). 설정 › 기록장 이 기기 사용자에서 직접 고른 값만 쓴다(자동 추정 없음 · 고르기 전에는 나만 보기 불가)
+export function recSelfAuthor(st) {
+  const v = st && st.settings && st.settings.records_self;
+  return (v === 'me' || v === 'wife') ? v : null;
+}
+// 「나만 보기」 허용: 이 기기 사용자 이름으로 남긴 기록만. 기존에 이미 비공개였던 기록(같은 작성자)은 그대로 유지 허용
+export function recCanPrivate(st, author, existing) {
+  const self = recSelfAuthor(st);
+  if (self && author === self) return true;
+  if (existing && existing.visibility === 'private' && existing.author === author) return true;
+  return false;
+}
+function moveEntryAssets(st, entryId, toPrivate) {
+  // 공개↔비공개 전환 시 그 기록의 사진 메타(culture_assets ↔ culture_private.assets)를 함께 옮긴다(v1.2.29)
+  const shA = st.culture_assets || (st.culture_assets = []);
+  const pvA = privBag(st).assets;
+  const src = toPrivate ? shA : pvA, dst = toPrivate ? pvA : shA;
+  const moved = [];
+  for (let i = src.length - 1; i >= 0; i--) if (src[i] && src[i].entry_id === entryId) moved.push(src.splice(i, 1)[0]);
+  for (const a of moved) dst.push(a);
+  return moved;
+}
 function authorRank(e) { return e.author === 'wife' ? 1 : 0; }
 
 // ── v1.2.27 문화 달력 계산(순수 함수 — 테스트에서 직접 검증) ───────────────
@@ -271,8 +332,11 @@ export function openRecordsSheet(ctx, opts = {}) {
       sheet.addEventListener('change', onRecordsChange);
       sheet.addEventListener('input', onRecordsInput);
       activePaint = () => paint(sheet);
+      // v1.2.29: 원격 표지(img)가 실패하면 깨진 이미지 아이콘 대신 카테고리 색 박스로 fallback
+      sheet.addEventListener('error', onRecordsImgError, true);
       // v1.2.28: 연결된 본인 계정의 '나만 보기' 비공개 기록을 조용히 내려받는다(테이블 없으면 0 · 무영향)
-      import('./private-sync.js').then(m => m.pullPrivate(store().state, () => { try { store().save('private-pull'); repaint(); } catch (e) {} })).catch(() => {});
+      // v1.2.29: await 동안 동기화 적용(store.replace)으로 상태 객체가 바뀌어도 최신 상태에 병합하도록 getter 를 넘긴다
+      import('./private-sync.js').then(m => m.pullPrivate(() => store().state, () => { try { store().save('private-pull'); repaint(); } catch (e) {} })).catch(() => {});
       // v1.2.27: 폴드 접기↔펼치기(≥700px 경계)에 따라 모바일 상세 ↔ 책 펼침 뷰를 자동 전환
       try {
         if (!mqWide && window.matchMedia) {
@@ -285,6 +349,16 @@ export function openRecordsSheet(ctx, opts = {}) {
       paint(sheet);
     },
   });
+}
+
+// v1.2.29: 표지·포스터 img 로드 실패 → 컨테이너에 fallback 클래스(rec-cover-empty · rec-img-fail)
+function onRecordsImgError(ev) {
+  const img = ev.target;
+  if (!img || img.tagName !== 'IMG' || !img.hasAttribute || !img.hasAttribute('data-rec-img')) return;
+  const box = img.closest ? img.closest('[data-rec-fb]') : null;
+  if (!box) return;
+  if (box.classList.contains('rec-hero') || box.classList.contains('rec-book-cover')) box.classList.add('rec-img-fail');
+  else box.classList.add('rec-cover-empty');
 }
 
 function paint(sheet) {
@@ -351,7 +425,8 @@ function listHTML(st) {
 
 function cardHTML(g, st) {
   const latest = g.latest;
-  const cover = g.entries.map(e => e.cover).find(c => c && c.thumb) || null;
+  const cover = g.entries.map(e => e.cover).find(c => recCoverOf(c)) || null;
+  const coverSrc = cover ? recCoverThumb(cover) : '';
   const metaBits = [recKindShort(latest)];
   if (latest.meta && latest.meta.year) metaBits.push(String(latest.meta.year));
   if (latest.meta && latest.meta.creator) metaBits.push(latest.meta.creator);
@@ -363,7 +438,7 @@ function cardHTML(g, st) {
   const allPriv = g.entries.every(e => e.visibility === 'private');
   const visBadge = allPriv ? '<span class="badge tone-muted">🔒 나만 보기</span>' : '<span class="badge tone-shared">부부 공개</span>';
   return `<button type="button" class="card rec-card${allPriv ? ' rec-card-priv' : ''}" data-rec-open="${esc(g.key)}">
-    <span class="rec-cover ${cover ? '' : 'rec-cover-empty rec-k-' + esc(latest.kind || 'game')}">${cover ? `<img src="${esc(cover.thumb)}" alt="">` : `<span class="rec-cover-txt">${esc(recKindShort(latest))}</span>`}</span>
+    <span class="rec-cover rec-k-${esc(latest.kind || 'game')}${coverSrc ? '' : ' rec-cover-empty'}" data-rec-fb><span class="rec-cover-txt">${esc(recKindShort(latest))}</span>${coverSrc ? `<img src="${esc(coverSrc)}" alt="" ${recImgAttrs()}>` : ''}</span>
     <span class="rec-main">
       <span class="rec-head"><span class="rec-title">${esc(latest.title || '제목 없음')}</span>${latest.rating >= 0.5 ? `<span class="rec-rating">★ ${fmtRating(latest.rating)}</span>` : ''}</span>
       <span class="rec-meta">${esc(metaBits.join(' · '))}</span>
@@ -417,12 +492,12 @@ function calRibbonHTML(r, st) {
 }
 function calDayCellHTML(d, sel) {
   const p0 = d.posters[0] || null;
-  const thumb = p0 && p0.cover && p0.cover.thumb ? p0.cover.thumb : '';
+  const thumb = p0 && p0.cover ? recCoverThumb(p0.cover) : '';
   const pAuthors = p0 && p0.authors ? [...p0.authors] : [];
   const cls = `rec-cal-day${d.inMonth ? '' : ' out'}${d.isToday ? ' today' : ''}${sel === d.date ? ' sel' : ''}${p0 ? ' has-poster' : ''}`;
   return `<button type="button" class="${cls}" data-rec-cal-day="${d.date}"${d.inMonth ? '' : ' disabled aria-hidden="true"'} aria-label="${d.date}${d.posters.length ? ` · ${d.posters.length}편` : ''}"${sel === d.date ? ' aria-pressed="true"' : ''}>
     <span class="rec-cal-num">${d.n}</span>
-    ${p0 ? `<span class="rec-cal-poster">${thumb ? `<img src="${esc(thumb)}" alt="">` : `<span class="rec-cal-poster-ph rec-k-${esc(p0.kind || 'movie')}">${esc(recKindShort(p0))}</span>`}${d.posters.length > 1 ? `<span class="rec-cal-pn">+${d.posters.length - 1}</span>` : ''}${pAuthors.map(a => `<i class="rec-cal-pdot ${a === 'wife' ? 'wife' : 'me'}" aria-hidden="true"></i>`).join('')}</span>` : ''}
+    ${p0 ? `<span class="rec-cal-poster${thumb ? '' : ' rec-cover-empty'}" data-rec-fb><span class="rec-cal-poster-ph rec-k-${esc(p0.kind || 'movie')}">${esc(recKindShort(p0))}</span>${thumb ? `<img src="${esc(thumb)}" alt="" ${recImgAttrs()}>` : ''}${d.posters.length > 1 ? `<span class="rec-cal-pn">+${d.posters.length - 1}</span>` : ''}${pAuthors.map(a => `<i class="rec-cal-pdot ${a === 'wife' ? 'wife' : 'me'}" aria-hidden="true"></i>`).join('')}</span>` : ''}
   </button>`;
 }
 // 선택한 날에 걸린 항목(기간 리본이 그날을 덮거나, 하루형이 그날인 것)
@@ -454,12 +529,13 @@ function calendarHTML(st) {
   ].filter(Boolean).join('');
   const dayCards = dayGroups.map(g => {
     const e = g.latest;
-    const thumb = g.entries.map(x => x.cover).find(c => c && c.thumb) ? g.entries.map(x => x.cover).find(c => c && c.thumb).thumb : '';
+    const dc = g.entries.map(x => x.cover).find(c => recCoverOf(c)) || null;
+    const thumb = dc ? recCoverThumb(dc) : '';
     const dt = recEntryDateText(e);
     const priv = g.entries.some(x => x.visibility === 'private');
     const aBadges = g.entries.map(x => `<span class="badge tone-${x.author === 'wife' ? 'wife' : 'me'}">${esc(authorName(st, x.author))}${x.rating >= 0.5 ? ' ' + fmtRating(x.rating) : ''}</span>`).join('');
     return `<button type="button" class="card rec-cal-daycard" data-rec-open="${esc(g.key)}" data-rec-cal-open="${esc(e.id)}">
-      <span class="rec-cal-dayposter ${thumb ? '' : 'rec-cover-empty rec-k-' + esc(e.kind || 'movie')}">${thumb ? `<img src="${esc(thumb)}" alt="">` : `<span class="rec-cover-txt">${esc(recKindShort(e))}</span>`}</span>
+      <span class="rec-cal-dayposter rec-k-${esc(e.kind || 'movie')}${thumb ? '' : ' rec-cover-empty'}" data-rec-fb><span class="rec-cover-txt">${esc(recKindShort(e))}</span>${thumb ? `<img src="${esc(thumb)}" alt="" ${recImgAttrs()}>` : ''}</span>
       <span class="rec-main">
         <span class="rec-head"><span class="rec-title">${esc(e.title || '제목 없음')}</span>${e.rating >= 0.5 ? `<span class="rec-rating">★ ${fmtRating(e.rating)}</span>` : ''}</span>
         <span class="rec-meta">${esc([recKindShort(e), dt].filter(Boolean).join(' · '))}</span>
@@ -511,8 +587,8 @@ function detailHTML(st) {
   if (!g) return '<div class="empty">기록을 찾을 수 없어요</div>';
   if (isWideBook()) return bookDetailHTML(g, st);
   const latest = g.latest;
-  const cover = g.entries.map(e => e.cover).find(c => c && (c.thumb || c.asset)) || null;
-  const heroThumb = cover ? (cover.thumb || '') : '';
+  const cover = g.entries.map(e => e.cover).find(c => recCoverOf(c)) || null;
+  const heroThumb = cover ? recCoverFull(cover) : '';
   const metaBits = [recKindShort(latest)];
   if (latest.meta && latest.meta.year) metaBits.push(String(latest.meta.year));
   if (latest.meta && latest.meta.creator) metaBits.push(latest.meta.creator);
@@ -529,8 +605,8 @@ function detailHTML(st) {
       <span class="tiny muted grow rec-crumb">기록장 › ${esc(REC_KIND_LABEL[latest.kind] || '기록')}</span>
       <button type="button" class="btn soft sq" data-rec-edit="${esc(latest.id)}">수정</button>
     </div>
-    <div class="rec-hero ${heroThumb ? '' : 'rec-hero-empty rec-k-' + esc(latest.kind || 'game')}" data-rec-hero="${esc(latest.id)}" role="button" tabindex="0" aria-label="${esc(latest.title || '기록')} 표지 크게 보기">
-      ${cover ? `<img data-rec-hero-img data-asset="${esc(cover.asset || '')}" src="${esc(heroThumb)}" alt="${esc(latest.title || '')} 표지">` : ''}
+    <div class="rec-hero ${heroThumb ? '' : 'rec-hero-empty rec-k-' + esc(latest.kind || 'game')}" data-rec-fb data-rec-hero="${esc(latest.id)}" role="button" tabindex="0" aria-label="${esc(latest.title || '기록')} 표지 크게 보기">
+      ${heroThumb ? `<img data-rec-hero-img data-asset="${esc(cover.asset || '')}" src="${esc(heroThumb)}" alt="${esc(latest.title || '')} 표지" decoding="async" referrerpolicy="no-referrer" data-rec-img>` : ''}
       <span class="rec-hero-badge">${g.authors.size >= 2 ? '둘 다 봄 · ' : ''}리뷰 ${g.entries.length}</span>
       <div class="rec-hero-overlay">
         <div class="rec-hero-title">${esc(latest.title || '제목 없음')}</div>
@@ -577,8 +653,8 @@ function bookStatsText(g) {
 }
 function bookDetailHTML(g, st) {
   const latest = g.latest;
-  const cover = g.entries.map(e => e.cover).find(c => c && (c.thumb || c.asset)) || null;
-  const heroThumb = cover ? (cover.thumb || '') : '';
+  const cover = g.entries.map(e => e.cover).find(c => recCoverOf(c)) || null;
+  const heroThumb = cover ? recCoverFull(cover) : '';
   const infoBits = [];
   if (latest.meta && latest.meta.year) infoBits.push(String(latest.meta.year));
   if (latest.meta && latest.meta.creator) infoBits.push(latest.meta.creator);
@@ -608,8 +684,8 @@ function bookDetailHTML(g, st) {
     </div>
     <div class="rec-book" data-rec-book>
       <section class="rec-book-page rec-book-left" aria-label="표지와 작품 정보">
-        <div class="rec-book-cover ${heroThumb ? '' : 'rec-hero-empty rec-k-' + esc(latest.kind || 'game')}" data-rec-hero="${esc(latest.id)}" role="button" tabindex="0" aria-label="${esc(latest.title || '기록')} 표지 크게 보기">
-          ${cover ? `<img data-rec-hero-img data-asset="${esc(cover.asset || '')}" src="${esc(heroThumb)}" alt="${esc(latest.title || '')} 표지">` : ''}
+        <div class="rec-book-cover ${heroThumb ? '' : 'rec-hero-empty rec-k-' + esc(latest.kind || 'game')}" data-rec-fb data-rec-hero="${esc(latest.id)}" role="button" tabindex="0" aria-label="${esc(latest.title || '기록')} 표지 크게 보기">
+          ${heroThumb ? `<img data-rec-hero-img data-asset="${esc(cover.asset || '')}" src="${esc(heroThumb)}" alt="${esc(latest.title || '')} 표지" decoding="async" referrerpolicy="no-referrer" data-rec-img>` : ''}
           <span class="rec-hero-badge">${g.authors.size >= 2 ? '둘 다 봄 · ' : ''}리뷰 ${g.entries.length}</span>
           <div class="rec-hero-overlay"><div class="rec-hero-title">${esc(latest.title || '제목 없음')}</div><div class="rec-hero-meta">${esc(metaBits.join(' · '))}</div></div>
         </div>
@@ -704,10 +780,10 @@ function onRecordsInput() {}
 
 async function openEntryPhotos(entry, shotIdx) {
   const refs = [];
-  if (entry.cover && (entry.cover.asset || entry.cover.thumb)) refs.push({ ...entry.cover, kind: 'cover' });
+  if (entry.cover && recCoverOf(entry.cover)) refs.push({ ...entry.cover, kind: 'cover' });
   for (const s of (entry.shots || [])) refs.push({ ...s, kind: 'shot' });
   if (!refs.length) { toast('볼 사진이 없어요'); return; }
-  const hasCover = !!(entry.cover && (entry.cover.asset || entry.cover.thumb));
+  const hasCover = !!(entry.cover && recCoverOf(entry.cover));
   const start = shotIdx >= 0 ? Math.min(refs.length - 1, shotIdx + (hasCover ? 1 : 0)) : 0;
   const st = store().state;
   const heading = `${entry.title || '기록'} · ${authorName(st, entry.author)}`;
@@ -715,7 +791,7 @@ async function openEntryPhotos(entry, shotIdx) {
   for (const r of refs) {
     let full = null;
     if (r.asset) { try { full = await resolveAsset(st, r.asset); } catch (e) {} }
-    items.push({ kind: 'photo', src: full || r.thumb || '', title: entry.title || '', heading, alt: `${entry.title || ''} ${r.kind === 'cover' ? '표지' : '스크린샷'}` });
+    items.push({ kind: 'photo', src: full || recCoverFull(r) || r.thumb || '', title: entry.title || '', heading, alt: `${entry.title || ''} ${r.kind === 'cover' ? '표지' : '스크린샷'}` });
   }
   openLightbox({ kind: 'photo', heading, badge: '기록장', items, index: start });
 }
@@ -760,7 +836,7 @@ export function openRecordEditor(opts = {}) {
     kind: (src && src.kind) || (ui.kind !== 'all' ? ui.kind : 'game'),
     subtype: (src && src.subtype) || '공연',
     title: (src && src.title) || '',
-    author: opts.author || (st0.settings.records_author === 'me' || st0.settings.records_author === 'wife' ? st0.settings.records_author : null),
+    author: opts.author || (((st0.settings.records_self || st0.settings.records_author) === 'wife') ? 'wife' : (((st0.settings.records_self || st0.settings.records_author) === 'me') ? 'me' : null)),
     status: 'done', rating: 0, review: '', tags: [], started_at: (src && src.started_at) || today, finished_at: (src && src.finished_at) || null,
     watched_at: (src && src.watched_at) || today, watched_time: (src && src.watched_time) || null, venue: (src && src.venue) || null, progress_note: null, session_no: 1,
     content_key: (src && src.content_key) || null, meta: (src && src.meta) ? JSON.parse(JSON.stringify(src.meta)) : {},
@@ -773,7 +849,7 @@ export function openRecordEditor(opts = {}) {
   if (draft.visibility !== 'private') draft.visibility = 'shared'; // v1.2.28 나만 보기
 
   let coverDraft = null;            // 새로 고른 표지 { full, thumb, w, h }
-  let coverPreviewSrc = draft.cover && draft.cover.thumb ? draft.cover.thumb : '';
+  let coverPreviewSrc = draft.cover ? (draft.cover.thumb || recHttpsUrl(draft.cover.url)) : ''; // v1.2.29 로컬 표지 또는 원격 표지 URL
   let shotsDraft = draft.shots.map(s => ({ asset: s.asset || null, thumb: s.thumb || '', w: s.w || null, h: s.h || null })); // 새 항목은 pending:true + full
   let photoBusy = false;
 
@@ -792,7 +868,7 @@ export function openRecordEditor(opts = {}) {
       const renderMetaResults = (res, configured) => {
         const box = q('#rec-meta-res'); if (!box) return;
         if (!res.length) {
-          box.innerHTML = `<div class="tiny muted rec-meta-guide">${configured ? '찾은 후보가 없어요 — 제목을 직접 입력하고 ‘표지 사진’으로 올려 주세요.' : '검색 서버(Worker)나 API 키가 아직 없어요 — 제목을 직접 입력하고 ‘표지 사진’으로 올려 주세요. (meta_worker_url 또는 meta_tmdb_key·meta_kakao_key·meta_kopis_key)'}</div>`;
+          box.innerHTML = `<div class="tiny muted rec-meta-guide">${configured ? '찾은 후보가 없어요 — 제목을 직접 입력하고 ‘표지 사진’으로 올려 주세요.' : '검색 서버(Worker)나 API 키가 아직 없어요 — 제목을 직접 입력하고 ‘표지 사진’으로 올려 주세요. (게임·공연 meta_worker_url · 영화·드라마 meta_tmdb_key · 책 meta_kakao_key)'}</div>`;
           return;
         }
         box.innerHTML = res.map((c, i) => `<button type="button" class="card rec-meta-cand" data-rec-meta-pick="${i}"><span class="rec-meta-cand-t">${esc(c.title || '')}</span><span class="rec-meta-cand-m tiny muted">${esc([c.year, c.creator || c.genre, META_SOURCE_LABEL[c.source] || c.source].filter(Boolean).join(' · '))}</span></button>`).join('');
@@ -812,15 +888,25 @@ export function openRecordEditor(opts = {}) {
         draft.meta = Object.assign({}, draft.meta || {}, candidateToMeta(c));
         renderMetaChips();
         const box = q('#rec-meta-res'); if (box) box.innerHTML = `<div class="tiny muted rec-meta-guide">선택: ${esc(c.title || '')}${c.cover_url ? ' · 표지를 받아오는 중…' : c.local ? ' · 내 기록의 표지·정보를 채웠어요' : ' · 표지는 ‘표지 사진’으로 올려 주세요'}</div>`;
-        if (c.local && c.cover && c.cover.thumb) { coverDraft = null; coverPreviewSrc = c.cover.thumb; draft.cover = JSON.parse(JSON.stringify(c.cover)); renderCoverBox(); }
-        if (c.cover_url) {
+        // v1.2.29: 로컬 후보의 표지는 로컬 자산(thumb)이든 원격 URL(url/thumb_url)이든 그대로 붙인다
+        if (c.local && c.cover && recCoverOf(c.cover)) { coverDraft = null; coverPreviewSrc = recCoverFull(c.cover) || c.cover.thumb || ''; draft.cover = JSON.parse(JSON.stringify(c.cover)); renderCoverBox(); hideCoverSuggest(); }
+        if (c.cover_url && c.source === 'tmdb') {
+          // v1.2.29 (클로드 검수 반영): TMDB 약관(6개월 캐시 제한) 준수 — 포스터를 복사 저장하지 않고 원격 URL 로만 표시한다
+          const ru = recHttpsUrl(c.cover_url);
+          if (ru) { coverDraft = null; draft.cover = { url: ru, source: 'tmdb', ref: c.source_id || null }; coverPreviewSrc = ru; renderCoverBox(); hideCoverSuggest(); toast('표지·정보를 채웠어요'); }
+          else toast('표지를 받지 못했어요 — ‘표지 사진’으로 직접 올려 주세요');
+        } else if (c.cover_url) {
           photoBusy = true;
           try {
             const out = await fetchCoverDraft(c.cover_url, processRecordPhoto);
-            if (out) { coverDraft = out; coverPreviewSrc = out.full; renderCoverBox(); toast('표지·정보를 채웠어요'); }
-            else toast('표지를 받지 못했어요 — ‘표지 사진’으로 직접 올려 주세요');
+            if (out) { coverDraft = out; coverPreviewSrc = out.full; draft.cover = null; renderCoverBox(); hideCoverSuggest(); toast('표지·정보를 채웠어요'); }
+            else {
+              const ru = recHttpsUrl(c.cover_url);
+              if (ru) { coverDraft = null; draft.cover = { url: ru, source: c.source || null, ref: c.source_id || null }; coverPreviewSrc = ru; renderCoverBox(); hideCoverSuggest(); toast('표지·정보를 채웠어요'); }
+              else toast('표지를 받지 못했어요 — ‘표지 사진’으로 직접 올려 주세요');
+            }
           } finally { photoBusy = false; }
-        } else toast(c.local ? '표지·정보를 채웠어요' : '정보를 채웠어요 — 표지는 직접 올려 주세요');
+        } else if (!(c.local && c.cover && recCoverOf(c.cover))) toast(c.local ? '표지·정보를 채웠어요' : '정보를 채웠어요 — 표지는 직접 올려 주세요');
       };
       const paintAll = () => {
         sheetEl.querySelector('.sheet-body').innerHTML = editorHTML();
@@ -856,7 +942,8 @@ export function openRecordEditor(opts = {}) {
         <div class="field"><label for="rec-review">후기 <span class="tiny muted">(선택 · 한 줄이어도 좋아요)</span></label><textarea class="input" id="rec-review" rows="4" placeholder="좋았던 점·기억하고 싶은 장면">${esc(draft.review || '')}</textarea></div>
         <div class="field"><label>태그 <span class="tiny muted">(선택)</span></label><div class="chip-row rec-etags" role="group" aria-label="태그">${REC_TAGS.map(t => `<button type="button" class="chip${draft.tags.includes(t) ? ' active' : ''}" aria-pressed="${draft.tags.includes(t) ? 'true' : 'false'}" data-rec-etag="${esc(t)}">${esc(t)}</button>`).join('')}</div></div>
         <div class="field rec-cover-field">
-          <div class="rec-field-lbl">표지 사진 <span class="tiny muted">(선택 · 상세 상단에 크게 보여요)</span></div>
+          <div class="rec-field-lbl">표지 <span class="tiny muted">(선택 · 상세 상단에 크게 보여요 · 제목을 넣으면 표지를 찾아 드려요)</span></div>
+          <div id="rec-cover-suggest" class="rec-cover-suggest" aria-live="polite"></div>
           <div id="rec-cover-box"></div>
           <input type="file" id="rec-cover-file" accept="image/*" class="hidden">
         </div>
@@ -874,11 +961,12 @@ export function openRecordEditor(opts = {}) {
           <div class="tiny muted mt4">이 기기에서 고른 이름으로 저장돼요</div>
         </div>
         <div class="card tight rec-vis-box">
+          ${recSelfAuthor(store().state) ? '' : `<div class="row between wrap" style="gap:6px;margin-bottom:6px"><span class="small bold">이 기기를 쓰는 사람</span><div class="seg rec-self-edit" role="group" aria-label="이 기기를 쓰는 사람">${[['me', 'me'], ['wife', 'wife']].map(([k]) => `<button type="button" class="${draft.author === k ? 'active' : ''}" aria-pressed="${draft.author === k ? 'true' : 'false'}" data-rec-eself="${k}">${esc(authorName(store().state, k))}</button>`).join('')}</div></div>`}
           <div class="row between wrap" style="gap:6px">
             <span class="small bold">공개 범위</span>
             <div class="seg rec-vis-edit" role="group" aria-label="공개 범위">${[['shared', '부부 공개'], ['private', '🔒 나만 보기']].map(([k, l]) => `<button type="button" class="${draft.visibility === k ? 'active' : ''}" aria-pressed="${draft.visibility === k ? 'true' : 'false'}" data-rec-evis="${k}">${l}</button>`).join('')}</div>
           </div>
-          <div class="tiny muted mt4">🔒 나만 보기는 배우자 기기로 내려가지 않아요(내 기기에만 저장 · 내 백업에 포함)</div>
+          <div class="tiny muted mt4">🔒 나만 보기는 이 기기 사용자 이름으로 남긴 기록만 — 배우자 기기로는 내려가지 않아요(내 계정 동기화 시 내 기기끼리만 · 사진 원본은 이 기기에만 있고 백업 파일에는 빠져요)</div>
         </div>
       </div>`;
 
@@ -893,8 +981,70 @@ export function openRecordEditor(opts = {}) {
         const box = q('#rec-cover-box'); if (!box) return;
         const srcUrl = coverDraft ? coverDraft.full : coverPreviewSrc;
         box.innerHTML = srcUrl
-          ? `<div class="rec-cover-prev"><img src="${esc(srcUrl)}" alt="표지 미리보기"><div class="row" style="gap:6px"><button type="button" class="btn ghost sq" data-rec-cover-pick>표지 변경</button><button type="button" class="btn danger sq" data-rec-cover-remove>제거</button></div></div>`
+          ? `<div class="rec-cover-prev"><img src="${esc(srcUrl)}" alt="표지 미리보기" decoding="async" referrerpolicy="no-referrer" data-rec-img><div class="row" style="gap:6px"><button type="button" class="btn ghost sq" data-rec-cover-pick>표지 변경</button><button type="button" class="btn danger sq" data-rec-cover-remove>제거</button></div></div>`
           : `<button type="button" class="btn ghost block rec-pickbtn" data-rec-cover-pick>＋ 표지 사진 선택</button>`;
+      };
+      // ── v1.2.29 제목 입력 → 표지 자동 제안(디바운스 700ms · blur) ──
+      //   cover 가 비어 있을 때만 · API 키/Worker 가 없어도 searchMeta 가 조용히 빈 결과(오류 0) · 1순위 표지 후보를 원탭으로 적용
+      let coverSuggestTimer = 0;
+      let coverSuggestSeq = 0;
+      let coverSuggestCand = null;
+      let coverSuggestFor = '';
+      const hasCoverNow = () => !!(coverDraft || coverPreviewSrc || (draft.cover && recCoverOf(draft.cover)));
+      const hideCoverSuggest = () => {
+        coverSuggestSeq++;
+        coverSuggestCand = null;
+        coverSuggestFor = '';
+        const sb = q('#rec-cover-suggest'); if (sb) sb.innerHTML = '';
+      };
+      const renderCoverSuggest = (c, key) => {
+        const sb = q('#rec-cover-suggest'); if (!sb) return;
+        const src = c ? (c.cover && recCoverOf(c.cover) ? recCoverThumb(c.cover) : recHttpsUrl(c.cover_url)) : '';
+        if (!c || !src || hasCoverNow()) { sb.innerHTML = ''; coverSuggestFor = ''; return; }
+        coverSuggestFor = key || '';
+        sb.innerHTML = `<button type="button" class="rec-suggest" data-rec-cover-suggest-apply aria-label="표지 제안 적용 — ${esc(c.title || '')}"><img src="${esc(src)}" alt="" referrerpolicy="no-referrer" decoding="async" data-rec-img><span class="rec-suggest-tx"><span class="small bold">표지 제안 · ${esc(c.title || '')}</span><span class="tiny muted">${esc([c.year, c.creator || c.genre, META_SOURCE_LABEL[c.source] || c.source].filter(Boolean).join(' · '))}</span><span class="tiny rec-suggest-cta">눌러서 이 표지 붙이기</span></span></button>`;
+      };
+      const runAutoCover = async () => {
+        collect();
+        if (hasCoverNow() || photoBusy) { hideCoverSuggest(); return; }
+        const title = String(draft.title || '').trim();
+        if (title.length < 2) { hideCoverSuggest(); return; }
+        const key = `${draft.kind}|${title}`;
+        // 같은 제목으로 이미 제안을 보여 주고 있으면 다시 그리지 않는다(blur 직후 탭이 취소되지 않게)
+        if (coverSuggestFor === key && q('#rec-cover-suggest .rec-suggest')) return;
+        const seq = ++coverSuggestSeq;
+        try {
+          const out = await searchMeta(draft.kind, title, st0, { entries: readEntries(st0) });
+          if (seq !== coverSuggestSeq || hasCoverNow()) return;
+          const cand = (out.results || []).find(c => (c.cover && recCoverOf(c.cover)) || recHttpsUrl(c.cover_url)) || null;
+          coverSuggestCand = cand;
+          renderCoverSuggest(cand, key);
+        } catch (e) { /* 설정 없음 · 오프라인 · CORS — 조용히 무시 */ }
+      };
+      const scheduleAutoCover = () => {
+        clearTimeout(coverSuggestTimer);
+        coverSuggestTimer = setTimeout(() => { if (!hasCoverNow()) runAutoCover(); }, 700);
+      };
+      const applyCoverSuggest = async () => {
+        const c = coverSuggestCand; if (!c) return;
+        if (c.cover && recCoverOf(c.cover)) {
+          coverDraft = null;
+          coverPreviewSrc = recCoverFull(c.cover) || recCoverThumb(c.cover);
+          draft.cover = JSON.parse(JSON.stringify(c.cover));
+          renderCoverBox(); hideCoverSuggest(); toast('표지를 붙였어요');
+          return;
+        }
+        const url = recHttpsUrl(c.cover_url);
+        if (!url) return;
+        // v1.2.29 (클로드 검수 반영): TMDB 포스터는 약관상 복사 저장하지 않고 원격 URL 로만 붙인다(다른 출처는 기존처럼 640px WebP 사본)
+        if (c.source === 'tmdb') { coverDraft = null; draft.cover = { url, source: 'tmdb', ref: c.source_id || null }; coverPreviewSrc = url; renderCoverBox(); hideCoverSuggest(); toast('표지를 붙였어요'); return; }
+        photoBusy = true;
+        try {
+          const out = await fetchCoverDraft(url, processRecordPhoto);
+          if (out) { coverDraft = out; coverPreviewSrc = out.full; draft.cover = null; }
+          else { coverDraft = null; draft.cover = { url, source: c.source || null, ref: c.source_id || null }; coverPreviewSrc = url; }
+          renderCoverBox(); hideCoverSuggest(); toast('표지를 붙였어요');
+        } finally { photoBusy = false; }
       };
       const renderShotsBox = () => {
         const box = q('#rec-shots-box'); if (!box) return;
@@ -925,7 +1075,20 @@ export function openRecordEditor(opts = {}) {
       sheetEl.addEventListener('input', (e) => {
         if (e.target && e.target.id === 'rec-rating') { draft.rating = Number(e.target.value) || 0; paintRating(); return; }
         collect();
+        if (e.target && e.target.id === 'rec-title') { if (coverSuggestFor) hideCoverSuggest(); scheduleAutoCover(); }
       });
+      // v1.2.29: 제목 입력칸에서 포커스가 빠지면(blur) 표지가 비어 있을 때 바로 표지 후보를 찾는다
+      sheetEl.addEventListener('focusout', (e) => {
+        if (e.target && e.target.id === 'rec-title') { clearTimeout(coverSuggestTimer); if (!hasCoverNow() && !q('#rec-cover-suggest .rec-suggest')) runAutoCover(); }
+      });
+      // v1.2.29: 미리보기·제안 이미지 로드 실패 시 깨진 아이콘 대신 안내
+      sheetEl.addEventListener('error', (e) => {
+        const im = e.target;
+        if (!im || im.tagName !== 'IMG' || !im.hasAttribute || !im.hasAttribute('data-rec-img')) return;
+        if (im.closest && im.closest('.rec-suggest')) { hideCoverSuggest(); return; }
+        const pv = im.closest ? im.closest('.rec-cover-prev') : null;
+        if (pv) { im.style.display = 'none'; if (!pv.querySelector('.rec-cover-fail')) { const d = document.createElement('div'); d.className = 'tiny muted rec-cover-fail'; d.textContent = '미리보기를 불러오지 못했어요 — 다른 표지를 골라 주세요'; pv.insertBefore(d, pv.firstChild); } }
+      }, true);
       sheetEl.addEventListener('click', async (e) => {
         const t = e.target;
         if (!t || !t.closest) return;
@@ -942,6 +1105,7 @@ export function openRecordEditor(opts = {}) {
             const sub = q('.rec-esub'); if (sub) sub.hidden = k !== 'show';
             const db = q('#rec-date-box'); if (db) db.innerHTML = dateFieldsHTML(k, draft);
             const pg = q('#rec-progress'); if (pg) pg.placeholder = progressPlaceholder(k);
+            scheduleAutoCover();
           }
           return;
         }
@@ -965,15 +1129,35 @@ export function openRecordEditor(opts = {}) {
           return;
         }
         if (t.closest('[data-rec-rating-clear]')) { draft.rating = 0; paintRating(); return; }
+        const esf = t.closest('[data-rec-eself]');
+        if (esf) {
+          // v1.2.29 (클로드 3차 검수 반영): 편집창 안에서 '이 기기를 쓰는 사람'을 직접 고르게 한다(입력 중 내용 유지 · 공개 범위 안 바꿈)
+          collect();
+          const v = esf.dataset.recEself === 'wife' ? 'wife' : 'me';
+          const stt = store(); stt.state.settings.records_self = v;
+          if (!existing) draft.author = v;
+          try { stt.save('records-self'); } catch (e) {}
+          paintAll();
+          toast(`이 기기를 쓰는 사람: ${authorName(stt.state, v)}`);
+          return;
+        }
         const ea = t.closest('[data-rec-eauthor]');
         if (ea) {
           draft.author = ea.dataset.recEauthor === 'wife' ? 'wife' : 'me';
           sheetEl.querySelectorAll('[data-rec-eauthor]').forEach(b => { const on = b.dataset.recEauthor === draft.author; b.classList.toggle('active', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); });
+          // v1.2.29: 내 이름이 아닌 작성자로는 「나만 보기」를 유지할 수 없다 — 부부 공개로 되돌린다
+          if (draft.visibility === 'private' && !recCanPrivate(store().state, draft.author, existing)) {
+            draft.visibility = 'shared';
+            sheetEl.querySelectorAll('[data-rec-evis]').forEach(b => { const on = b.dataset.recEvis === 'shared'; b.classList.toggle('active', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); });
+            toast('다른 사람 이름으로는 나만 보기를 고를 수 없어요 — 부부 공개로 바꿨어요');
+          }
           return;
         }
         const evi = t.closest('[data-rec-evis]');
         if (evi) {
-          draft.visibility = evi.dataset.recEvis === 'private' ? 'private' : 'shared';
+          const want = evi.dataset.recEvis === 'private' ? 'private' : 'shared';
+          if (want === 'private' && !recCanPrivate(store().state, draft.author, existing)) { toast("이 기기를 쓰는 사람을 먼저 골라 주세요 — 이 기기 이름으로 남긴 기록만 나만 보기로 할 수 있어요"); return; }
+          draft.visibility = want;
           sheetEl.querySelectorAll('[data-rec-evis]').forEach(b => { const on = b.dataset.recEvis === draft.visibility; b.classList.toggle('active', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); });
           return;
         }
@@ -981,6 +1165,7 @@ export function openRecordEditor(opts = {}) {
         const mp = t.closest('[data-rec-meta-pick]'); if (mp) { applyMetaCandidate(Number(mp.dataset.recMetaPick)); return; }
         if (t.closest('[data-rec-cover-pick]')) { const inp = q('#rec-cover-file'); if (inp) inp.click(); return; }
         if (t.closest('[data-rec-cover-remove]')) { coverDraft = null; coverPreviewSrc = ''; draft.cover = null; renderCoverBox(); return; }
+        if (t.closest('[data-rec-cover-suggest-apply]')) { applyCoverSuggest(); return; }
         if (t.closest('[data-rec-shots-pick]')) { const inp = q('#rec-shots-file'); if (inp) inp.click(); return; }
         const sdel = t.closest('[data-rec-shot-del]');
         if (sdel) { shotsDraft.splice(Number(sdel.dataset.recShotDel), 1); renderShotsBox(); return; }
@@ -996,8 +1181,8 @@ export function openRecordEditor(opts = {}) {
                 privBag(st.state).entries = privBag(st.state).entries.filter(x => x.id !== draft.id);
                 markAssetsDeleted(st.state, [ex.cover && ex.cover.asset, ...((ex.shots || []).map(s => s.asset))].filter(Boolean));
                 st.save('records-del');
-                // v1.2.28: 비공개였던 기록이면 서버 culture_private 행도 지운다(안 지우면 다음 pull에서 되살아남)
-                if (ex.visibility === 'private') { try { import('./private-sync.js').then(m => m.pushPrivateItem('entry', ex.id, null, false)).catch(() => {}); } catch (e) {} }
+                // v1.2.29: 비공개였던 기록이면 서버 culture_private 에 삭제 표식(tombstone)을 남긴다 — 실패하면 대기열에 남겨 다음 pull 에서 재전송
+                if (ex.visibility === 'private') { try { import('./private-sync.js').then(m => m.deletePrivateItem(st, 'entry', ex.id)).catch(() => {}); } catch (e) {} }
               }
               ui.mode = 'list'; ui.detailKey = null;
               setTimeout(() => { resetSheetHistory(); openRecordsSheet(activeCtx, { keepView: true }); }, 40);
@@ -1015,7 +1200,7 @@ export function openRecordEditor(opts = {}) {
           photoBusy = true;
           try {
             const out = await processRecordPhoto(f, { maxDim: 640, quality: 0.78, thumbDim: 200, thumbQuality: 0.6 });
-            coverDraft = out; coverPreviewSrc = out.full; setPhotoErr(''); renderCoverBox();
+            coverDraft = out; coverPreviewSrc = out.full; setPhotoErr(''); renderCoverBox(); hideCoverSuggest();
           } catch (err) {
             setPhotoErr(photoErrorMessage(err)); toast('사진을 불러오지 못했어요 · ' + photoErrorShort(err));
           } finally { photoBusy = false; try { inp.value = ''; } catch (e0) {} }
@@ -1055,10 +1240,16 @@ export function openRecordEditor(opts = {}) {
           for (let i = sp.length - 1; i >= 0; i--) if (sp[i] && sp[i].id === entryId) sp.splice(i, 1);
           for (let i = pv.length - 1; i >= 0; i--) if (pv[i] && pv[i].id === entryId) pv.splice(i, 1);
           if (hadEntry && prevEntry) (prevEntry.visibility === 'private' ? pv : sp).push(prevEntry);
+          // v1.2.29: 비공개 ID 표시·옮긴 사진 메타도 저장 전 상태로 되돌린다
+          if (hadEntry && prevEntry) { const _m = privIds(st.state, 'entries'); if (prevEntry.visibility === 'private') _m[entryId] = 1; else delete _m[entryId]; moveEntryAssets(st.state, entryId, prevEntry.visibility === 'private'); }
+          else { delete privIds(st.state, 'entries')[entryId]; }
         }
         const addIds = new Set(addedAssets.map(a => a.id));
         st.state.culture_assets = (st.state.culture_assets || []).filter(a => !addIds.has(a.id));
-        for (const id of removedIds) { const a = (st.state.culture_assets || []).find(x => x.id === id); if (a) { a.deleted_at = null; a.purge_after = null; } }
+        // v1.2.29: 나만 보기 기록의 사진 메타(culture_private.assets)도 이번 저장에서 추가한 것만 되돌린다
+        const pvAssets = privBag(st.state).assets;
+        for (let i = pvAssets.length - 1; i >= 0; i--) if (pvAssets[i] && addIds.has(pvAssets[i].id)) pvAssets.splice(i, 1);
+        for (const id of removedIds) { const a = [...(st.state.culture_assets || []), ...privBag(st.state).assets].find(x => x && x.id === id); if (a) { a.deleted_at = null; a.purge_after = null; } }
         try { st.emit('revert'); } catch (e) {}
         for (const id of newAssetIds) { try { deleteAssetBlob(id); } catch (e) {} }
       }
@@ -1075,8 +1266,14 @@ export function openRecordEditor(opts = {}) {
         saving = true;
         const saveBtn = sheetEl ? sheetEl.querySelector('[data-rec-save]') : null;
         if (saveBtn) { saveBtn.disabled = true; saveBtn.classList.add('is-saving'); }
+        // v1.2.29 (클로드 2차 검수 반영): 이 기기 사용자(records_self)는 설정에서 직접 고른 값만 쓴다 — 「나만 보기」는 그 이름으로 남긴 기록만 허용
+        if (draft.visibility === 'private' && !recCanPrivate(st.state, draft.author === 'wife' ? 'wife' : 'me', existing)) {
+          toast("이 기기를 쓰는 사람을 먼저 골라 주세요 — 이 기기 이름으로 남긴 기록만 나만 보기로 저장할 수 있어요");
+          saving = false; if (saveBtn) { saveBtn.disabled = false; saveBtn.classList.remove('is-saving'); }
+          return;
+        }
         try {
-          let coverRef = draft.cover && draft.cover.asset ? { ...draft.cover } : null;
+          let coverRef = null;
           if (coverDraft) {
             const id = uid('ast');
             await putAsset(id, coverDraft.full, { w: coverDraft.w, h: coverDraft.h, kind: 'cover', entry_id: entryId });
@@ -1084,6 +1281,13 @@ export function openRecordEditor(opts = {}) {
             const meta = { id, entry_id: entryId, kind: 'cover', w: coverDraft.w, h: coverDraft.h, storage: 'idb', path: null, created_at: now, deleted_at: null, purge_after: null };
             addedAssets.push(meta); uploadJobs.push({ id, url: coverDraft.full });
             coverRef = { asset: id, thumb: coverDraft.thumb, w: coverDraft.w, h: coverDraft.h };
+          } else if (draft.cover && draft.cover.asset) {
+            coverRef = { ...draft.cover };
+          } else if (draft.cover && recHttpsUrl(draft.cover.url)) {
+            // v1.2.29: 원격 표지(https URL)는 그대로 보존한다 — 로컬 자산으로 다시 올리지 않는다
+            const cu = recHttpsUrl(draft.cover.url);
+            const ct = recHttpsUrl(draft.cover.thumb_url);
+            coverRef = { url: cu, ...(ct ? { thumb_url: ct } : {}), source: draft.cover.source || null, ref: draft.cover.ref || null };
           }
           const shotsRef = [];
           for (const s of shotsDraft) {
@@ -1124,6 +1328,11 @@ export function openRecordEditor(opts = {}) {
           // v1.2.28 공개↔비공개 전환: 반대 목록에서 같은 id 제거 후 대상 목록에 저장
           if (entry.visibility === 'private') { for (let i = sharedList.length - 1; i >= 0; i--) if (sharedList[i] && sharedList[i].id === entryId) sharedList.splice(i, 1); }
           else { for (let i = privList.length - 1; i >= 0; i--) if (privList[i] && privList[i].id === entryId) privList.splice(i, 1); }
+          // v1.2.29 (클로드 검수 반영): 「나만 보기」로 옮긴 ID 표시를 공유 문서에 남기고(병합 되살아남 방지), 이 기록의 사진 메타도 공유↔비공개 영역으로 함께 옮긴다
+          { const _m = privIds(st.state, 'entries'); if (entry.visibility === 'private') _m[entryId] = 1; else delete _m[entryId]; }
+          const movedAssets = moveEntryAssets(st.state, entryId, entry.visibility === 'private');
+          // 비공개→공개: 기기에만 있던 사진을 공유 Storage 로 올리도록 예약 · 공개→비공개: 남은 공유 Storage 원본은 저장 뒤 제거
+          if (entry.visibility === 'shared') for (const a of movedAssets) { if (a && !a.path) uploadJobs.push({ id: a.id, url: null }); }
           const curList = entry.visibility === 'private' ? privList : sharedList;
           if (existing) {
             const i = curList.findIndex(x => x.id === existing.id);
@@ -1149,16 +1358,22 @@ export function openRecordEditor(opts = {}) {
           closeSheet(); // 편집 시트만 닫고 기록장 상세로 돌아간다
           repaint();
           toast(existing ? '기록을 수정했어요' : '기록을 저장했어요');
-          try { import('./private-sync.js').then(m => m.pushPrivateItem('entry', entryId, entry, entry.visibility === 'private')).catch(() => {}); } catch (e) {}
+          // v1.2.29 (클로드 2차 검수 반영): 비공개이거나 직전에 비공개였을 때만 서버 비공개 행을 갱신/삭제 표식한다 — 공개 저장은 비공개 테이블을 건드리지 않는다
+          if (entry.visibility === 'private' || (prevEntry && prevEntry.visibility === 'private')) {
+            try { import('./private-sync.js').then(m => m.pushPrivateItem('entry', entryId, entry, entry.visibility === 'private')).catch(() => {}); } catch (e) {}
+          }
+          // v1.2.29: 공개→비공개로 옮긴 사진의 공유 Storage 원본 제거(실패하면 path 유지 — pullPrivate 에서 재시도)
+          if (entry.visibility === 'private') for (const a of movedAssets) { if (a && a.path) { tryRemoveUploadedAsset(a).then(ok => { if (ok) { try { st.save('media-unshare'); } catch (e) {} } }).catch(() => {}); } }
           // 저장 확정 뒤 백그라운드 업로드 — 성공했을 때만 storage:'supabase'+path를 기록(실패 시 idb 유지)
           for (const job of uploadJobs) {
-            tryUploadAsset(job.id, job.url).then(path => {
+            const send = (url) => { if (!url) return; tryUploadAsset(job.id, url).then(path => {
               if (!path) return;
               const a = (st.state.culture_assets || []).find(x => x.id === job.id);
               if (!a || a.deleted_at || a.path) return;
               a.storage = 'supabase'; a.path = path;
               try { st.save('media-upload'); } catch (e) {}
-            }).catch(() => {});
+            }).catch(() => {}); };
+            if (job.url) send(job.url); else getAsset(job.id).then(u => send(u)).catch(() => {});
           }
         } catch (err) {
           console.error('[rakhome] record save failed', err);
@@ -1180,10 +1395,12 @@ export function openDiaryEditor(diary) {
   const existing = diary || null;
   const today = todayKST();
   let draft = existing ? JSON.parse(JSON.stringify(existing)) : {
-    id: null, title: '', date: today, body: '', author: (st0.settings.records_author === 'me' || st0.settings.records_author === 'wife' ? st0.settings.records_author : null), photos: [], visibility: 'shared',
+    id: null, title: '', date: today, body: '', author: (((st0.settings.records_self || st0.settings.records_author) === 'wife') ? 'wife' : (((st0.settings.records_self || st0.settings.records_author) === 'me') ? 'me' : null)), photos: [], visibility: 'private',
   };
   if (!Array.isArray(draft.photos)) draft.photos = [];
-  if (draft.visibility !== 'private') draft.visibility = 'shared';
+  // v1.2.29: 새 일기는 🔒 나만 보기(private)가 기본(2026-12-31 사용자 지시) · 기존 일기를 수정할 때는 저장된 원래 공개 범위를 그대로 유지한다
+  if (existing) { if (draft.visibility !== 'private') draft.visibility = 'shared'; }
+  else if (draft.visibility !== 'shared') draft.visibility = 'private';
   let photosDraft = draft.photos.map(p => ({ asset: p.asset || null, thumb: p.thumb || '', w: p.w || null, h: p.h || null }));
   let photoBusy = false;
 
@@ -1212,11 +1429,12 @@ export function openDiaryEditor(diary) {
           <div class="tiny muted mt4">이 기기에서 고른 이름으로 저장돼요</div>
         </div>
         <div class="card tight rec-vis-box">
+          ${recSelfAuthor(store().state) ? '' : `<div class="row between wrap" style="gap:6px;margin-bottom:6px"><span class="small bold">이 기기를 쓰는 사람</span><div class="seg rec-self-edit" role="group" aria-label="이 기기를 쓰는 사람">${[['me', 'me'], ['wife', 'wife']].map(([k]) => `<button type="button" class="${draft.author === k ? 'active' : ''}" aria-pressed="${draft.author === k ? 'true' : 'false'}" data-rec-self="${k}">${esc(authorName(store().state, k))}</button>`).join('')}</div></div>`}
           <div class="row between wrap" style="gap:6px">
             <span class="small bold">공개 범위</span>
             <div class="seg rec-vis-edit" role="group" aria-label="공개 범위">${[['shared', '부부 공개'], ['private', '🔒 나만 보기']].map(([k, l]) => `<button type="button" class="${draft.visibility === k ? 'active' : ''}" aria-pressed="${draft.visibility === k ? 'true' : 'false'}" data-rec-devis="${k}">${l}</button>`).join('')}</div>
           </div>
-          <div class="tiny muted mt4">🔒 나만 보기는 배우자 기기로 내려가지 않아요(내 기기에만 저장 · 내 백업에 포함)</div>
+          <div class="tiny muted mt4">🔒 나만 보기는 이 기기 사용자 이름으로 남긴 기록만 — 배우자 기기로는 내려가지 않아요(내 계정 동기화 시 내 기기끼리만 · 사진 원본은 이 기기에만 있고 백업 파일에는 빠져요)</div>
         </div>
       </div>`;
       const renderShots = () => {
@@ -1238,10 +1456,36 @@ export function openDiaryEditor(diary) {
       sheetEl.addEventListener('click', async (e) => {
         const t = e.target; if (!t || !t.closest) return;
         if (t.closest('[data-rec-dcancel]')) { closeSheet(); return; }
+        const sf = t.closest('[data-rec-self]');
+        if (sf) {
+          // v1.2.29 (클로드 3차 검수 반영): 새 일기 편집창 안에서 '이 기기를 쓰는 사람'을 직접 고르게 한다(쓴 글 유지 · 나만 보기 기본 유지)
+          collect();
+          const v = sf.dataset.recSelf === 'wife' ? 'wife' : 'me';
+          const stt = store(); stt.state.settings.records_self = v;
+          if (!existing) draft.author = v;
+          try { stt.save('records-self'); } catch (e) {}
+          sheetEl.querySelector('.sheet-body').innerHTML = bodyHTML();
+          renderShots();
+          toast(`이 기기를 쓰는 사람: ${authorName(stt.state, v)}`);
+          return;
+        }
         const dvi = t.closest('[data-rec-devis]');
-        if (dvi) { draft.visibility = dvi.dataset.recDevis === 'private' ? 'private' : 'shared'; sheetEl.querySelectorAll('[data-rec-devis]').forEach(b => { const on = b.dataset.recDevis === draft.visibility; b.classList.toggle('active', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); }); return; }
+        if (dvi) {
+          const want = dvi.dataset.recDevis === 'private' ? 'private' : 'shared';
+          if (want === 'private' && !recCanPrivate(store().state, draft.author, existing)) { toast("이 기기를 쓰는 사람을 먼저 골라 주세요 — 이 기기 이름으로 남긴 기록만 나만 보기로 할 수 있어요"); return; }
+          draft.visibility = want; sheetEl.querySelectorAll('[data-rec-devis]').forEach(b => { const on = b.dataset.recDevis === draft.visibility; b.classList.toggle('active', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); }); return;
+        }
         const ea = t.closest('[data-rec-deauthor]');
-        if (ea) { draft.author = ea.dataset.recDeauthor === 'wife' ? 'wife' : 'me'; sheetEl.querySelectorAll('[data-rec-deauthor]').forEach(b => { const on = b.dataset.recDeauthor === draft.author; b.classList.toggle('active', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); }); return; }
+        if (ea) {
+          draft.author = ea.dataset.recDeauthor === 'wife' ? 'wife' : 'me';
+          sheetEl.querySelectorAll('[data-rec-deauthor]').forEach(b => { const on = b.dataset.recDeauthor === draft.author; b.classList.toggle('active', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); });
+          if (draft.visibility === 'private' && !recCanPrivate(store().state, draft.author, existing)) {
+            draft.visibility = 'shared';
+            sheetEl.querySelectorAll('[data-rec-devis]').forEach(b => { const on = b.dataset.recDevis === 'shared'; b.classList.toggle('active', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); });
+            toast('다른 사람 이름으로는 나만 보기를 고를 수 없어요 — 부부 공개로 바꿨어요');
+          }
+          return;
+        }
         if (t.closest('[data-rec-dphotos-pick]')) { const inp = q('#rec-dphotos-file'); if (inp) inp.click(); return; }
         const sd = t.closest('[data-rec-dshot-del]'); if (sd) { photosDraft.splice(Number(sd.dataset.recDshotDel), 1); renderShots(); return; }
         if (t.closest('[data-rec-dsave]')) { if (photoBusy) { toast('사진을 불러오는 중이에요'); return; } collect(); await save(); return; }
@@ -1256,8 +1500,8 @@ export function openDiaryEditor(diary) {
                 privBag(st.state).diary = privBag(st.state).diary.filter(x => x.id !== draft.id);
                 markAssetsDeleted(st.state, (ex.photos || []).map(p => p.asset).filter(Boolean));
                 st.save('diary-del');
-                // v1.2.28: 비공개였던 일기면 서버 culture_private 행도 지운다
-                if (ex.visibility === 'private') { try { import('./private-sync.js').then(m => m.pushPrivateItem('diary', ex.id, null, false)).catch(() => {}); } catch (e) {} }
+                // v1.2.29: 비공개였던 일기면 서버 culture_private 에 삭제 표식(tombstone)을 남긴다 — 실패하면 대기열에 남겨 다음 pull 에서 재전송
+                if (ex.visibility === 'private') { try { import('./private-sync.js').then(m => m.deletePrivateItem(st, 'diary', ex.id)).catch(() => {}); } catch (e) {} }
               }
               ui.mode = 'list'; ui.diaryId = null; ui.seg = 'diary';
               setTimeout(() => { resetSheetHistory(); openRecordsSheet(activeCtx, { keepView: true }); }, 40);
@@ -1293,10 +1537,16 @@ export function openDiaryEditor(diary) {
           for (let i = sp.length - 1; i >= 0; i--) if (sp[i] && sp[i].id === entryId) sp.splice(i, 1);
           for (let i = pv.length - 1; i >= 0; i--) if (pv[i] && pv[i].id === entryId) pv.splice(i, 1);
           if (hadEntry && prevEntry) (prevEntry.visibility === 'private' ? pv : sp).push(prevEntry);
+          // v1.2.29: 비공개 ID 표시·옮긴 사진 메타도 저장 전 상태로 되돌린다
+          if (hadEntry && prevEntry) { const _m = privIds(st.state, 'diary'); if (prevEntry.visibility === 'private') _m[entryId] = 1; else delete _m[entryId]; moveEntryAssets(st.state, entryId, prevEntry.visibility === 'private'); }
+          else { delete privIds(st.state, 'diary')[entryId]; }
         }
         const addIds = new Set(addedAssets.map(a => a.id));
         st.state.culture_assets = (st.state.culture_assets || []).filter(a => !addIds.has(a.id));
-        for (const id of removedIds) { const a = (st.state.culture_assets || []).find(x => x.id === id); if (a) { a.deleted_at = null; a.purge_after = null; } }
+        // v1.2.29: 나만 보기 일기의 사진 메타(culture_private.assets)도 이번 저장에서 추가한 것만 되돌린다
+        const pvAssets = privBag(st.state).assets;
+        for (let i = pvAssets.length - 1; i >= 0; i--) if (pvAssets[i] && addIds.has(pvAssets[i].id)) pvAssets.splice(i, 1);
+        for (const id of removedIds) { const a = [...(st.state.culture_assets || []), ...privBag(st.state).assets].find(x => x && x.id === id); if (a) { a.deleted_at = null; a.purge_after = null; } }
         try { st.emit('revert'); } catch (e) {}
         for (const id of newAssetIds) { try { deleteAssetBlob(id); } catch (e) {} }
       }
@@ -1312,6 +1562,12 @@ export function openDiaryEditor(diary) {
         saving = true;
         const saveBtn = sheetEl ? sheetEl.querySelector('[data-rec-dsave]') : null;
         if (saveBtn) { saveBtn.disabled = true; saveBtn.classList.add('is-saving'); }
+        // v1.2.29 (클로드 2차 검수 반영): 이 기기 사용자(records_self)는 설정에서 직접 고른 값만 쓴다 — 「나만 보기」는 그 이름으로 남긴 기록만 허용
+        if (draft.visibility === 'private' && !recCanPrivate(st.state, draft.author === 'wife' ? 'wife' : 'me', existing)) {
+          toast("이 기기를 쓰는 사람을 먼저 골라 주세요 — 이 기기 이름으로 남긴 기록만 나만 보기로 저장할 수 있어요");
+          saving = false; if (saveBtn) { saveBtn.disabled = false; saveBtn.classList.remove('is-saving'); }
+          return;
+        }
         try {
           const photosRef = [];
           for (const s of photosDraft) {
@@ -1336,6 +1592,11 @@ export function openDiaryEditor(diary) {
           prevEntry = cur ? JSON.parse(JSON.stringify(cur)) : null; hadEntry = !!cur;
           if (entry.visibility === 'private') { for (let i = sharedList.length - 1; i >= 0; i--) if (sharedList[i] && sharedList[i].id === entryId) sharedList.splice(i, 1); }
           else { for (let i = privList.length - 1; i >= 0; i--) if (privList[i] && privList[i].id === entryId) privList.splice(i, 1); }
+          // v1.2.29 (클로드 검수 반영): 「나만 보기」로 옮긴 ID 표시를 공유 문서에 남기고(병합 되살아남 방지), 이 일기의 사진 메타도 공유↔비공개 영역으로 함께 옮긴다
+          { const _m = privIds(st.state, 'diary'); if (entry.visibility === 'private') _m[entryId] = 1; else delete _m[entryId]; }
+          const movedAssets = moveEntryAssets(st.state, entryId, entry.visibility === 'private');
+          // 비공개→공개: 기기에만 있던 사진을 공유 Storage 로 올리도록 예약 · 공개→비공개: 남은 공유 Storage 원본은 저장 뒤 제거
+          if (entry.visibility === 'shared') for (const a of movedAssets) { if (a && !a.path) uploadJobs.push({ id: a.id, url: null }); }
           const curList = entry.visibility === 'private' ? privList : sharedList;
           if (existing) { const i = curList.findIndex(x => x.id === existing.id); if (i >= 0) curList[i] = entry; else curList.push(entry); }
           else curList.push(entry);
@@ -1354,15 +1615,21 @@ export function openDiaryEditor(diary) {
           closeSheet();
           repaint();
           toast(existing ? '일기를 수정했어요' : '일기를 저장했어요');
-          try { import('./private-sync.js').then(m => m.pushPrivateItem('diary', entryId, entry, entry.visibility === 'private')).catch(() => {}); } catch (e) {}
+          // v1.2.29 (클로드 2차 검수 반영): 비공개이거나 직전에 비공개였을 때만 서버 비공개 행을 갱신/삭제 표식한다
+          if (entry.visibility === 'private' || (prevEntry && prevEntry.visibility === 'private')) {
+            try { import('./private-sync.js').then(m => m.pushPrivateItem('diary', entryId, entry, entry.visibility === 'private')).catch(() => {}); } catch (e) {}
+          }
+          // v1.2.29: 공개→비공개로 옮긴 사진의 공유 Storage 원본 제거(실패하면 path 유지 — pullPrivate 에서 재시도)
+          if (entry.visibility === 'private') for (const a of movedAssets) { if (a && a.path) { tryRemoveUploadedAsset(a).then(ok => { if (ok) { try { st.save('media-unshare'); } catch (e) {} } }).catch(() => {}); } }
           for (const job of uploadJobs) {
-            tryUploadAsset(job.id, job.url).then(path => {
+            const send = (url) => { if (!url) return; tryUploadAsset(job.id, url).then(path => {
               if (!path) return;
               const a = (st.state.culture_assets || []).find(x => x.id === job.id);
               if (!a || a.deleted_at || a.path) return;
               a.storage = 'supabase'; a.path = path;
               try { st.save('media-upload'); } catch (e) {}
-            }).catch(() => {});
+            }).catch(() => {}); };
+            if (job.url) send(job.url); else getAsset(job.id).then(u => send(u)).catch(() => {});
           }
         } catch (err) {
           console.error('[rakhome] diary save failed', err);

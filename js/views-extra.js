@@ -1003,6 +1003,24 @@ export function openSettingsSheet(ctx) {
         </div>
       </div>
 
+      <div class="card set-card" id="set-records-card">
+        <div class="set-title">기록장 이 기기 사용자</div>
+        <div class="tiny muted">이 기기에서 기록장을 쓰는 사람이에요. 🔒 나만 보기는 이 이름으로 남긴 기록만 고를 수 있어요(기기마다 1회 선택 · 동기화 안 함).</div>
+        <div class="seg" role="group" aria-label="기록장 이 기기 사용자">
+          <button type="button" class="${s.records_self === 'me' ? 'active' : ''}" aria-pressed="${s.records_self === 'me' ? 'true' : 'false'}" data-set-records-self="me">${esc(memberName(p, 'me'))}</button>
+          <button type="button" class="${s.records_self === 'wife' ? 'active' : ''}" aria-pressed="${s.records_self === 'wife' ? 'true' : 'false'}" data-set-records-self="wife">${esc(memberName(p, 'wife'))}</button>
+        </div>
+      </div>
+
+      <div class="card set-card" id="set-meta-card">
+        <div class="set-title">기록장 표지·정보 검색</div>
+        <div class="tiny muted">제목으로 표지·연도·제작사를 찾을 때 쓰는 설정이에요. 이 기기에만 저장돼요(동기화 안 함).</div>
+        <div class="field"><label for="set-meta-worker">Worker 주소 <span class="tiny muted">(게임 Steam · 공연 KOPIS)</span></label><input class="input" id="set-meta-worker" value="${esc(s.meta_worker_url || '')}" placeholder="https://example.workers.dev" autocomplete="off"></div>
+        <div class="field"><label for="set-meta-tmdb">TMDB API 키 <span class="tiny muted">(영화 · 드라마)</span></label><input class="input" id="set-meta-tmdb" type="password" value="${esc(s.meta_tmdb_key || '')}" placeholder="TMDB v4 Read Access Token" autocomplete="off"></div>
+        <div class="field"><label for="set-meta-kakao">카카오 REST API 키 <span class="tiny muted">(책)</span></label><input class="input" id="set-meta-kakao" type="password" value="${esc(s.meta_kakao_key || '')}" placeholder="Kakao REST API 키" autocomplete="off"></div>
+        <div class="row" style="justify-content:flex-end"><button class="btn soft sq" type="button" data-set-save-meta>저장</button></div>
+      </div>
+
       <div class="card set-card" id="set-backup-card">
         <div class="set-title">백업 · 불러오기</div>
         <label class="row small bold" style="gap:6px;min-height:44px"><input type="checkbox" id="set-include-sensitive" ${includeSensitive ? 'checked' : ''} style="width:20px;height:20px"> 비공개 메모 포함해서 내보내기</label>
@@ -1110,6 +1128,21 @@ export function openSettingsSheet(ctx) {
           const perm = notifyPermissionStatus();
           if (perm !== 'granted') { toast(notifyStatusText(perm)); return; }
           if (sendTestNotification()) toast('테스트 알림을 보냈어요'); else toast('알림을 보내지 못했어요');
+          return;
+        }
+        const rself = t.closest('[data-set-records-self]');
+        if (rself) {
+          const v = rself.dataset.setRecordsSelf === 'wife' ? 'wife' : 'me';
+          st().state.settings.records_self = v; st().save('records-self'); renderBody(sheet);
+          toast(`기록장 이 기기 사용자: ${memberName(st().state.profile, v)}`);
+          return;
+        }
+        if (t.closest('[data-set-save-meta]')) {
+          const mm = st().state.settings;
+          mm.meta_worker_url = textOrNull(q('#set-meta-worker').value);
+          mm.meta_tmdb_key = textOrNull(q('#set-meta-tmdb').value);
+          mm.meta_kakao_key = textOrNull(q('#set-meta-kakao').value);
+          st().save('meta-settings'); renderBody(sheet); toast('검색 설정을 저장했어요');
           return;
         }
         if (t.closest('[data-set-export]')) {

@@ -1759,3 +1759,25 @@ html[data-theme="dark"] .rec-book-pageno { color: #A99C82; }
 .rec-meta-cand-m { font-size: 12px; }
 .rec-meta-guide { line-height: 1.5; }
 .rec-meta-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+
+/* ══ v1.2.29 기록장 — 원격 표지(cover.url) 렌더링 · 이미지 실패 시 카테고리 색 박스 fallback · 제목 입력 표지 제안 ══ */
+.rec-cover:not(.rec-cover-empty) .rec-cover-txt,
+.rec-cal-dayposter:not(.rec-cover-empty) .rec-cover-txt { display: none; }
+.rec-cover.rec-cover-empty img,
+.rec-cal-dayposter.rec-cover-empty img,
+.rec-cal-poster.rec-cover-empty img,
+.rec-hero.rec-img-fail img,
+.rec-book-cover.rec-img-fail img { display: none; }
+.rec-cal-poster:not(.rec-cover-empty) > .rec-cal-poster-ph { display: none; }
+.rec-hero.rec-img-fail,
+.rec-book-cover.rec-img-fail { border: 0; }
+.rec-cover img { background: var(--s2); }
+.rec-cover-suggest:empty { display: none; }
+.rec-cover-suggest { margin-bottom: 6px; }
+.rec-suggest { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; padding: 8px; border: 1px solid var(--accent-line); border-radius: 10px; background: var(--accent-soft); color: var(--text); cursor: pointer; min-height: 44px; }
+.rec-suggest:active { transform: scale(.995); }
+.rec-suggest > img { width: 48px; height: 66px; object-fit: cover; border-radius: 6px; flex: none; background: var(--s2); display: block; }
+.rec-suggest-tx { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.rec-suggest-tx .bold { overflow-wrap: anywhere; }
+.rec-suggest-cta { color: var(--accent-text); font-weight: 800; }
+.rec-cover-fail { padding: 6px 0; }

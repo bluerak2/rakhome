@@ -136,6 +136,26 @@ export async function tryDownloadAsset(id, path, meta = {}) {
   } catch (e) { return null; }
 }
 
+// v1.2.29: 공유 Storage 에 올라가 있던 사진을 내린다(공개→비공개 전환 시 공유 영역 원본 제거 · 실패하면 메타의 path 를 남겨 pullPrivate 에서 재시도).
+//  · 성공하면 asset 메타의 storage 를 'idb' 로, path 를 null 로 바꿔준다.
+export async function tryRemoveUploadedAsset(meta) {
+  try {
+    if (!meta || !meta.path) return false;
+    const rk = (typeof window !== 'undefined') ? window.__rakhome : null;
+    const eng = rk && rk.sync;
+    const client = eng && eng.client;
+    if (!client || !client.storage) return false;
+    // v1.2.29 (클로드 2차 검수 반영): 이 기기에 원본 캐시가 없으면(새 기기 등) 먼저 내려받아 둔다 — 실패하면 서버 원본을 지우지 않는다
+    let local = await getAsset(meta.id);
+    if (!local) local = await tryDownloadAsset(meta.id, meta.path, { w: meta.w, h: meta.h, kind: meta.kind, entry_id: meta.entry_id });
+    if (!local) return false;
+    const res = await client.storage.from(MEDIA_BUCKET).remove([meta.path]);
+    if (res && res.error) return false;
+    meta.storage = 'idb'; meta.path = null;
+    return true;
+  } catch (e) { return false; }
+}
+
 // 상태 문서가 가리키는 자산을 읽는다: 메모리/IndexedDB → 없고 Supabase path가 있으면 내려받아 캐시(두 번째 기기·재설치).
 export async function resolveAsset(state, id) {
   if (!id) return null;

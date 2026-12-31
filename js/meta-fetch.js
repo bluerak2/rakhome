@@ -1,15 +1,26 @@
-// 락홈 v1.2.28 — 제목으로 표지·메타 불러오기 (어댑터: Steam · TMDB · 카카오 책 · KOPIS)
-//  · Cloudflare Worker(meta_worker_url) 또는 본인 API 키(meta_tmdb_key · meta_kakao_key · meta_kopis_key)가 있으면 실제 검색.
+// 락홈 v1.2.29 — 제목으로 표지·메타 불러오기 (어댑터: Steam · TMDB · 카카오 책 · KOPIS)
+//  · 실제 검색 경로(v1.2.29 정합성 정리 · review/rakhome_v1228_meta_guide.md 와 동일):
+//    - 게임(Steam) · 공연(KOPIS): Cloudflare Worker(meta_worker_url) 경유만 — Worker 시크릿 KOPIS_KEY 를 쓴다
+//    - 영화·드라마(TMDB): 본인 API 키(meta_tmdb_key)로 직접 호출 — Worker 를 거치지 않는다
+//    - 책(카카오): 본인 API 키(meta_kakao_key)로 직접 호출 — Worker 를 거치지 않는다
+//    - meta_kopis_key 는 어댑터가 직접 호출하지 않는다(KOPIS 는 Worker 경유만).
 //  · 아무것도 없으면 내 기록에서 같은 제목의 기존 메타만 로컬 후보로 돌려주고(오류 없음) 제목 직접 입력 + 표지 수동 업로드로 이어 쓴다.
-//  · TMDB 6개월 캐시 제한 준수: 표지는 락홈 사본(600px WebP)으로 저장하고 메타에는 tmdb_id/source_id 만 남긴다.
+//  · TMDB 6개월 캐시 제한 준수(v1.2.29 클로드 검수 반영): TMDB 포스터는 복사 저장하지 않고 원격 URL(https)로만 표시하고(referrerpolicy no-referrer) 메타에는 tmdb_id/source_id 만 남긴다. Steam·카카오·KOPIS 표지만 640px WebP 사본으로 저장.
 //  · 설정은 기기 로컬(settings.meta_* · DEVICE_LOCAL_SETTINGS) — 배우자 기기·동기화 문서로 나가지 않는다.
-export const META_GUIDE = '설정의 meta_worker_url 또는 meta_tmdb_key·meta_kakao_key·meta_kopis_key 를 넣으면 표지·연도·제작사·장르를 자동으로 채워요. 없어도 제목 입력 + 표지 사진 업로드로 그대로 기록할 수 있어요.';
+export const META_GUIDE = '설정의 meta_worker_url(게임·공연) · meta_tmdb_key(영화·드라마) · meta_kakao_key(책) 를 넣으면 표지·연도·제작사·장르를 자동으로 채워요. 없어도 제목 입력 + 표지 사진 업로드로 그대로 기록할 수 있어요.';
 export const META_SOURCE_LABEL = { steam: 'Steam', tmdb: 'TMDB', kakao_book: '카카오 책', kopis: 'KOPIS', local: '내 기록', manual: '직접 입력' };
 export function metaCfg(st) {
   const s = (st && st.settings) || {};
   return { worker: String(s.meta_worker_url || '').trim().replace(/\/+$/, ''), tmdb: String(s.meta_tmdb_key || '').trim(), kakao: String(s.meta_kakao_key || '').trim(), kopis: String(s.meta_kopis_key || '').trim() };
 }
-export function metaConfigured(st) { const c = metaCfg(st); return !!(c.worker || c.tmdb || c.kakao || c.kopis); }
+// kind 를 주면 그 카테고리를 실제로 검색할 수 있는 설정이 있는지(어댑터 경로와 1:1) — 없으면 다른 설정이 있어도 false
+export function metaConfigured(st, kind) {
+  const c = metaCfg(st);
+  if (kind === 'game' || kind === 'show') return !!c.worker;
+  if (kind === 'movie' || kind === 'drama') return !!c.tmdb;
+  if (kind === 'book') return !!c.kakao;
+  return !!(c.worker || c.tmdb || c.kakao); // meta_kopis_key 단독은 검색 경로가 아니다
+}
 export function normQ(t) { return String(t || '').toLowerCase().replace(/[\s·・.\-_:'"!?()[\]{}]/g, ''); }
 function tmdbImage(p) { return p ? 'https://image.tmdb.org/t/p/w342' + p : null; }
 async function jfetch(url, opts) {
@@ -64,7 +75,8 @@ export function localCandidates(entries, kind, q) {
 export async function searchMeta(kind, q, st, opts = {}) {
   const query = String(q || '').trim();
   const cfg = metaCfg(st);
-  if (!query) return { results: [], configured: metaConfigured(st) };
+  const configured = metaConfigured(st, kind);
+  if (!query) return { results: [], configured };
   const entries = opts.entries || [];
   const out = localCandidates(entries, kind, query);
   const seen = new Set(out.map(c => c.content_key || (c.source + ':' + c.source_id)));
@@ -74,7 +86,7 @@ export async function searchMeta(kind, q, st, opts = {}) {
   else if (kind === 'movie' || kind === 'drama') await run(() => adapters.tmdb(query, cfg, kind));
   else if (kind === 'book') await run(() => adapters.kakao(query, cfg));
   else if (kind === 'show') await run(() => adapters.kopis(query, cfg));
-  return { results: out.slice(0, 6), configured: metaConfigured(st) };
+  return { results: out.slice(0, 6), configured };
 }
 export function candidateToMeta(c) {
   const m = {};
@@ -87,7 +99,7 @@ export function candidateToMeta(c) {
   if (c.cover_url) m.cover_url = c.cover_url;
   return m;
 }
-// 표지 후보 URL → 600px WebP 사본(락홈 저장용 · 평생 보존). 실패하면 null → 수동 업로드로 폴백.
+// 표지 후보 URL → 600px WebP 사본(Steam·카카오·KOPIS 등 TMDB 이외 출처용). TMDB 는 약관상 복사하지 않는다(records.js 가 원격 URL 로 붙임). 실패하면 null → 수동 업로드로 폴백.
 export async function fetchCoverDraft(url, processRecordPhoto) {
   try {
     const r = await fetch(url, { mode: 'cors' });

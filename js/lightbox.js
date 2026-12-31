@@ -37,7 +37,7 @@ export function openLightbox({ items = [], index = 0, heading = '', badge = '', 
         <div class="po-card" data-lb-card>
           <div class="po-grain" aria-hidden="true"></div>
           <div class="po-photo">
-            <img src="${esc(it.src || '')}" alt="${esc(alt)}" data-lb-img draggable="false">
+            <img src="${esc(it.src || '')}" alt="${esc(alt)}" data-lb-img draggable="false" referrerpolicy="no-referrer">
             ${stamp ? `<span class="po-stamp" data-lb-stamp>${esc(stampTxt)}</span>` : ''}
           </div>
           <div class="po-cap">
@@ -50,7 +50,7 @@ export function openLightbox({ items = [], index = 0, heading = '', badge = '', 
     }
     const alt = it.alt || [it.title || '사진', it.date || ''].filter(Boolean).join(' · ');
     return `<div class="lb-slide lb-slide-photo" data-lb-slide="${i}">
-      <img class="lb-photo" src="${esc(it.src || '')}" alt="${esc(alt)}" data-lb-img draggable="false">
+      <img class="lb-photo" src="${esc(it.src || '')}" alt="${esc(alt)}" data-lb-img draggable="false" referrerpolicy="no-referrer">
     </div>`;
   };
 

@@ -36,6 +36,7 @@ export function freshState() {
       stock_mask_accounts: false, // v1.2.1: 비공개 앱 화면에서 투자 계좌번호는 기본 전체 표시(false=전체, true=가림)
       meta_worker_url: '', meta_tmdb_key: '', meta_kakao_key: '', meta_kopis_key: '', // v1.2.28: 제목으로 표지·메타 찾기(기기 로컬 · 없으면 수동 업로드만)
       records_author: null, // v1.2.26: 기록장 작성자 기본값(이 기기에서 마지막에 고른 이름) — 첫 기록 때 반드시 고르게 하고, 고른 뒤 이 기기에 기억('me' | 'wife')
+      records_self: null, // v1.2.29: 이 기기 사용자의 작성자 슬롯('me' | 'wife') — 새 기록을 처음 저장할 때 고정 · '나만 보기'는 이 이름으로 남긴 기록에만 허용
       drawer_pinned: ['records', 'benefits', 'notes'], // v1.2.26: 더보기 상단 '자주 쓰는 것' 3칸
       notify_prefs: { care: true, payment: true, schedule: true, evening: false }, // v1.2.1: 항목별 알림 기본값 (v1.2.16: 냉장고 알림 제거 · 기존 저장값은 보존·무시)
       onboarded: false,
@@ -77,6 +78,7 @@ export function freshState() {
     culture_diary: [],
     culture_assets: [],
     culture_private: { entries: [], diary: [], assets: [] }, // v1.2.28 「나만 보기」 비공개 기록 — 기기 로컬(동기화 문서·배우자 기기에 내려가지 않음)
+    culture_private_ids: { entries: {}, diary: {} }, // v1.2.29 「나만 보기」로 옮긴 ID 표시(id→1 맵) — 공유 문서에는 ID만 남겨 병합으로 되살아나지 않게 한다
     baby_journal: { baby: { name: null, due_date: null, birth_date: null, memo: null }, diaries: [], growth: [], quick_logs: [], vaccines: [], guide_check: [] },
     subscriptions: {},
     categories: defaultCategories(),
@@ -113,6 +115,26 @@ function isBlank(v) {
   return false;
 }
 function cloneJSON(v) { return JSON.parse(JSON.stringify(v)); }
+// v1.2.29: 기록장 표지 채우기 — 같은 id 또는 같은 content_key 의 기존 기록에 cover 가 비어 있으면 새 JSON 의 cover 를 채워 넣는다.
+//  · 이미 표지가 있는 기록은 건드리지 않고 · 새 기록을 중복 생성하지 않는다(582건 불러오기 후 표지만 쏙 입히기).
+function recCoverBlank(c) {
+  return !c || typeof c !== 'object' || !(c.asset || c.thumb || /^https:\/\//i.test(String(c.url || '')) || /^https:\/\//i.test(String(c.thumb_url || '')));
+}
+export function fillRecordCovers(cur, incoming) {
+  const srcList = (incoming && incoming.culture_entries) || [];
+  if (!cur || !Array.isArray(cur.culture_entries) || !srcList.length) return 0;
+  const shared = cur.culture_entries;
+  const priv = (cur.culture_private && Array.isArray(cur.culture_private.entries)) ? cur.culture_private.entries : [];
+  const find = (fn) => shared.find(fn) || priv.find(fn) || null;
+  let filled = 0;
+  for (const s of srcList) {
+    if (!s || recCoverBlank(s.cover) || !s.cover || typeof s.cover !== 'object') continue;
+    let tgt = s.id ? find(x => x && x.id === s.id) : null;
+    if (!tgt && s.content_key) tgt = find(x => x && x.content_key === s.content_key);
+    if (tgt && recCoverBlank(tgt.cover)) { tgt.cover = cloneJSON(s.cover); filled++; }
+  }
+  return filled;
+}
 // '빈 칸만 채우기' — 현재 비어 있는 칸(없는 키·null·빈 문자열·빈 배열)에만 들어온 값을 채운다.
 // 이미 값이 있는 항목은 덮어쓰지 않고, id가 있는 목록은 없는 항목만 뒤에 더한다.
 function mergeMissing(dst, src) {
@@ -211,6 +233,12 @@ export function normalizeState(raw) {
   if (!Array.isArray(out.culture_private.entries)) out.culture_private.entries = [];
   if (!Array.isArray(out.culture_private.diary)) out.culture_private.diary = [];
   if (!Array.isArray(out.culture_private.assets)) out.culture_private.assets = [];
+  // v1.2.29: 비공개로 옮긴 ID 표시(id→1 맵) — 없으면 만들고, 표시된 ID 는 공유 목록에서 제외한다
+  if (!isObj(out.culture_private_ids)) out.culture_private_ids = { entries: {}, diary: {} };
+  if (!isObj(out.culture_private_ids.entries)) out.culture_private_ids.entries = {};
+  if (!isObj(out.culture_private_ids.diary)) out.culture_private_ids.diary = {};
+  out.culture_entries = out.culture_entries.filter(e => !(e && e.id != null && out.culture_private_ids.entries[e.id]));
+  out.culture_diary = out.culture_diary.filter(d => !(d && d.id != null && out.culture_private_ids.diary[d.id]));
   try { migrateMediaDiary(out); } catch (e) { console.warn('[rakhome] media_diary migrate failed', e); }
   out.baby_journal = { ...base.baby_journal, ...(raw.baby_journal || {}) };
   out.baby_journal.baby = { ...base.baby_journal.baby, ...((raw.baby_journal || {}).baby || {}) };
@@ -323,11 +351,27 @@ export const store = {
         return { merged: false, filled: true, state: this.state };
       }
       const cur = this.state;
+      const filledCovers = fillRecordCovers(cur, incoming); // v1.2.29: 기존 기록의 빈 표지 채우기(중복 생성 없음)
+      // v1.2.29 (클로드 3차 검수 반영): 같은 작품(content_key)이어도 작성자·회차·날짜가 다르면 다른 기록(배우자 리뷰·재관람) — 셋 다 같을 때만 중복으로 본다
+      if (Array.isArray(cur.culture_entries) && cur.culture_entries.length && Array.isArray(incoming.culture_entries)) {
+        const sig = e => [e.content_key, e.author, Number(e.session_no) || 1, e.watched_at || e.started_at || ''].join('|');
+        const all = [...cur.culture_entries, ...((cur.culture_private && cur.culture_private.entries) || [])];
+        const haveId = new Set(all.map(e => e && e.id).filter(Boolean));
+        const have = new Set(all.filter(e => e && e.content_key).map(sig));
+        incoming.culture_entries = incoming.culture_entries.filter(e => !e || haveId.has(e.id) || !e.content_key || !have.has(sig(e)));
+      }
       mergeMissing(cur, incoming);
+      // v1.2.29: 불러온 백업이 비공개로 옮긴 ID 표시도 합친 뒤, 표시된 ID 는 공유 목록에서 제외한다(되살아남 방지)
+      if (isObj(cur.culture_private_ids)) {
+        const pe = isObj(cur.culture_private_ids.entries) ? cur.culture_private_ids.entries : {};
+        const pd = isObj(cur.culture_private_ids.diary) ? cur.culture_private_ids.diary : {};
+        if (Array.isArray(cur.culture_entries)) cur.culture_entries = cur.culture_entries.filter(e => !(e && e.id != null && pe[e.id]));
+        if (Array.isArray(cur.culture_diary)) cur.culture_diary = cur.culture_diary.filter(d => !(d && d.id != null && pd[d.id]));
+      }
       cur.meta.seed_loaded = cur.meta.seed_loaded || incoming.meta.seed_loaded;
       if (obj.label && !cur.meta.seed_label) cur.meta.seed_label = obj.label;
       this.save('import-merge');
-      return { merged: true, state: cur };
+      return { merged: true, filledCovers, state: cur };
     }
     // 전체 바꾸기 — 덮어쓰기 직전 상태를 메모리와 localStorage에 한 번 따로 보관한다
     try {
