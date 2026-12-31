@@ -18,13 +18,16 @@ function syncClient() {
   try { const rk = window.__rakhome; const eng = rk && rk.sync; return (eng && eng.client) || null; } catch (e) { return null; }
 }
 function bagOf(st) {
-  if (!st.culture_private || typeof st.culture_private !== 'object') st.culture_private = { entries: [], diary: [], assets: [] };
+  if (!st.culture_private || typeof st.culture_private !== 'object') st.culture_private = { entries: [], diary: [], baby: [], assets: [] };
   const b = st.culture_private;
   if (!Array.isArray(b.entries)) b.entries = [];
   if (!Array.isArray(b.diary)) b.diary = [];
+  if (!Array.isArray(b.baby)) b.baby = []; // v1.2.33: 「기록 › 육아 › 육아일기」 나만 보기
   if (!Array.isArray(b.assets)) b.assets = [];
   return b;
 }
+// v1.2.33: 육아일기도 1인 비공개 동기화 종류(kind 'baby')로 다룬다
+function privKind(kind) { return kind === 'diary' ? 'diary' : kind === 'baby' ? 'baby' : 'entry'; }
 function pendOf(st) {
   const b = bagOf(st);
   if (!Array.isArray(b.pendingDeletes)) b.pendingDeletes = [];
@@ -47,7 +50,7 @@ export function privTimeMs(s) {
 export async function pushPrivateItem(kind, id, doc, makePrivate) {
   try {
     const c = syncClient(); if (!c || !id) return null;
-    const k = kind === 'diary' ? 'diary' : 'entry';
+    const k = privKind(kind);
     if (typeof c.rpc === 'function') {
       try {
         const r = await c.rpc('rakhome_set_private', { p_id: id, p_kind: k, p_doc: doc, p_private: !!makePrivate });
@@ -68,7 +71,7 @@ export async function pushPrivateItem(kind, id, doc, makePrivate) {
 // 비공개 기록 삭제 — 실패해도 pendingDeletes 에 남겨 다음 pull 에서 다시 보낸다(다른 기기에도 삭제가 이어지게).
 export async function deletePrivateItem(st, kind, id) {
   if (!st || !id) return false;
-  const k = kind === 'diary' ? 'diary' : 'entry';
+  const k = privKind(kind);
   try {
     const pend = pendOf(st);
     if (!pend.some(x => x && x.id === id && x.kind === k)) pend.push({ id, kind: k, at: new Date().toISOString() });
@@ -110,10 +113,12 @@ export async function pullPrivate(st, save) {
     const activeIds = new Set(); const tombMs = new Map();
     for (const row of r.data) {
       if (!row || !row.id) continue;
-      const kind = row.kind === 'diary' ? 'diary' : (row.kind === 'entry' ? 'entry' : null);
+      const kind = row.kind === 'diary' ? 'diary' : row.kind === 'baby' ? 'baby' : (row.kind === 'entry' ? 'entry' : null);
       if (!kind) continue;
-      const arr = kind === 'diary' ? bag.diary : bag.entries;
-      const sharedArr = kind === 'diary' ? target.culture_diary : target.culture_entries;
+      if (kind === 'baby' && (!target.baby_journal || typeof target.baby_journal !== 'object')) target.baby_journal = { baby: { name: null, due_date: null, birth_date: null, memo: null }, diaries: [], growth: [], quick_logs: [], vaccines: [], guide_check: [] };
+      if (kind === 'baby' && !Array.isArray(target.baby_journal.diaries)) target.baby_journal.diaries = [];
+      const arr = kind === 'diary' ? bag.diary : kind === 'baby' ? bag.baby : bag.entries;
+      const sharedArr = kind === 'diary' ? target.culture_diary : kind === 'baby' ? target.baby_journal.diaries : target.culture_entries;
       const delAt = privTimeMs(row.deleted_at);
       if (delAt) {
         // ② 서버 삭제 표식 — 그 사이 이 기기에서 더 새로 고치지 않았으면 로컬 비공개 사본·공개 사본에서 지운다
@@ -140,8 +145,8 @@ export async function pullPrivate(st, save) {
       } else { arr.push(doc); changed++; }
     }
     // ③ SQL 실행 전에 기기에만 있던 비공개 기록 중 서버에 없는 것 → 올린다(삭제 표식보다 더 새로 고친 것이면 되살림 허용)
-    for (const kind of ['entry', 'diary']) {
-      const arr = kind === 'diary' ? bag.diary : bag.entries;
+    for (const kind of ['entry', 'diary', 'baby']) {
+      const arr = kind === 'diary' ? bag.diary : kind === 'baby' ? bag.baby : bag.entries;
       let pushed = 0;
       for (const it of arr) {
         if (!it || !it.id || pushed >= 40) continue;

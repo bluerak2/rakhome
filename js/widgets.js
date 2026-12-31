@@ -252,6 +252,7 @@ export function buildWidgetMonth(state, today) {
     let owner = '';
     let owner2 = '';
     let span = ''; // '' | 'start' | 'cont' — 다일 일정 밴드
+    let spanPos = ''; // v1.2.33: 밴드 모서리 모양 — 'solo'(단독) | 'start'(왼쪽만 둥글) | 'mid'(양쪽 직각) | 'end'(오른쪽만 둥글) · 주가 바뀌면 새 줄에서 다시 시작
     let eventCount = 0;
     if (inMonth) {
       const list = (eventsByDate[ds] || []).slice().sort(sortEv);
@@ -267,8 +268,14 @@ export function buildWidgetMonth(state, today) {
       if (spans.length) {
         const primary = spans[0];
         owner = OWNER_CLASS_MAP[primary.owner] || 'shared';
-        const isLabelDay = String(primary.date).slice(0, 10) === ds || col === 0;
+        const pStart = String(primary.date).slice(0, 10);
+        const pEnd = eventEndDate(primary);
+        const isLabelDay = pStart === ds || col === 0;
         span = isLabelDay ? 'start' : 'cont';
+        // v1.2.33 (사용자 지적): 다일 일정 밴드가 날짜 칸 사이에서 토막 나 보이지 않게 — 이어지는 칸은 직각으로 붙이고 양 끝 칸만 둥글게
+        const contLeft = col !== 0 && ds > pStart;
+        const contRight = col !== 6 && ds < pEnd;
+        spanPos = contLeft ? (contRight ? 'mid' : 'end') : (contRight ? 'start' : 'solo');
         hasEvent = true;
         if (isLabelDay) chipText = compactCalendarChipTitle(primary.title, profile, 4, { exact: true });
         // v1.2.10(사후검수): '+N'은 화면에 이름이 안 보이는 숨은 일정 수 — 밴드 1줄 + 단발 1개를 2줄에 보여 주므로 N = 단발−1
@@ -298,6 +305,7 @@ export function buildWidgetMonth(state, today) {
       owner2,
       more,
       span,
+      spanPos,
       eventCount,
     });
   }

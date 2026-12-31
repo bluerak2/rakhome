@@ -45,6 +45,7 @@ const ICONS = {
   'chevron-left': '<path d="M14.5 6l-6 6 6 6"/>',
   'chevron-right': '<path d="M9.5 6l6 6-6 6"/>',
   'chevron-down': '<path d="M6 9.5l6 6 6-6"/>',
+  trash: '<path d="M4 7h16"/><path d="M9.5 7V4.5h5V7"/><path d="M6.5 7l.9 12.3a2 2 0 0 0 2 1.7h5.2a2 2 0 0 0 2-1.7L17.5 7"/><path d="M10 11v6M14 11v6"/>',
 };
 
 export function iconSvg(name, size = 22, cls = '') {

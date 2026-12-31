@@ -7,7 +7,7 @@
 //  · 아무것도 없으면 내 기록에서 같은 제목의 기존 메타만 로컬 후보로 돌려주고(오류 없음) 제목 직접 입력 + 표지 수동 업로드로 이어 쓴다.
 //  · TMDB 6개월 캐시 제한 준수(v1.2.29 클로드 검수 반영): TMDB 포스터는 복사 저장하지 않고 원격 URL(https)로만 표시하고(referrerpolicy no-referrer) 메타에는 tmdb_id/source_id 만 남긴다. Steam·카카오·KOPIS 표지만 640px WebP 사본으로 저장.
 //  · 설정은 기기 로컬(settings.meta_* · DEVICE_LOCAL_SETTINGS) — 배우자 기기·동기화 문서로 나가지 않는다.
-export const META_GUIDE = '설정의 meta_worker_url(게임·공연) · meta_tmdb_key(영화·드라마) · meta_kakao_key(책) 를 넣으면 표지·연도·제작사·장르를 자동으로 채워요. 없어도 제목 입력 + 표지 사진 업로드로 그대로 기록할 수 있어요.';
+export const META_GUIDE = '설정의 meta_worker_url(게임·공연) · meta_tmdb_key(영화·드라마·애니메이션) · meta_kakao_key(책) 를 넣으면 표지·연도·제작사·장르를 자동으로 채워요. 없어도 제목 입력 + 표지 사진 업로드로 그대로 기록할 수 있어요.';
 export const META_SOURCE_LABEL = { steam: 'Steam', tmdb: 'TMDB', kakao_book: '카카오 책', kopis: 'KOPIS', local: '내 기록', manual: '직접 입력' };
 export function metaCfg(st) {
   const s = (st && st.settings) || {};
@@ -17,7 +17,7 @@ export function metaCfg(st) {
 export function metaConfigured(st, kind) {
   const c = metaCfg(st);
   if (kind === 'game' || kind === 'show') return !!c.worker;
-  if (kind === 'movie' || kind === 'drama') return !!c.tmdb;
+  if (kind === 'movie' || kind === 'drama' || kind === 'anime') return !!c.tmdb; // v1.2.33: 애니메이션도 TMDB(TV) 검색
   if (kind === 'book') return !!c.kakao;
   return !!(c.worker || c.tmdb || c.kakao); // meta_kopis_key 단독은 검색 경로가 아니다
 }
@@ -36,7 +36,7 @@ const adapters = {
   },
   async tmdb(q, cfg, kind) {
     if (!cfg.tmdb) return [];
-    const path = kind === 'drama' ? 'tv' : 'movie';
+    const path = (kind === 'drama' || kind === 'anime') ? 'tv' : 'movie';
     const d = await jfetch(`https://api.themoviedb.org/3/search/${path}?query=${encodeURIComponent(q)}&language=ko-KR&page=1`, { headers: { Authorization: 'Bearer ' + cfg.tmdb, accept: 'application/json' } });
     return (d.results || []).slice(0, 5).map(r => {
       const dt = r.release_date || r.first_air_date || '';
@@ -83,7 +83,7 @@ export async function searchMeta(kind, q, st, opts = {}) {
   const push = (list) => { for (const c of (list || [])) { const k = c.content_key || (c.source + ':' + c.source_id); if (!k || seen.has(k)) continue; seen.add(k); out.push(c); } };
   const run = async (fn) => { try { push(await fn()); } catch (e) { /* 키 미설정·오프라인·CORS 실패 — 수동 입력으로 이어감 */ } };
   if (kind === 'game') await run(() => adapters.steam(query, cfg));
-  else if (kind === 'movie' || kind === 'drama') await run(() => adapters.tmdb(query, cfg, kind));
+  else if (kind === 'movie' || kind === 'drama' || kind === 'anime') await run(() => adapters.tmdb(query, cfg, kind));
   else if (kind === 'book') await run(() => adapters.kakao(query, cfg));
   else if (kind === 'show') await run(() => adapters.kopis(query, cfg));
   return { results: out.slice(0, 6), configured };

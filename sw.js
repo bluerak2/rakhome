@@ -1,5 +1,5 @@
-// 락홈(RakHome) v1.2.32 — Service Worker (오프라인 앱 셸 · 데이터 JSON network-first)
-const CACHE_NAME = 'rakhome-v1.2.32';
+// 락홈(RakHome) v1.2.33 — Service Worker (오프라인 앱 셸 · 데이터 JSON network-first)
+const CACHE_NAME = 'rakhome-v1.2.33';
 const STATIC_ASSETS = [
   './', './index.html', './styles.css', './manifest.json', './robots.txt',
   './fonts/WantedSansVariable.woff2', './fonts/MaruBuri-Bold.woff2', './fonts/OFL-WantedSans.txt', './fonts/OFL-MaruBuri.txt',
@@ -7,7 +7,7 @@ const STATIC_ASSETS = [
   './icons/icon-192.png', './icons/icon-512.png', './icons/icon-512-maskable.png', './icons/apple-touch-icon.png',
   './js/app.js', './js/util.js', './js/categories.js', './js/store.js', './js/engine.js', './js/ui.js',
   './js/parsers.js', './js/benefits.js', './js/cycle.js', './js/health.js', './js/widgets.js', './js/scan.js', './js/supplements.js', './js/baby.js', './js/polaroid.js',
-  './js/notify.js', './js/widget-sync.js', './js/records.js', './js/recommend-catalog.js', './js/private-sync.js', './js/meta-fetch.js', './js/lightbox.js', './js/media-store.js', './js/polaroid-theme.js', './js/tabs-home.js', './js/tabs-calendar.js', './js/tabs-assets.js', './js/tabs-care.js', './js/views-extra.js', './js/icons.js', './js/pickers.js',
+  './js/notify.js', './js/widget-sync.js', './js/records.js', './js/recommend-catalog.js', './js/baby-guide.js', './js/private-sync.js', './js/meta-fetch.js', './js/lightbox.js', './js/media-store.js', './js/polaroid-theme.js', './js/tabs-home.js', './js/tabs-calendar.js', './js/tabs-assets.js', './js/tabs-care.js', './js/views-extra.js', './js/icons.js', './js/pickers.js',
   './lib/supabase-adapter.js', './lib/sync-engine.js', './lib/vendor/supabase.js',
   './data/macro_ko.json', './data/macro_latest.json', './data/care_profiles.json', './data/benefits_ko.json', './data/supplements_ko.json', './data/parenting_guide_ko.json', './data/new_releases.json',
 ];

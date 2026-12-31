@@ -39,13 +39,14 @@ function roundRectPath(ctx, x, y, w, h, r) {
 }
 
 // photoSrc(정사각 크롭 권장) → 폴라로이드 캔버스(인화지 프레임 + 사진 + 캡션 + 선택 날짜/시간 스탬프 + 그림자 여백)
-export async function renderPolaroid(photoSrc, { title = '', note = '', date = '', time = '', stamp = true, width = 1080 } = {}) {
+export async function renderPolaroid(photoSrc, { title = '', note = '', memo, date = '', time = '', stamp = true, width = 1080 } = {}) {
   const img = await loadImage(photoSrc);
   const s = width / POLAROID.refWidth; // 372px 설계 기준 → 실제 폭 배율
   const fsTitle = Math.round(POLAROID.titlePx * s);
   const fsDate = Math.round(POLAROID.datePx * s);
   const fsNote = Math.round(POLAROID.notePx * s);
-  try { if (typeof document !== 'undefined' && document.fonts && document.fonts.load) await document.fonts.load(`700 ${fsTitle}px "MaruBuri"`); } catch (e) {}
+  const fsMemo = Math.round(POLAROID.memoPx * s);
+  try { if (typeof document !== 'undefined' && document.fonts && document.fonts.load) { await document.fonts.load(`700 ${fsTitle}px "MaruBuri"`); await document.fonts.load(`400 ${fsMemo}px "KyoboHandwriting2020A"`, '한 줄 메모'); if (document.fonts.ready) await document.fonts.ready; } } catch (e) {}
 
   const margin = Math.round(18 * s);           // 그림자가 들어갈 바깥 여백
   const cardW = width - margin * 2;
@@ -59,14 +60,22 @@ export async function renderPolaroid(photoSrc, { title = '', note = '', date = '
   const mctx = document.createElement('canvas').getContext('2d');
   mctx.font = `700 ${fsTitle}px ${POLAROID.titleFont}`;
   const titleLines = title ? wrapLines(mctx, title, maxW).slice(0, 3) : [];
-  mctx.font = `600 ${fsNote}px ${POLAROID.bodyFont}`;
-  const noteLines = note ? wrapLines(mctx, note, maxW).slice(0, 4) : [];
-  const dateLine = polaroidDateText(date, time);
+  // v1.2.33: 사진 밑 여백 = 한 줄 손글씨 메모(교보손글씨 2020 박도연) · 날짜·시간은 사진 안 스탬프에만
+  // v1.2.33(클로드 1차): memo 가 주어지면(빈 문자열 포함) 그대로 쓴다 · memo 가 없을 때만 옛 note 로 폴백
+  const memoText = String(memo === undefined ? (note || '') : (memo || '')).replace(/\s+/g, ' ').trim();
+  mctx.font = `400 ${fsMemo}px ${POLAROID.handFont}`;
+  let memoLine = memoText;
+  if (memoLine && mctx.measureText(memoLine).width > maxW) {
+    let lo = 0, hi = memoLine.length;
+    while (lo < hi) { const mid = Math.ceil((lo + hi) / 2); if (mctx.measureText(memoLine.slice(0, mid) + '…').width <= maxW) lo = mid; else hi = mid - 1; }
+    memoLine = memoLine.slice(0, lo) + '…';
+  }
+  const dateLine = '';
 
-  let capNeed = capGap + capPad;
+  const capBottom = Math.round(22 * s); // v1.2.33(클로드 1차): 메모 아래 하단 여유
+  let capNeed = capGap + capPad + capBottom;
   if (titleLines.length) capNeed += titleLines.length * fsTitle * 1.22;
-  if (noteLines.length) capNeed += noteLines.length * fsNote * 1.34 + Math.round(4 * s);
-  if (dateLine) capNeed += fsDate * 1.5 + dateGap;
+  if (memoLine) capNeed += fsMemo * 1.5 + Math.round(2 * s);
   const captionH = Math.max(Math.round(photoSize * POLAROID.bottomRatio), Math.round(capNeed));
   const cardH = pad + photoSize + captionH;
   const height = margin * 2 + cardH;
@@ -119,6 +128,28 @@ export async function renderPolaroid(photoSrc, { title = '', note = '', date = '
     try { if (pat && pat.setTransform && typeof DOMMatrix === 'function') pat.setTransform(new DOMMatrix().scale(3.2, 3.2)); } catch (e0) {}
     ctx.save(); ctx.globalCompositeOperation = 'multiply'; ctx.fillStyle = pat; ctx.fillRect(cX, cY, cardW, cardH); ctx.restore();
   } catch (e) { /* grain 생략 */ }
+  // v1.2.33 종이 섬유 결 + 빛바랜 가장자리 비네트 (프레임 안쪽에만)
+  try {
+    let seed = 20261231;
+    const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+    const [fr, fg, fb] = POLAROID.fiberRGB.split(',').map(Number);
+    ctx.save(); ctx.globalCompositeOperation = 'multiply';
+    for (let i = 0; i < POLAROID.fiberCount; i++) {
+      const horiz = rnd() > 0.4;
+      const len = (0.12 + rnd() * 0.55) * (horiz ? cardW : cardH);
+      const x0 = cX + rnd() * cardW, y0 = cY + rnd() * cardH;
+      const dx = horiz ? len : (rnd() - 0.5) * 6 * s, dy = horiz ? (rnd() - 0.5) * 6 * s : len;
+      const a = POLAROID.fiberAlpha * (0.35 + rnd() * 0.9);
+      ctx.strokeStyle = `rgba(${fr},${fg},${fb},${a.toFixed(3)})`;
+      ctx.lineWidth = Math.max(1, (0.6 + rnd() * 1.1) * s);
+      ctx.beginPath(); ctx.moveTo(x0, y0); ctx.quadraticCurveTo(x0 + dx / 2 + (rnd() - 0.5) * 5 * s, y0 + dy / 2 + (rnd() - 0.5) * 5 * s, x0 + dx, y0 + dy); ctx.stroke();
+    }
+    const [vr, vg, vb] = POLAROID.vignetteRGB.split(',').map(Number);
+    const vg0 = ctx.createRadialGradient(cX + cardW / 2, cY + cardH / 2, Math.min(cardW, cardH) * 0.28, cX + cardW / 2, cY + cardH / 2, Math.max(cardW, cardH) * 0.74);
+    vg0.addColorStop(0, `rgba(${vr},${vg},${vb},0)`); vg0.addColorStop(0.72, `rgba(${vr},${vg},${vb},0)`); vg0.addColorStop(1, `rgba(${vr},${vg},${vb},${POLAROID.vignetteAlpha})`);
+    ctx.fillStyle = vg0; ctx.fillRect(cX, cY, cardW, cardH);
+    ctx.restore();
+  } catch (e) { /* 섬유 생략 */ }
   ctx.restore();
 
   // 가장자리 1px 하이라이트 + 얇은 테두리
@@ -186,18 +217,12 @@ export async function renderPolaroid(photoSrc, { title = '', note = '', date = '
     ctx.font = `700 ${fsTitle}px ${POLAROID.titleFont}`;
     for (const ln of titleLines) { ctx.fillText(ln, midX, y); y += fsTitle * 1.22; }
   }
-  if (noteLines.length) {
-    ctx.fillStyle = POLAROID.noteColor;
-    ctx.font = `600 ${fsNote}px ${POLAROID.bodyFont}`;
-    for (const ln of noteLines) { ctx.fillText(ln, midX, y); y += fsNote * 1.34; }
-    y += Math.round(4 * s);
-  }
-  if (dateLine) {
-    ctx.fillStyle = POLAROID.dateColor;
-    ctx.font = `500 ${fsDate}px ${POLAROID.bodyFont}`;
-    try { if ('letterSpacing' in ctx) ctx.letterSpacing = `${(POLAROID.datePx * 0.04 * s).toFixed(1)}px`; } catch (e) {}
-    ctx.fillText(dateLine, midX, y + dateGap);
-    try { if ('letterSpacing' in ctx) ctx.letterSpacing = '0px'; } catch (e) {}
+  if (memoLine) {
+    ctx.fillStyle = POLAROID.memoColor;
+    ctx.font = `400 ${fsMemo}px ${POLAROID.handFont}`;
+    ctx.textBaseline = 'middle';
+    ctx.fillText(memoLine, midX, y + fsMemo * 0.75);
+    ctx.textBaseline = 'top';
   }
   return canvas;
 }
@@ -210,8 +235,9 @@ export function canvasToBlob(canvas) {
 }
 
 export async function exportPolaroidPng(memory, opts = {}) {
+  const hasMemo = Object.prototype.hasOwnProperty.call(memory, 'memo');
   const canvas = await renderPolaroid(memory.photo, {
-    title: memory.title || '', note: memory.note || '', date: memory.date || '', time: memory.taken_time || '', stamp: memory.stamp !== false, ...opts,
+    title: memory.title || '', note: memory.note || '', ...(hasMemo ? { memo: memory.memo || '' } : {}), date: memory.date || '', time: memory.taken_time || '', stamp: memory.stamp !== false, ...opts,
   });
   const blob = await canvasToBlob(canvas);
   const name = `rakhome_polaroid_${memory.date || 'photo'}${memory.taken_time ? '_' + memory.taken_time.replace(':', '') : ''}.png`;

@@ -77,8 +77,8 @@ export function freshState() {
     culture_entries: [],
     culture_diary: [],
     culture_assets: [],
-    culture_private: { entries: [], diary: [], assets: [] }, // v1.2.28 「나만 보기」 비공개 기록 — 기기 로컬(동기화 문서·배우자 기기에 내려가지 않음)
-    culture_private_ids: { entries: {}, diary: {} }, // v1.2.29 「나만 보기」로 옮긴 ID 표시(id→1 맵) — 공유 문서에는 ID만 남겨 병합으로 되살아나지 않게 한다
+    culture_private: { entries: [], diary: [], baby: [], assets: [] }, // v1.2.28 「나만 보기」 비공개 기록 — 기기 로컬(동기화 문서·배우자 기기에 내려가지 않음) · v1.2.33: 육아일기(baby) 추가
+    culture_private_ids: { entries: {}, diary: {}, baby: {} }, // v1.2.29 「나만 보기」로 옮긴 ID 표시(id→1 맵) — 공유 문서에는 ID만 남겨 병합으로 되살아나지 않게 한다 · v1.2.33: 육아일기(baby)
     baby_journal: { baby: { name: null, due_date: null, birth_date: null, memo: null }, diaries: [], growth: [], quick_logs: [], vaccines: [], guide_check: [] },
     subscriptions: {},
     categories: defaultCategories(),
@@ -246,20 +246,24 @@ export function normalizeState(raw) {
   if (!Array.isArray(out.culture_entries)) out.culture_entries = [];
   if (!Array.isArray(out.culture_diary)) out.culture_diary = [];
   if (!Array.isArray(out.culture_assets)) out.culture_assets = [];
-  if (!out.culture_private || typeof out.culture_private !== 'object') out.culture_private = { entries: [], diary: [], assets: [] };
+  if (!out.culture_private || typeof out.culture_private !== 'object') out.culture_private = { entries: [], diary: [], baby: [], assets: [] };
   if (!Array.isArray(out.culture_private.entries)) out.culture_private.entries = [];
   if (!Array.isArray(out.culture_private.diary)) out.culture_private.diary = [];
+  if (!Array.isArray(out.culture_private.baby)) out.culture_private.baby = []; // v1.2.33: 「기록 › 육아 › 육아일기」 나만 보기
   if (!Array.isArray(out.culture_private.assets)) out.culture_private.assets = [];
-  // v1.2.29: 비공개로 옮긴 ID 표시(id→1 맵) — 없으면 만들고, 표시된 ID 는 공유 목록에서 제외한다
-  if (!isObj(out.culture_private_ids)) out.culture_private_ids = { entries: {}, diary: {} };
+  // v1.2.29: 비공개로 옮긴 ID 표시(id→1 맵) — 없으면 만들고, 표시된 ID 는 공유 목록에서 제외한다 · v1.2.33: 육아일기(baby)
+  if (!isObj(out.culture_private_ids)) out.culture_private_ids = { entries: {}, diary: {}, baby: {} };
   if (!isObj(out.culture_private_ids.entries)) out.culture_private_ids.entries = {};
   if (!isObj(out.culture_private_ids.diary)) out.culture_private_ids.diary = {};
+  if (!isObj(out.culture_private_ids.baby)) out.culture_private_ids.baby = {};
   out.culture_entries = out.culture_entries.filter(e => !(e && e.id != null && out.culture_private_ids.entries[e.id]));
   out.culture_diary = out.culture_diary.filter(d => !(d && d.id != null && out.culture_private_ids.diary[d.id]));
   try { migrateMediaDiary(out); } catch (e) { console.warn('[rakhome] media_diary migrate failed', e); }
   out.baby_journal = { ...base.baby_journal, ...(raw.baby_journal || {}) };
   out.baby_journal.baby = { ...base.baby_journal.baby, ...((raw.baby_journal || {}).baby || {}) };
   for (const k of ['diaries', 'growth', 'quick_logs', 'vaccines', 'guide_check']) if (!Array.isArray(out.baby_journal[k])) out.baby_journal[k] = [];
+  // v1.2.33: 나만 보기로 옮긴 육아일기는 공유 목록(baby_journal.diaries — 기존 육아수첩 저장소)에서 제외한다
+  out.baby_journal.diaries = out.baby_journal.diaries.filter(d => !(d && d.id != null && out.culture_private_ids.baby[d.id]));
   for (const k of ['incomes', 'subscriptions']) if (!isObj(out[k])) out[k] = {};
   for (const k of ['recurring', 'transactions', 'events', 'fridge', 'consumables', 'consumable_logs', 'appliances',
     'appliance_logs', 'robot_routines', 'home_care', 'home_care_logs', 'shopping', 'utility_bills',
@@ -382,8 +386,10 @@ export const store = {
       if (isObj(cur.culture_private_ids)) {
         const pe = isObj(cur.culture_private_ids.entries) ? cur.culture_private_ids.entries : {};
         const pd = isObj(cur.culture_private_ids.diary) ? cur.culture_private_ids.diary : {};
+        const pb = isObj(cur.culture_private_ids.baby) ? cur.culture_private_ids.baby : {};
         if (Array.isArray(cur.culture_entries)) cur.culture_entries = cur.culture_entries.filter(e => !(e && e.id != null && pe[e.id]));
         if (Array.isArray(cur.culture_diary)) cur.culture_diary = cur.culture_diary.filter(d => !(d && d.id != null && pd[d.id]));
+        if (cur.baby_journal && Array.isArray(cur.baby_journal.diaries)) cur.baby_journal.diaries = cur.baby_journal.diaries.filter(d => !(d && d.id != null && pb[d.id]));
       }
       cur.meta.seed_loaded = cur.meta.seed_loaded || incoming.meta.seed_loaded;
       if (obj.label && !cur.meta.seed_label) cur.meta.seed_label = obj.label;

@@ -36,8 +36,7 @@ export const DRAWER_PIN_FEATURES = [
   ['gifts', 'ribbon', '경조사·선물', 'drawer-gifts'],
   ['decisions', 'handshake', '큰 구매·결정', 'drawer-decisions'],
   ['checklist', 'checklist', '혜택 체크리스트', 'drawer-benefitlist'],
-  ['widgets', 'phone', '홈 위젯', 'open-widgets'],
-  ['baby', 'bottle', '육아수첩', 'open-baby-journal'],
+  // v1.2.33 (사용자 지시): '홈 위젯 미리보기'(widgets) · '육아수첩'(baby) 메뉴는 더보기에서 없앤다 — 육아는 「기록 › 육아」로 일원화
 ];
 const DRAWER_PIN_BY_ID = Object.fromEntries(DRAWER_PIN_FEATURES.map(x => [x[0], x]));
 // v1.2.30: 기록장은 하단 「기록」 탭으로 — 자주 쓰는 것 기본값과 목록에서 기록장을 뺀다(기존 저장값 drawer_pinned 의 'records' 는 자동으로 걸러짐)
@@ -59,8 +58,7 @@ function drawerHTML(s) {
     ]],
     ['집·가족', [
       ['drawer-notes', 'notebook', '집 수첩 · 진료·복약', `${s.notes.filter(n => n.category !== 'clinic').length}개 메모 · 진료 ${s.notes.filter(n => n.category === 'clinic').length}개`],
-      ['open-widgets', 'phone', '홈 위젯', '미리보기'],
-      ['open-baby-journal', 'bottle', '육아수첩', '일기·성장·접종'],
+      // v1.2.33: 「홈 위젯 미리보기」·「육아수첩」 줄 제거 — 더보기 › 집·가족에는 집 수첩만 남는다
     ]],
   ];
   return `<div class="drawer-stack">
@@ -208,10 +206,11 @@ const SEARCH_INDEX = [
   { id: 'clinic', name: '진료·복약', path: '더보기 › 집·가족', icon: 'clinic', kw: ['진료', '병원', '복약', '약', '처방', '메모'], run: () => openNotesSheet('clinic') },
   { id: 'season', name: '계절 점검', path: '더보기 › 돈·기한', icon: 'leaf', kw: ['계절', '점검', '체크리스트', '여름', '겨울', '장마'], run: () => openRemindersSheet('season') },
   { id: 'decisions', name: '큰 구매·결정', path: '더보기 › 돈·기한', icon: 'handshake', kw: ['함께 살 것', '살 것', '정하기', '결정', '구매', '살까', '큰'], run: () => openDecisionsSheet() },
-  { id: 'widgets', name: '홈 위젯', path: '더보기 › 집·가족', icon: 'phone', kw: ['위젯', '홈화면', '홈 화면', '미리보기'], run: (ctx) => openWidgetsSheet(ctx) },
   // 더보기 — 집·가족 그룹
   { id: 'records', name: '기록장', path: '하단 탭 › 기록', icon: 'book-open', kw: ['기록장', '문화', '게임', '영화', '드라마', '책', '공연', '뮤지컬', '일기', '별점', '다이어리', '리뷰'], run: (ctx) => { if (ctx && ctx.switchTab) ctx.switchTab('records'); else import('./records.js').then(m => m.openRecordsSheet(ctx)); } },
-  { id: 'baby', name: '육아수첩', path: '더보기 › 집·가족', icon: 'bottle', kw: ['육아', '육아일기', '아기', '성장', '접종', '임신', '출산', '태교'], run: () => { import('./baby.js').then(m => m.openBabyJournalSheet()); } },
+  // v1.2.33: 육아수첩 메뉴 제거 → 기능 찾기는 「기록 › 육아」의 육아일기·육아 가이드로 연결
+  { id: 'baby-diary', name: '육아일기', path: '기록 › 육아', icon: 'bottle', kw: ['육아', '육아일기', '아기', '성장', '접종', '임신', '출산', '태교', '준비', '육아수첩'], run: (ctx) => { import('./records.js').then(m => m.openRecordsBaby(ctx, 'diary')); } },
+  { id: 'baby-guide', name: '육아 가이드', path: '기록 › 육아', icon: 'bottle', kw: ['육아', '가이드', '임신', '신생아', '영아', '예방접종', '영유아 검진', '수면', '이유식', '출산'], run: (ctx) => { import('./records.js').then(m => m.openRecordsBaby(ctx, 'guide')); } },
   // 설정
   { id: 'settings', name: '설정', path: '상단 ⚙', icon: 'settings', kw: ['설정', '테마', '다크', '다크모드', '색', '잠금', '비번', '비밀번호', 'pin', '알림', '초기화', 'supabase'], run: (ctx) => openSettingsSheet(ctx) },
   { id: 'backup', name: '백업·불러오기', path: '설정 › 백업', icon: 'box', kw: ['백업', '내보내기', '불러오기', '가져오기', '복원', 'json', '이전'], run: (ctx) => { openSettingsSheet(ctx); setTimeout(() => searchScroll('#set-backup-card'), 120); } },

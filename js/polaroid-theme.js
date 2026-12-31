@@ -30,9 +30,15 @@ export const POLAROID = Object.freeze({
   pad: 16,            // 좌·우·상 여백 16px (372 기준)
   bottomRatio: 0.26,  // 하단 여백 = 사진 높이의 약 26%
   titlePx: 22, datePx: 13, notePx: 14,
-  titleColor: '#39322A', dateColor: '#8A7C64', noteColor: '#5F5646',
+  // v1.2.33: 사진 밑 여백은 한 줄 손글씨 메모(교보손글씨 2020 박도연) — 날짜·시간 문구는 사진 안 주황 스탬프에만
+  memoPx: 21,
+  titleColor: '#39322A', dateColor: '#8A7C64', noteColor: '#5F5646', memoColor: '#3A3127',
   titleFont: '"MaruBuri", "Noto Sans KR", serif',
   bodyFont: '"Wanted Sans", "Apple SD Gothic Neo", "Noto Sans KR", sans-serif',
+  handFont: '"KyoboHandwriting2020A", "MaruBuri", "Noto Sans KR", serif',
+  // v1.2.33 종이 질감 — 섬유 결(가로·세로 미세 섬유)·빛바랜 가장자리 비네트·따뜻한 지면 입자
+  fiberRGB: '110,88,52', fiberAlpha: 0.022, fiberCount: 24,
+  vignetteRGB: '96,72,34', vignetteAlpha: 0.16,
   stampColor: '#FF9D4D',
   stampShadow: 'rgba(0,0,0,.5)',
   radius: 3, photoRadius: 1,

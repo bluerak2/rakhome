@@ -248,7 +248,10 @@ function renderCalendarCell(state, date, inMonth, today, data, opt = {}) {
   const cyc = showCycle ? (cycleMap[date] || []) : [];
   const day = sums.byDay[date] || { exp: 0, inc: 0, count: 0 };
   const dcls = `${hol ? 'hol' : dow === 0 ? 'sun' : dow === 6 ? 'sat' : ''}`;
-  const cycCls = cyc.some(c => c.type === 'period') ? ' period-day' : cyc.some(c => c.type === 'predicted') ? ' predicted-day' : cyc.some(c => c.type === 'fertile') ? ' fertile-day' : cyc.some(c => c.type === 'ovulation' || c.type === 'ovulation_confirmed') ? ' ovul-day' : '';
+  // v1.2.33: 종료일 없이 추정한 생리일(est)은 실제 생리일(진한 분홍 띠·진한 칸)과 구분해 예정일과 같은 연한 파스텔 톤(predicted-day)으로 칠한다
+  const dayPeriods = cyc.filter(c => c.type === 'period');
+  const dayActualPeriod = dayPeriods.some(c => !c.est);
+  const cycCls = (dayActualPeriod || cyc.some(c => c.type === 'predicted')) ? ' period-day' : dayPeriods.length ? ' predicted-day' : cyc.some(c => c.type === 'fertile') ? ' fertile-day' : cyc.some(c => c.type === 'ovulation' || c.type === 'ovulation_confirmed') ? ' ovul-day' : '';
   const cls = `cal-cell${inMonth ? '' : ' out'}${isToday ? ' today' : ''}${isSel ? ' sel' : ''}${cycCls}${opt.inSelWeek ? ' in-sel-week' : ''}${opt.hide ? ' cal-hide' : ''}`;
   const selAria = isSel ? ' aria-pressed="true"' : '';
 
@@ -275,8 +278,9 @@ function renderCalendarCell(state, date, inMonth, today, data, opt = {}) {
   if (cyc.some(c => c.type === 'pill_day' || c.type === 'pill_off')) addDot('pill', '피임약');
   const dotsHTML = dots.length ? `<span class="cal-dots">${dots.slice(0, 4).map(d => `<span class="dot ${d.cls}"${d.label ? ` aria-label="${d.label}"` : ''}></span>`).join('')}</span>` : '';
 
-  // v1.2.31 하단 주기 연결 바 — 생리(연분홍 실선) · 생리 예정(연분홍 점선) · 가임기(연민트 실선) · 배란(연보라 짧은 막대)
-  //  · 같은 종류가 옆 칸(같은 주 안)에 이어지면 칸 경계까지 붙여 끊김 없는 연결 바를 만든다(주가 바뀌면 새 줄에서 둥글게 시작)
+  // v1.2.31 하단 주기 연결 바 — 생리·생리 예정·추정·가임기 실선 연결 바 · 배란(연보라 짧은 막대)
+  //  · v1.2.33: 예정·추정 생리도 점선 무늬 없이 매끈한 실선 바로 이어지고, 실제 생리일(진한 분홍)과 예정·추정일(연한 파스텔 분홍)은 색 진하기로 구분한다
+  //  · 같은 종류가 옆 칸(같은 주 안)에 이어지면 칸 경계까지 붙여 끊김 없는 연결 바를 만든다(주가 바뀌면 새 줄에서 둥글게 시작 · 마지막 칸은 둥글게 끝난다)
   let bandType = '';
   if (cyc.some(c => c.type === 'period')) bandType = 'period';
   else if (cyc.some(c => c.type === 'predicted')) bandType = 'pred';
@@ -294,8 +298,7 @@ function renderCalendarCell(state, date, inMonth, today, data, opt = {}) {
     if (bandType === 'period' || bandType === 'pred' || bandType === 'fertile') {
       const l = hasBandType(prev, bandType) && col !== 0;
       const r = hasBandType(next, bandType) && col !== 6;
-      const pItems = cyc.filter(c => c.type === 'period');
-      const estOnly = bandType === 'period' && pItems.length > 0 && pItems.every(c => c.est); // 추정 생리일은 점선 무늬
+      const estOnly = bandType === 'period' && dayPeriods.length > 0 && !dayActualPeriod; // 추정 생리일(종료일 없는 기록) — 점선 대신 연한 파스텔 실선
       bandHTML = `<span class="cal-band ${bandType}${estOnly ? ' est' : ''}${l ? ' l' : ''}${r ? ' r' : ''}" aria-hidden="true"></span>`;
     } else bandHTML = `<span class="cal-band ${bandType}" aria-hidden="true"></span>`;
   }
@@ -319,9 +322,18 @@ function renderCalendarCell(state, date, inMonth, today, data, opt = {}) {
   // 날짜 버튼 aria-label: 보이는 칩·연속 바·외 N개·점 요약
   const shownTitles = [...barShown.filter(b => b.label && b.text).map(b => b.text), ...shown.map(it => it.title)].filter(Boolean);
   const dotLabels = dots.map(d => d.label).filter(Boolean);
+  // v1.2.33: 하단 주기 연결 바도 aria-label 에 담는다(생리 · 생리 추정 · 생리 예정 · 가임기 · 배란)
+  const bandLabels = [];
+  if (cyc.some(c => c.type === 'period' && !c.est)) bandLabels.push('생리');
+  if (cyc.some(c => c.type === 'period' && c.est)) bandLabels.push('생리 추정');
+  if (cyc.some(c => c.type === 'predicted')) bandLabels.push('생리 예정');
+  if (cyc.some(c => c.type === 'ovulation_confirmed')) bandLabels.push('배란 확인');
+  else if (cyc.some(c => c.type === 'ovulation')) bandLabels.push('배란 예정');
+  if (cyc.some(c => c.type === 'fertile')) bandLabels.push('가임기');
   const ariaBits = [];
   if (hol) ariaBits.push(hol);
   if (dotLabels.length) ariaBits.push(dotLabels.join(' '));
+  if (bandLabels.length) ariaBits.push(bandLabels.join(' '));
   if (shownTitles.length) ariaBits.push(`${shownTitles.join(', ')}${rest > 0 ? ` 외 ${rest}개` : ''}`);
   else if (rest > 0) ariaBits.push(`일정 외 ${rest}개`);
   const cellAria = `${date}${ariaBits.length ? ' · ' + ariaBits.join(' · ') : ''}`;
@@ -421,7 +433,7 @@ function renderDetail(state, date, sums, opt = {}) {
         <div class="row mt4" style="gap:4px">
           <button type="button" class="btn ghost sq" style="min-height:44px;padding:0 10px" data-act="memory-polaroid" data-id="${esc(m.id)}">사진 저장</button>
           <button type="button" class="btn ghost sq" style="min-height:44px;padding:0 10px" data-act="memory-edit" data-id="${esc(m.id)}">수정</button>
-          <button type="button" class="btn danger icon" data-act="memory-del" data-id="${esc(m.id)}" aria-label="삭제">🗑</button>
+          <button type="button" class="btn danger icon" data-act="memory-del" data-id="${esc(m.id)}" aria-label="삭제" title="삭제">${iconSvg('trash', 18)}</button>
         </div>
       </div>
     </div>`).join('')}</div>` : '';
@@ -452,8 +464,9 @@ function renderDetail(state, date, sums, opt = {}) {
     mainHTML = txs.length ? txRows : emptyTxHTML;
   }
 
-  return `<div class="cal-panel detail-panel" data-mode="${mode}">
-    <span class="cal-grab" aria-hidden="true"><i></i></span>
+  const peek = !!state.settings.cal_panel_collapsed; // v1.2.33: 손잡이를 아래로 쓸어내리면 날짜 상세 접힘 — 달력이 화면 가득
+  return `<div class="cal-panel detail-panel${peek ? ' is-peek' : ''}" data-mode="${mode}" data-peek="${peek ? '1' : '0'}">
+    <button type="button" class="cal-grab" aria-label="${peek ? '날짜 상세 펼치기' : '날짜 상세 접고 달력 크게 보기'}" aria-expanded="${peek ? 'false' : 'true'}" title="아래로 쓸어내려 달력 크게 보기 · 다시 탭하면 펼침"><i></i></button>
     <div class="cal-phead">
       <button type="button" class="cal-pdate" data-act="cal-week-toggle" aria-expanded="${collapsed ? 'false' : 'true'}" aria-label="${esc(prettyDate(date))} · ${collapsed ? '이번 주만 보기 해제' : '선택한 주만 보기'} · ${esc(prettyDate(date))}">${esc(prettyDate(date))}</button>
       ${leaveChip}
@@ -691,7 +704,9 @@ export function render(state) {
   if (showCycle) {
     const cycAll = Object.values(cycleMap).flat();
     const has = (types) => cycAll.some(c => types.includes(c.type));
-    if (has(['period', 'predicted'])) lg('cycle', '생리');
+    // v1.2.33: 생리(진한 분홍)와 생리 예정·추정(연한 파스텔)을 범례로 나눠 표시
+    if (cycAll.some(c => c.type === 'period' && !c.est)) lg('cycle', '생리');
+    if (cycAll.some(c => (c.type === 'period' && c.est) || c.type === 'predicted')) lg('pred', '생리 예정·추정');
     if (has(['fertile'])) lg('fertile', '가임기');
     if (has(['ovulation', 'ovulation_confirmed'])) lg('ovul', '배란');
     if (has(['pill_day', 'pill_off'])) lg('pill', '피임약');
@@ -710,7 +725,7 @@ export function render(state) {
 
   const addAct = mode === 'ledger' ? 'add-tx' : 'add-event';
   const addLabel = mode === 'ledger' ? '지출 추가' : '일정 등록';
-  return `<div class="cal-app" data-mode="${mode}">
+  return `<div class="cal-app" data-mode="${mode}" data-panel="${state.settings.cal_panel_collapsed ? 'peek' : 'full'}">
     <div class="cal-hdr">
       <button class="cal-month-btn" type="button" data-act="cal-month-pick" aria-label="${y}년 ${m}월 · 월 선택과 주기 설정">${y}년 ${m}월${iconSvg('chevron-down', 13)}</button>
       <button class="cal-today-pill" type="button" data-act="cal-today" aria-label="오늘로 이동"><span>오늘</span></button>
@@ -1150,14 +1165,18 @@ export function openBillDetailSheet(state, ctx, billId) {
 
 // ── v1.2.26: 추억 읽기 전용 뷰어 — 공용 라이트박스(인화지 질감 + 날짜·시간 + 제목 + 일기 + [수정][사진 저장]) ──
 function openMemoryViewer(mem, ctx) {
-  const dateLine = polaroidDateText(mem.date, mem.taken_time || '');
-  const heading = dateLine || prettyDate(mem.date);
+  // v1.2.33(사용자 지시): 날짜·시간은 사진 안 주황 스탬프에만 — 상단 헤더·사진 밑 여백의 날짜 문구 제거 · 여백은 직접 쓰는 한 줄 손글씨 메모
   openLightbox({
     kind: 'polaroid',
-    heading,
-    badge: '추억',
+    heading: mem.title || '추억',
+    badge: mem.title ? '추억' : '',
+    onMemoChange: (val) => {
+      const st = import_store().store; if (!st) return;
+      const cur = (st.state.memories || []).find(x => x.id === mem.id); if (!cur) return;
+      cur.memo = val || null; st.save('memory-memo');
+    },
     items: [{
-      kind: 'polaroid', src: mem.photo || '', title: mem.title || '', note: mem.note || '',
+      kind: 'polaroid', src: mem.photo || '', title: mem.title || '', note: mem.note || '', ...(Object.prototype.hasOwnProperty.call(mem, 'memo') ? { memo: mem.memo || '' } : {}),
       date: mem.date || '', time: mem.taken_time || '', stamp: mem.stamp !== false,
       alt: [mem.title || '추억', mem.date || '', mem.taken_time || ''].filter(Boolean).join(' · '),
     }],
@@ -1165,7 +1184,8 @@ function openMemoryViewer(mem, ctx) {
       { id: 'edit', label: '✎ 수정', onClick: ({ close }) => { close('action'); const st = import_store().state; openMemorySheet(st, ctx, null, mem.id); } },
       { id: 'save', label: '사진 저장', primary: true, onClick: async () => {
         try {
-          const info = await exportPolaroidPng(mem);
+          const stNow = import_store().store; const fresh = ((stNow && stNow.state.memories) || []).find(x => x.id === mem.id) || mem; // 방금 고친 메모를 저장 PNG 에 반영
+          const info = await exportPolaroidPng(fresh);
           window.__rakhome.lastPolaroid = info;
           if (info.android) toast(info.ok === false ? (info.message || '사진을 저장하지 못했어요') : (info.message || '사진으로 저장했어요'));
           else toast(`사진으로 저장 · ${info.width}×${info.height}`);
@@ -1191,7 +1211,8 @@ function openMemorySheet(state, ctx, date, memoryId = null) {
       <input type="file" id="mem-file" accept="image/*" class="hidden">
     </div>
     <div class="field"><label for="mem-title">한 줄 제목</label><input class="input" id="mem-title" value="${esc(mem ? (mem.title || '') : '')}" placeholder="한 줄 제목" maxlength="40"></div>
-    <div class="field"><label for="mem-note">일기</label><textarea class="input" id="mem-note" rows="2" placeholder="짧은 메모" maxlength="120">${esc(mem ? (mem.note || '') : '')}</textarea><span class="hint">제목 40자 · 일기 120자까지 사진에 담겨요</span></div>
+    <div class="field"><label for="mem-memo">사진 밑 한 줄 메모 <span class="tiny muted">(손글씨)</span></label><input class="input" id="mem-memo" value="${esc(mem ? (('memo' in mem) ? (mem.memo || '') : (mem.note || '').slice(0, 60)) : '')}" placeholder="예: 크리스마스 저녁, 촛불 하나" maxlength="60"><span class="hint">사진 밑 여백에 교보손글씨로 들어가요 · 비우면 여백이 깔끔하게 비어요 (뷰어에서 여백을 눌러도 바로 입력)</span></div>
+    <div class="field"><label for="mem-note">일기</label><textarea class="input" id="mem-note" rows="2" placeholder="짧은 메모" maxlength="120">${esc(mem ? (mem.note || '') : '')}</textarea><span class="hint">사진에 담기는 건 한 줄 메모까지예요</span></div>
     <div class="form-grid">
       <div class="field"><label for="mem-date">날짜</label>${dateInputHTML('mem-date', d, { label: '날짜' })}</div>
       <div class="field"><label for="mem-time">시간</label>${timeInputHTML('mem-time', mem ? (mem.taken_time || '') : nowHM, { label: '시간' })}</div>
@@ -1204,13 +1225,13 @@ function openMemorySheet(state, ctx, date, memoryId = null) {
     onMount(sheet) {
       const q = s2 => sheet.querySelector(s2);
       if (mem) q('#mem-pick').textContent = '사진 변경';
-      const form = () => ({ date: q('#mem-date').value || d, title: textOrNull(q('#mem-title').value), note: textOrNull(q('#mem-note').value), taken_time: textOrNull(q('#mem-time').value), stamp: q('#mem-stamp').checked, photo: photoData });
+      const form = () => ({ date: q('#mem-date').value || d, title: textOrNull(q('#mem-title').value), note: textOrNull(q('#mem-note').value), memo: textOrNull(q('#mem-memo').value), taken_time: textOrNull(q('#mem-time').value), stamp: q('#mem-stamp').checked, photo: photoData });
       const draw = async () => {
         const cv = q('#mem-canvas'); const wrap = q('#mem-preview-wrap');
         if (!photoData) { cv.classList.add('hidden'); if (wrap) wrap.innerHTML = '<div class="empty">사진을 추가하면 폴라로이드로 보여요</div>'; return; }
         try {
           const f = form();
-          const c = await renderPolaroid(photoData, { title: f.title || '', note: f.note || '', date: f.date, time: f.taken_time || '', stamp: f.stamp });
+          const c = await renderPolaroid(photoData, { title: f.title || '', note: f.note || '', memo: f.memo || '', date: f.date, time: f.taken_time || '', stamp: f.stamp });
           cv.width = c.width; cv.height = c.height;
           cv.getContext('2d').drawImage(c, 0, 0);
           cv.classList.remove('hidden');
@@ -1252,7 +1273,7 @@ function openMemorySheet(state, ctx, date, memoryId = null) {
           try { inp.value = ''; } catch (e0) {}   // v1.2.22: 처리(성공·실패)가 끝난 뒤에만 입력을 비운다(Android content 파일 보호)
         }
       });
-      ['#mem-title', '#mem-note', '#mem-date', '#mem-time', '#mem-stamp'].forEach(sel => {
+      ['#mem-title', '#mem-memo', '#mem-note', '#mem-date', '#mem-time', '#mem-stamp'].forEach(sel => {
         const el = q(sel); if (!el) return;
         el.addEventListener('input', () => draw());
         el.addEventListener('change', () => draw());
@@ -1372,9 +1393,9 @@ export const actions = {
   // v1.2.20: 「일정 | 가계부」 2모드 전환 (예전 all·plan 값은 일정으로 흡수)
   'cal-filter': (ds) => { swipeCancel(); import('./store.js').then(({ store }) => { store.state.settings.calendar_filter = ds.filter === 'ledger' ? 'ledger' : 'event'; store.save('filter'); }); },
   'cal-cycle-layer': () => { import('./store.js').then(({ store }) => { store.state.settings.show_cycle_layer = !(store.state.settings.show_cycle_layer !== false); store.save('cycle-layer'); refreshCalMenuSheet(store.state); }); },
-  'cal-select': (ds) => { swipeCancel(); import('./store.js').then(({ store }) => { store.state.settings.selected_date = ds.date; if (monthOf(ds.date) !== store.state.settings.calendar_month) store.state.settings.calendar_month = monthOf(ds.date); store.save('select'); }); },
+  'cal-select': (ds) => { swipeCancel(); import('./store.js').then(({ store }) => { store.state.settings.selected_date = ds.date; if (monthOf(ds.date) !== store.state.settings.calendar_month) store.state.settings.calendar_month = monthOf(ds.date); if (store.state.settings.cal_panel_collapsed) store.state.settings.cal_panel_collapsed = false; /* v1.2.33: 날짜를 다시 누르면 날짜 상세 펼침 */ store.save('select'); }); },
   // v1.2.20: 선택 주 접기 — 선택한 날이 있는 주 한 줄만 남겨 아래 목록에 자리를 준다
-  'cal-week-toggle': () => { swipeCancel(); const st = import_store().store; if (!st) return; st.state.settings.cal_week_collapsed = !st.state.settings.cal_week_collapsed; st.save('week-collapse'); },
+  'cal-week-toggle': () => { swipeCancel(); const st = import_store().store; if (!st) return; if (st.state.settings.cal_panel_collapsed) { st.state.settings.cal_panel_collapsed = false; st.save('panel-peek'); return; } /* v1.2.33(클로드 2차): 접힌 상태에서 날짜를 누르면 한 주 접기가 아니라 날짜 상세 펼치기 */ st.state.settings.cal_week_collapsed = !st.state.settings.cal_week_collapsed; st.save('week-collapse'); },
   'cal-month-pick': () => { const st = import_store().store; if (!st) return; calPickerYear = null; openCalMenuSheet(st.state); },
   'cal-year-prev': () => { const st = import_store().store; if (!st) return; const mm = st.state.settings.calendar_month || currentMonthKST(); calPickerYear = (calPickerYear == null ? Number(mm.slice(0, 4)) : calPickerYear) - 1; if (document.querySelector('#cal-menu-sheet')) refreshCalMenuSheet(st.state); else openCalMenuSheet(st.state); },
   'cal-year-next': () => { const st = import_store().store; if (!st) return; const mm = st.state.settings.calendar_month || currentMonthKST(); calPickerYear = (calPickerYear == null ? Number(mm.slice(0, 4)) : calPickerYear) + 1; if (document.querySelector('#cal-menu-sheet')) refreshCalMenuSheet(st.state); else openCalMenuSheet(st.state); },
@@ -1642,11 +1663,51 @@ function swipeAnimate(dir) {
   swipe.endTimer = setTimeout(finish, SWIPE_MS + 160);
 }
 
+// v1.2.33(사용자 지시) — 날짜 상세 시트 손잡이: 아래로 쓸어내리면 시트가 접히고 달력이 화면 가득 · 위로 쓸어올리거나 탭하면 복귀
+let peekDrag = null;
+function peekSet(v) {
+  const st = window.__rakhome && window.__rakhome.store; if (!st) return;
+  if (!!st.state.settings.cal_panel_collapsed === v) return;
+  if (v) st.state.settings.cal_week_collapsed = false; // v1.2.33(클로드 2차): 접힘(달력 크게)은 항상 한 달 전체로
+  st.state.settings.cal_panel_collapsed = v; st.save('panel-peek');
+}
+function peekOnDown(e) {
+  const g = e.target && e.target.closest && e.target.closest('.cal-grab'); if (!g) return;
+  const panel = g.closest('.cal-panel'); if (!panel) return;
+  peekDrag = { pointerId: e.pointerId, y: e.clientY, x: e.clientX, dy: 0, wasPeek: panel.classList.contains('is-peek'), t: performance.now() };
+  try { g.setPointerCapture(e.pointerId); } catch (err) {}
+  try { e.preventDefault(); } catch (err) {}
+}
+function peekOnMove(e) {
+  if (!peekDrag || e.pointerId !== peekDrag.pointerId) return;
+  peekDrag.dy = e.clientY - peekDrag.y;
+}
+function peekOnUp(e) {
+  if (!peekDrag || e.pointerId !== peekDrag.pointerId) return;
+  const d = peekDrag; peekDrag = null;
+  const dy = d.dy, dist = Math.abs(dy), dt = performance.now() - d.t;
+  if (dist < 10 && dt < 700) { peekSet(!d.wasPeek); return; } // 탭 → 접기/펼치기
+  if (dy > 26) peekSet(true); else if (dy < -26) peekSet(false);
+}
+// v1.2.33(클로드 1차): 제스처 취소(pointercancel)는 접힘/펼침을 바꾸지 않는다 · 키보드 Enter/Space(click detail 0)는 탭과 같은 토글
+function peekOnCancel(e) { if (peekDrag && e.pointerId === peekDrag.pointerId) peekDrag = null; }
+function peekOnClick(e) {
+  if (e.detail !== 0) return; // 포인터 탭은 pointerup 에서 처리
+  const g = e.target && e.target.closest && e.target.closest('.cal-grab'); if (!g) return;
+  const panel = g.closest('.cal-panel'); if (!panel) return;
+  peekSet(!panel.classList.contains('is-peek'));
+  requestAnimationFrame(() => { const g2 = document.querySelector('.cal-grab'); if (g2) { try { g2.focus(); } catch (err) {} } }); // 다시 그린 뒤에도 손잡이에 포커스 유지
+}
 if (typeof document !== 'undefined') {
   document.addEventListener('pointerdown', swipeOnDown, { passive: true });
   document.addEventListener('pointermove', swipeOnMove, { passive: false });
   document.addEventListener('pointerup', swipeOnUp);
   document.addEventListener('pointercancel', swipeOnUp);
+  document.addEventListener('pointerdown', peekOnDown, { passive: false });
+  document.addEventListener('pointermove', peekOnMove, { passive: true });
+  document.addEventListener('pointerup', peekOnUp);
+  document.addEventListener('pointercancel', peekOnCancel);
+  document.addEventListener('click', peekOnClick);
 }
 
 export { renderDetail, planItemsByDay };
