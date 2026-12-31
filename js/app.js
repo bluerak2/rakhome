@@ -508,6 +508,8 @@ async function boot() {
     <main class="app-main"><section class="view" id="view"></section></main>
     <button class="fab" type="button" data-act="open-scan" aria-label="추가 — 지출·일정·사진" title="추가">${iconSvg('plus', 22)}</button>
     <nav class="bottomnav" aria-label="하단 탭"><div class="bottomnav-inner">${TABS.map(t => `<button class="nav-btn" type="button" data-tab="${t.id}"><span class="nav-ico" aria-hidden="true">${iconSvg(t.icon, 22)}</span><span>${t.label}</span></button>`).join('')}</div></nav>`;
+  // v1.2.31: 새로고침으로 기록 탭에 바로 들어올 때 afterRender·onEnter 가 window.__rakhome.store 를 먼저 읽으므로 미리 붙여 둔다
+  window.__rakhome = Object.assign(window.__rakhome || {}, { version: APP_VERSION, store, getState: () => store.state, ctx });
   // PIN 잠금 설정 시에는 화면 내용을 먼저 그리지 않고, 잠금 해제 후에만 렌더한다.
   const locked = showLockIfNeeded(startUI);
   if (!locked) startUI();

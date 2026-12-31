@@ -3,6 +3,7 @@
 //  · v1.2.27: 기록장 안 「목록 | 달력」 토글 — 격자선 없는 에디토리얼 문화 달력(기간 리본 게임·책·드라마 · 하루 포스터 영화·공연·뮤지컬 · 마루부리 월 제목 · 작성자 필터 연동 · 월 요약 · 선택한 날 카드)
 //  · v1.2.27: 넓은 화면(≥700px · 갤럭시 폴드 내부 디스플레이)에서 리뷰·일기 상세를 종이책 2쪽 스프레드로 — 왼쪽 표지·작품 메타·스크린샷 / 오른쪽 아이보리 종이 + 제목 마루부리 + 본문 오뮤 다예쁨체 + 책등 그림자 + 쪽 번호
 //  · v1.2.29: 새 일기는 🔒 나만 보기(private)가 기본 공개 범위(2026-12-31 사용자 지시 · 기존 일기는 저장된 공개 범위 유지 · 문화 리뷰 기본은 부부 공개 그대로) · 나만 보기 사진 메타(culture_private.assets) 저장 실패 롤백 보완
+//  · v1.2.31: 「목록 | 달력 | 분석」 3탭 — 분석(별점 분포 · 플랫폼/연도·재관람 분포 · 선호 태그 워드클라우드 · 취향 기반 추천 5개) · 목록 정렬(최근 수정/기록/입력순 · 별점 · 제목 · 장르) · 목록 상태 필터 제거 · 게임·책·드라마 시작일~종료일 연한 색 연결 바(종료일 없으면 시작일 '시작' 표시)
 import {
   esc, uid, todayKST, nowKST, textOrNull, memberName, dateInputHTML, timeInputHTML, currentMonthKST,
   isLikelyImageFile, processRecordPhoto, photoErrorMessage, photoErrorShort,
@@ -11,6 +12,7 @@ import { openSheet, closeSheet, toast, confirmSheet, resetSheetHistory } from '.
 import { putAsset, getAsset, resolveAsset, deleteAssetBlob, tryUploadAsset, tryRemoveUploadedAsset, markAssetsDeleted } from './media-store.js';
 import { openLightbox } from './lightbox.js';
 import { searchMeta, candidateToMeta, fetchCoverDraft, META_SOURCE_LABEL } from './meta-fetch.js';
+import { REC_CATALOG } from './recommend-catalog.js';
 
 export const REC_KINDS = [['game', '게임'], ['movie', '영화'], ['drama', '드라마'], ['book', '책'], ['show', '공연·뮤지컬']];
 export const REC_KIND_LABEL = { game: '게임', movie: '영화', drama: '드라마', book: '책', show: '공연·뮤지컬' };
@@ -19,8 +21,22 @@ export const REC_STATUS_LABEL = { done: '완료', doing: '하는 중', paused: '
 export const REC_STATUS_TONE = { done: 'ok', doing: 'accent', paused: 'muted', wish: 'muted' };
 export const REC_TAGS = ['액션/RPG', '힐링', '스릴러/추리', '로맨스', 'SF/판타지', '드라마/일상', '다큐/교양', '자기계발', '코미디'];
 export const REC_SHOT_MAX = 6;
-export const REC_KIND_TONE = { game: '#8A6A2E', book: '#56705A', drama: '#7A3B45', movie: '#8A4B3A', show: '#6A4C8A' }; // v1.2.27 문화 달력 리본 기본색(포스터 대표색 meta.tone 이 있으면 그걸 우선)
+export const REC_KIND_TONE = { game: '#8A6A2E', book: '#56705A', drama: '#7A3B45', movie: '#8A4B3A', show: '#6A4C8A' }; // v1.2.27 문화 달력 리본 기본색 — v1.2.31부터 리본은 카테고리별 연한 파스텔(색은 styles.css `.rec-cal-rib.rec-k-*`)
 export const REC_CAL_WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
+// v1.2.31 — 목록 정렬 기준(localStorage 저장 · 기기 로컬) · 분석 추천
+//  · 별점 정렬은 미평가 항목을 항상 맨 뒤로 · 장르 가나다순은 장르/태그 없는 항목을 맨 뒤로(같은 장르 안은 제목 가나다순)
+export const REC_SORTS = [
+  ['updated', '최근 수정순', '고친 순서'],
+  ['date', '본 날짜순', '본 날·끝낸 날 최신순'],
+  ['created', '최근 추가순', '처음 적은(추가한) 순서'],
+  ['rating_desc', '별점 높은순', '높은 별점부터 · 미평가 맨 뒤'],
+  ['rating_asc', '별점 낮은순', '낮은 별점부터 · 미평가 맨 뒤'],
+  ['title', '제목 가나다순', '제목 가나다순'],
+  ['genre', '장르 가나다순', '장르·태그 가나다순 · 없으면 맨 뒤'],
+];
+export const REC_SORT_KEY = 'rakhome_rec_sort_v1';
+export const REC_REC_MIN_RATED = 3;
+export const REC_TARGET_COUNT = 5;
 const PERIOD_KINDS = new Set(['game', 'drama', 'book']); // 기간형(시작~종료) · 나머지(영화·공연)는 본 날짜 하나
 
 function store() { return window.__rakhome.store; }
@@ -91,6 +107,21 @@ export function privBag(st) {
 export function readEntries(st) { return [...((st && st.culture_entries) || []), ...privBag(st).entries]; }
 export function readDiary(st) { return [...((st && st.culture_diary) || []), ...privBag(st).diary]; }
 export function recVisOf(e) { return e && e.visibility === 'private' ? 'private' : 'shared'; }
+// v1.2.31 (클로드 [높음] 반영): 카테고리 양식으로 적은 추가 정보(플랫폼·극장/OTT·시즌/회차·구절·좌석·캐스트)를 상세·책 펼침·PDF 에서도 보여 준다
+export function recMetaExtra(e) {
+  const m = (e && e.meta) || {};
+  const out = [];
+  const val = v => Array.isArray(v) ? v.filter(Boolean).join(' · ') : String(v == null ? '' : v).trim();
+  if (!e) return out;
+  if (e.kind === 'game' && val(m.platform)) out.push(['플랫폼', val(m.platform).replace(/^(ios|아이폰|아이패드|iphone|ipad)$/i, '모바일')]); // 기존 iOS 값 표시는 모바일로
+  if (e.kind === 'movie' && val(m.place)) out.push(['극장/OTT', val(m.place)]);
+  if (e.kind === 'drama' && val(m.place)) out.push(['OTT/채널', val(m.place)]);
+  if (e.kind === 'drama' && val(m.season)) out.push(['시즌/회차', val(m.season)]);
+  if (e.kind === 'book' && val(m.quote)) out.push(['구절', val(m.quote)]);
+  if (e.kind === 'show' && val(m.seat)) out.push(['좌석', val(m.seat)]);
+  if (e.kind === 'show' && val(m.cast)) out.push(['캐스트', val(m.cast)]);
+  return out;
+}
 // v1.2.29 (클로드 검수 반영) ── 「나만 보기」로 옮긴 ID 표시(id→1 맵) — 공유 문서에 ID만 남겨 상대 기기 병합으로 되살아나지 않게 한다
 export function privIds(st, kind) {
   if (!st) return {};
@@ -127,16 +158,17 @@ function authorRank(e) { return e.author === 'wife' ? 1 : 0; }
 // ── v1.2.27 문화 달력 계산(순수 함수 — 테스트에서 직접 검증) ───────────────
 function calDateOf(s) { return /^\d{4}-\d{2}-\d{2}/.test(String(s || '')) ? String(s).slice(0, 10) : null; }
 function calDayNum(ds) { return Math.round(Date.parse(ds + 'T00:00:00Z') / 86400000); }
-// 항목이 달력에서 차지하는 날짜 범위 — 기간형은 started_at~finished_at(진행 중이면 오늘까지), 하루형은 watched_at. 상태 wish는 달력에 그리지 않는다
+// 항목이 달력에서 차지하는 날짜 범위 — 기간형은 started_at~finished_at, 하루형은 watched_at. 상태 wish는 달력에 그리지 않는다
+//  v1.2.31: 기간형(게임·책·드라마)은 종료일이 비어 있으면 오늘까지 늘리지 않고 시작일 하루만 `startOnly`(‘시작’)로 표시한다
 export function recEntrySpan(e, today) {
   if (!e || e.status === 'wish') return null;
   if (PERIOD_KINDS.has(e.kind)) {
-    let s = calDateOf(e.started_at) || calDateOf(e.finished_at);
-    let f = calDateOf(e.finished_at) || calDateOf(e.started_at);
+    const s0 = calDateOf(e.started_at) || calDateOf(e.finished_at);
+    const f0 = calDateOf(e.finished_at);
+    let s = s0, f = f0 || s0;
     if (!s || !f) return null;
-    if (!calDateOf(e.finished_at) && (e.status === 'doing' || e.status === 'paused')) f = (today && today > s) ? today : s;
     if (f < s) { const t = s; s = f; f = t; }
-    return { start: s, end: f, day: false };
+    return { start: s, end: f, day: false, startOnly: !f0 };
   }
   const w = calDateOf(e.watched_at);
   return w ? { start: w, end: w, day: true } : null;
@@ -183,11 +215,11 @@ export function buildCultureCalendar(entries, month, opts = {}) {
     for (const { e, sp } of items) {
       const au = e.author === 'wife' ? 'wife' : 'me';
       if (cur && calDayNum(sp.start) <= calDayNum(cur.sp.end) + 1) {
-        if (sp.end > cur.sp.end) cur.sp.end = sp.end;
+        if (sp.end > cur.sp.end) { cur.sp.end = sp.end; cur.startOnly = false; }
         if (!cur.authors.includes(au)) cur.authors.push(au);
         cur.priv = cur.priv && e.visibility === 'private';
       } else {
-        cur = { e, key, title: e.title || '', tone: ribbonColor(e), authors: [au], priv: e.visibility === 'private', date: sp.start, sp: { start: sp.start, end: sp.end } };
+        cur = { e, key, title: e.title || '', tone: ribbonColor(e), authors: [au], priv: e.visibility === 'private', date: sp.start, sp: { start: sp.start, end: sp.end }, startOnly: !!sp.startOnly };
         timed.push(cur);
       }
     }
@@ -213,7 +245,7 @@ export function buildCultureCalendar(entries, month, opts = {}) {
       const f = it.sp.end > monthEnd ? monthEnd : it.sp.end;
       if (f < wStart || s > wEnd) continue;
       const lo = s > wStart ? s : wStart, hi = f < wEnd ? f : wEnd;
-      segs.push({ e: it.e, key: it.key, title: it.title, tone: it.tone, authors: it.authors, priv: it.priv, col0: calDayNum(lo) - wStartNum2, col1: calDayNum(hi) - wStartNum2, clipL: it.sp.start < wStart, clipR: it.sp.end > wEnd, day: false });
+      segs.push({ e: it.e, key: it.key, title: it.title, tone: it.tone, authors: it.authors, priv: it.priv, col0: calDayNum(lo) - wStartNum2, col1: calDayNum(hi) - wStartNum2, clipL: it.sp.start < wStart, clipR: it.sp.end > wEnd, day: false, startOnly: !!it.startOnly && s === f });
     }
     // 하루형(영화·공연·뮤지컬)은 포스터로, 기간형은 리본으로 — 같은 작품은 이미 하나로 합쳐졌다
     segs.sort((a, b) => (b.col1 - b.col0) - (a.col1 - a.col0) || a.col0 - b.col0 || String(a.title || '').localeCompare(String(b.title || '')));
@@ -299,10 +331,444 @@ function findGroup(st, key) {
   return null;
 }
 
+// ── v1.2.31 목록 정렬 (순수 함수 — 테스트에서 직접 검증) ───────────────────────
+export function recSortId() {
+  try { const v = localStorage.getItem(REC_SORT_KEY); return REC_SORTS.some(s => s[0] === v) ? v : 'updated'; } catch (e) { return 'updated'; }
+}
+export function setRecSort(v) {
+  if (!REC_SORTS.some(s => s[0] === v)) return false;
+  ui.sort = v;
+  try { localStorage.setItem(REC_SORT_KEY, v); } catch (e) {}
+  return true;
+}
+export function recSortLabel(v) { const s = REC_SORTS.find(x => x[0] === v); return s ? s[1] : REC_SORTS[0][1]; }
+function splitRecTokens(v) {
+  if (Array.isArray(v)) return v.flatMap(splitRecTokens);
+  return String(v == null ? '' : v).split(/[,\/·|;]+/).map(s => s.trim()).filter(Boolean);
+}
+// 작품(그릅)의 별점 — 평가한 리뷰(0.5 이상)의 평생, 평가가 없으면 null(정렬 시 항상 맨 뒤)
+export function recGroupRating(g) {
+  const rated = (g.entries || []).filter(e => Number(e.rating) >= 0.5);
+  if (!rated.length) return null;
+  return rated.reduce((a, e) => a + Number(e.rating), 0) / rated.length;
+}
+// 작품(그릅)의 대표 장르 — meta.genres → meta.genre → tags → meta.tags 순서의 첫 값(없으면 '')
+export function recGroupGenre(g) {
+  const ordered = [g.latest, ...(g.entries || [])].filter(Boolean);
+  for (const e of ordered) {
+    const m = e.meta || {};
+    const fromMeta = [...splitRecTokens(m.genres), ...splitRecTokens(m.genre)];
+    if (fromMeta.length) return fromMeta[0];
+    if (Array.isArray(e.tags) && e.tags.length) return String(e.tags[0]);
+    const mt = splitRecTokens(m.tags);
+    if (mt.length) return mt[0];
+  }
+  return '';
+}
+// 작품의 가장 늦은 기록 날짜 — 기간형은 종료일(없으면 시작일), 하루형은 본 날짜
+export function recGroupSortDate(g) {
+  let m = '';
+  for (const e of (g.entries || [])) {
+    const d = PERIOD_KINDS.has(e.kind) ? (calDateOf(e.finished_at) || calDateOf(e.started_at)) : calDateOf(e.watched_at);
+    if (d && d > m) m = d;
+  }
+  return m;
+}
+function recGroupCreated(g) {
+  let m = '';
+  for (const e of (g.entries || [])) {
+    const c = String(e.created_at || '');
+    if (c > m) m = c;
+  }
+  return m;
+}
+export function sortRecGroups(groups, sortId) {
+  const id = REC_SORTS.some(s => s[0] === sortId) ? sortId : 'updated';
+  const arr = (groups || []).slice();
+  const cmpTitle = (a, b) => String((a.latest && a.latest.title) || '').localeCompare(String((b.latest && b.latest.title) || ''), 'ko');
+  const byUpdated = (a, b) => String(b.updated || '').localeCompare(String(a.updated || '')) || cmpTitle(a, b);
+  if (id === 'updated') return arr.sort(byUpdated);
+  if (id === 'date') return arr.sort((a, b) => { const da = recGroupSortDate(a), db = recGroupSortDate(b); if (da && db && da !== db) return db.localeCompare(da); if (da && !db) return -1; if (!da && db) return 1; return byUpdated(a, b); });
+  if (id === 'created') return arr.sort((a, b) => { const ca = recGroupCreated(a), cb = recGroupCreated(b); if (ca && cb && ca !== cb) return cb.localeCompare(ca); if (ca && !cb) return -1; if (!ca && cb) return 1; return byUpdated(a, b); });
+  if (id === 'rating_desc' || id === 'rating_asc') return arr.sort((a, b) => {
+    const ra = recGroupRating(a), rb = recGroupRating(b);
+    if (ra == null && rb == null) return byUpdated(a, b);
+    if (ra == null) return 1;   // 미평가는 항상 맨 뒤
+    if (rb == null) return -1;
+    if (ra !== rb) return id === 'rating_desc' ? rb - ra : ra - rb;
+    return byUpdated(a, b);
+  });
+  if (id === 'title') return arr.sort((a, b) => cmpTitle(a, b) || byUpdated(a, b));
+  if (id === 'genre') return arr.sort((a, b) => {
+    const ga = recGroupGenre(a), gb = recGroupGenre(b);
+    if (!ga && !gb) return cmpTitle(a, b) || byUpdated(a, b);
+    if (!ga) return 1;          // 장르·태그 없음은 맨 뒤
+    if (!gb) return -1;
+    return ga.localeCompare(gb, 'ko') || cmpTitle(a, b) || byUpdated(a, b);
+  });
+  return arr.sort(byUpdated);
+}
+function sortButtonHTML() {
+  const cur = recSortLabel(ui.sort);
+  return `<button type="button" class="rec-sort-btn" data-rec-sort-open aria-haspopup="dialog" aria-label="정렬 기준 — 지금 ${esc(cur)}"><span class="rec-sort-k">정렬</span><span class="rec-sort-cur">${esc(cur)}</span><span aria-hidden="true">▾</span></button>`;
+}
+
+// ── v1.2.31 기록장 「분석」 — 별점 분포 · 플랫폼/연도·재관람 분포 · 선호 태그 워드클라우드 · 취향 기반 추천 ──
+export const REC_PLATFORM_META = [
+  ['PC', 'PC', '#2F5D7C'], ['Switch', 'Switch', '#E0625A'], ['PS', 'PS', '#4F7CF7'],
+  ['NDS', 'NDS', '#7C6BD6'], ['3DS', '3DS', '#B05AD6'], ['GBA', 'GBA', '#D97706'], ['GBC', 'GBC', '#0E8A8A'], ['Wii', 'Wii', '#8FB3D9'],
+  ['Xbox', 'Xbox', '#22A06B'], ['Android', 'Android', '#10B981'], ['Mobile', '모바일', '#8B5CF6'], ['unknown', '미지정', '#9CA3AF'],
+];
+const REC_WORD_LEXICON = ['SF', '판타지', '로맨스', '스릴러', '추리', '액션', 'RPG', '힐링', '드라마', '코미디', '공포', '미스터리', '어드벤처', '모험', '오픈월드', '전략', '시뮬레이션', '퍼즐', '음악', '우주', '시간', '가족', '성장', '우정', '역사', '전쟁', '문학', '철학', '심리', '과학', '경제', '자기계발', '에세이', '만화', '애니메이션', '수사', '생존', '농장', '인디', '로그라이크', '플랫포머', 'FPS', 'MMORPG', '턴제', '스토리', '사이버펑크', '포스트아포칼립스', '신화', '마법', '청춘', '다큐', '교양', '생산성', '인간관계', '사랑', '이별', '복수', '재난', '서부', '느와르', '히어로', '레이싱', '파티', '수집', '도전', '경영', '투자', '건강', '요리', '여행', '다크 판타지', '메트로배니아', '덱빌딩', 'RTS', 'MOBA', '배틀로얄', '샌드박스'];
+const REC_WORD_STOP = new Set(['그리고', '하지만', '그래서', '정말', '너무', '진짜', '아주', '조금', '많이', '다시', '그냥', '이런', '저런', '그런', '때문', '있는', '없는', '있어요', '없어요', '했다', '한다', '하는', '되는', '되고', '같은', '같아요', '같다', '보다', '부터', '까지', '에서', '으로', '에게', '한테', '그때', '이때', '저때', '그게', '이게', '저게', '우리', '내가', '제가', '뭔가', '누가', '무슨', '어떤', '어느', '매우', '완전', '약간', '거의', '아직', '벌써', '이미', '다른', '모든', '어떻게', '그것', '이것', '저것', '인데', '하고', '해서', '하면', '하여', '되어', '했어요', '였어요', '이에요', '예요', '습니다', '입니다', '보는', '봤다', '봤어요', '좀', '잘', '더', '안', '못', '왜', '뭐', '너', '나', '이거', '그거', '저거', '한번', '때', '것', '수', '거', '등', '및', '후', '전', '중', '내', '외']);
+function recDetectPlatform(s) {
+  const t = String(s || '').toLowerCase().trim();
+  if (!t) return null;
+  // v1.2.31: 휴대기·구기종 인식 — 3DS/GBA/GBC/NDS/Wii 를 Switch 보다 먼저(‘닌텐도 3DS’가 Switch 로 새지 않게)
+  if (/3ds/.test(t)) return '3DS';
+  if (/gba|게임보이\s?어드밴스|game\s?boy\s?advance/.test(t)) return 'GBA';
+  if (/gbc|게임보이\s?컬러|game\s?boy\s?color/.test(t)) return 'GBC';
+  if (/\bnds\b|\bdsi\b|닌텐도\s?ds|닌텐도ds/.test(t)) return 'NDS';
+  if (/\bwii\b/.test(t)) return 'Wii';
+  if (/playstation|플레이스테이션|플스|\bps[2-5p]?\b|\bpsn\b/.test(t)) return 'PS';
+  if (/switch|스위치|닌텐도/.test(t)) return 'Switch';
+  if (/xbox|엑스박스/.test(t)) return 'Xbox';
+  // v1.2.31 사용자 확인(15:02): 이 사용자의 기록에 iOS 게임은 없다 — 아이폰/iOS 라벨은 모두 '모바일'로 묶는다(iOS 버킷 없음 · 이미 가져온 iOS 값도 모바일로 보임)
+  if (/\bios\b|아이폰|아이패드|iphone|ipad|앱\s?스토어|모바일|mobile/.test(t)) return 'Mobile';
+  if (/android|안드로이드|갤럭시|구글\s?플레이/.test(t)) return 'Android';
+  if (/\bpc\b|스팀|steam|윈도우|windows/.test(t)) return 'PC';
+  return null;
+}
+// 게임 기록의 플랫폼 추정 — 명시 필드(meta.platform(s)·device · 미니맵 platform_label) → Steam 출처 → 태그·장르 → 진행 메모·후기 순서로 보고, 아무 단서도 없으면 'unknown'(미지정)
+export function recPlatformOf(e) {
+  const m = (e && e.meta) || {};
+  const ex = [];
+  for (const v of [m.platform, m.platforms, m.platform_name, m.device, m.minimap && m.minimap.platform_label]) { if (Array.isArray(v)) v.forEach(x => ex.push(String(x))); else if (v != null) ex.push(String(v)); }
+  for (const s of ex) { const p = recDetectPlatform(s); if (p) return p; }
+  if (m.source === 'steam') return 'PC';
+  const fields = [...(Array.isArray(e.tags) ? e.tags : []), ...splitRecTokens(m.genres), ...splitRecTokens(m.genre), ...splitRecTokens(m.tags)];
+  for (const s of fields) { const p = recDetectPlatform(s); if (p) return p; }
+  // v1.2.31 (클로드·ChatGPT 검수 반영): 후기·진행 메모 문장에서 플랫폼을 추정하지 않는다 — "PS5로 다시 하고 싶다"·"스위치를 눌러" 같은 문장 오분류 방지
+  return 'unknown';
+}
+export function buildPlatformDist(list) {
+  const counts = {};
+  for (const e of (list || [])) { const p = recPlatformOf(e); counts[p] = (counts[p] || 0) + 1; }
+  const total = (list || []).length;
+  if (!total) return null;
+  const items = REC_PLATFORM_META.filter(([k]) => counts[k]).map(([key, label, color]) => ({ key, label, color, count: counts[key], pct: Math.round(counts[key] / total * 1000) / 10 }))
+    .sort((a, b) => b.count - a.count);
+  return { total, items };
+}
+const REC_YEAR_BUCKETS = ['~1980년대', '1990년대', '2000년대', '2010년대', '2020년대'];
+function recYearBucket(y) {
+  const n = Number(y);
+  if (!Number.isFinite(n) || n < 1880 || n > 2100) return null;
+  if (n < 1990) return '~1980년대';
+  if (n < 2000) return '1990년대';
+  if (n < 2010) return '2000년대';
+  if (n < 2020) return '2010년대';
+  return '2020년대';
+}
+export function buildYearDist(list) {
+  const counts = {}; let total = 0;
+  for (const e of (list || [])) { const b = recYearBucket(e.meta && e.meta.year); if (!b) continue; counts[b] = (counts[b] || 0) + 1; total++; }
+  if (!total) return null;
+  const items = REC_YEAR_BUCKETS.filter(b => counts[b]).map(b => ({ label: b, count: counts[b], pct: Math.round(counts[b] / total * 1000) / 10 }));
+  return { total, items };
+}
+function recFinishCount(e) { return Math.max(1, parseInt(e.session_no, 10) || 1); }
+export function buildRewatchDist(list) {
+  const total = (list || []).length; if (!total) return null;
+  const rewatch = (list || []).filter(e => recFinishCount(e) >= 2).length;
+  return { total, first: total - rewatch, rewatch, pct: Math.round(rewatch / total * 1000) / 10 };
+}
+function recWorkPlatform(g) { return g.entries.find(e => recPlatformOf(e) !== 'unknown') || g.latest || g.entries[0]; }
+function recWorkYear(g) { const e = g.entries.find(x => x.meta && x.meta.year) || g.latest || g.entries[0]; return e && e.meta ? e.meta.year : null; }
+// 선호 장르·태그·후기 키워드 — 필드(태그·장르) 2점 + 본문 키워드 1점 · 별점 가중치(0.2~1) · 빈도 순 · 상위 20개(글자 크기 12~32px · 투명도 0.55~1)
+export function buildWordCloud(list) {
+  const map = new Map();
+  const add = (word, w, kind) => {
+    const clean = String(word || '').replace(/^#+/, '').trim();
+    if (!clean || clean.length < 1 || clean.length > 16) return;
+    const key = clean.toLowerCase();
+    if (REC_WORD_STOP.has(key)) return;
+    if (!map.has(key)) map.set(key, { word: clean, count: 0, weight: 0, field: 0, body: 0 });
+    const it = map.get(key); it.count += 1; it.weight += w; if (kind === 'field') it.field += w; else it.body += w;
+  };
+  for (const e of (list || [])) {
+    const r = Number(e.rating) || 0;
+    const rf = r >= 0.5 ? Math.max(0.2, Math.min(1, r / 5)) : 0.5;
+    const m = e.meta || {};
+    const fieldToks = [...(Array.isArray(e.tags) ? e.tags : []), ...splitRecTokens(m.genres), ...splitRecTokens(m.genre), ...splitRecTokens(m.tags)];
+    for (const t of fieldToks) add(t, 2 * rf, 'field');
+    const text = [e.review, e.kind === 'game' ? '' : e.progress_note].filter(Boolean).join(' '); // 게임 progress_note(플레이타임)는 키워드 분석에서 제외
+    if (text) {
+      const low = text.toLowerCase().replace(/\d+\s*시간/g, ' '); // '2시간 30분' 소요 시간은 키워드 제외
+      for (const lw of REC_WORD_LEXICON) {
+        const ll = lw.toLowerCase();
+        if (low.includes(ll)) {
+          let n = 0, i = 0; while ((i = low.indexOf(ll, i)) !== -1) { n++; i += ll.length; }
+          for (let k = 0; k < Math.min(n, 3); k++) add(lw, 1 * rf, 'body');
+        }
+      }
+      const toks = text.split(/[^\p{L}\p{N}]+/u).filter(t => t.length >= 2 && t.length <= 12 && !/^\d+$/.test(t) && !REC_WORD_STOP.has(t.toLowerCase()));
+      const cnt = {}; for (const t of toks) cnt[t.toLowerCase()] = (cnt[t.toLowerCase()] || 0) + 1;
+      for (const [k, n] of Object.entries(cnt)) if (n >= 2) add(k, 0.6 * rf * (n - 1), 'body');
+    }
+  }
+  let words = [...map.values()].filter(w => w.weight > 0).sort((a, b) => b.weight - a.weight || b.count - a.count || a.word.localeCompare(b.word, 'ko')).slice(0, 20);
+  const maxW = words.length ? words[0].weight : 1;
+  return words.map(w => {
+    const ratio = Math.sqrt(Math.max(0, w.weight) / maxW);
+    return { word: w.word, count: w.count, weight: Math.round(w.weight * 100) / 100, size: Math.round(12 + 18 * ratio), opacity: 1 }; // v1.2.31 UX: 정보성 텍스트는 투명도 1 고정
+  });
+}
+export function buildCultureAnalysis(entries, opts = {}) {
+  const kind = opts.kind || 'all';
+  const author = opts.author || 'all';
+  // v1.2.31 (클로드 [높음] 반영): 위시(담아 둔 목록)는 분석 수치에서 제외 — 추천의 중복 제외에는 그대로 포함된다
+  const list = (entries || []).filter(e => e && e.status !== 'wish' && (kind === 'all' || e.kind === kind) && (author === 'all' || e.author === author));
+  // 별점 분포 — 0.5~5.0 · 10단계
+  const BUCKETS = [0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5];
+  const counts = BUCKETS.map(() => 0);
+  let ratedCount = 0, sum = 0;
+  for (const e of list) {
+    const r = Number(e.rating) || 0;
+    if (r < 0.5) continue;
+    const idx = Math.min(9, Math.max(0, Math.round(r * 2) - 1));
+    counts[idx] += 1; ratedCount += 1; sum += BUCKETS[idx];
+  }
+  const avg = ratedCount ? Math.round((sum / ratedCount) * 10) / 10 : null;
+  const maxCount = Math.max(...counts);
+  let topIdx = -1;
+  if (ratedCount) { for (let i = counts.length - 1; i >= 0; i--) if (counts[i] === maxCount) { topIdx = i; break; } }
+  const buckets = BUCKETS.map((rating, i) => ({ rating, count: counts[i], pct: ratedCount ? Math.round(counts[i] / ratedCount * 1000) / 10 : 0, top: i === topIdx }));
+  const rating = {
+    count: ratedCount, avg, maxCount, top: topIdx >= 0 ? BUCKETS[topIdx] : null, topCount: topIdx >= 0 ? counts[topIdx] : 0, buckets,
+    tone: avg == null ? '' : avg >= 4 ? '후하게 주는 편이에요' : avg <= 2.5 ? '깐깐하게 주는 편이에요' : '고르게 주는 편이에요',
+  };
+  // v1.2.31 분포는 작품(그릅) 기준 — 부부가 같은 작품을 두 번 기록해도 1편으로 센다
+  const groups = groupEntries(list);
+  const works = groups.length;
+  const gameGroups = groups.filter(g => g.latest && g.latest.kind === 'game');
+  const nonGameGroups = groups.filter(g => g.latest && g.latest.kind !== 'game');
+  const platform = gameGroups.length ? buildPlatformDist(gameGroups.map(recWorkPlatform)) : null;
+  let years = null;
+  if (kind !== 'game' && nonGameGroups.length) {
+    const reps = nonGameGroups.map(recWorkYear).map(y => ({ meta: { year: y } })).filter(e => e.meta.year != null);
+    years = buildYearDist(reps);
+  }
+  let rewatch = null;
+  if (kind !== 'game' && nonGameGroups.length) {
+    const total = nonGameGroups.length;
+    const re = nonGameGroups.filter(g => g.entries.some(e => recFinishCount(e) >= 2)).length;
+    rewatch = { total, first: total - re, rewatch: re, pct: Math.round(re / total * 1000) / 10 };
+  }
+  return { kind, author, total: list.length, works, rating, platform, years, rewatch, words: buildWordCloud(list) };
+}
+// 후기 키워드 → 카탈로그 태그 별칭 (v1.2.31 클로드 [높음] 반영: '스릴러·추리'로 적은 후기가 '스릴러/추리' 태그와 이어지게)
+const REC_KEYWORD_ALIAS = { '스릴러': '스릴러/추리', '추리': '스릴러/추리', 'SF': 'SF/판타지', '판타지': 'SF/판타지', '액션': '액션/RPG', 'RPG': '액션/RPG', '드라마': '드라마/일상', '다큐': '다큐/교양', '교양': '다큐/교양' };
+function recCanonToken(t) { const s = String(t == null ? '' : t).trim(); return REC_KEYWORD_ALIAS[s] || REC_KEYWORD_ALIAS[s.toUpperCase()] || s; }
+// 내 기록에서 취향 태그·키워드 추출 — 태그 · meta.genres/genre/tags · 후기 속 키워드 렉시콘(별칭은 카탈로그 태그로 정규화 · 게임 플레이타임 메모는 제외)
+export function recTokensOf(e) {
+  const m = (e && e.meta) || {};
+  const out = [...(Array.isArray(e.tags) ? e.tags : []), ...splitRecTokens(m.genres), ...splitRecTokens(m.genre), ...splitRecTokens(m.tags)].map(recCanonToken);
+  const text = [e.review, e && e.kind === 'game' ? '' : e.progress_note].filter(Boolean).join(' ').toLowerCase().replace(/\d+\s*시간/g, ' '); // '2시간 30분' 같은 소요 시간은 키워드에서 제외
+  if (text) for (const lw of REC_WORD_LEXICON) if (text.includes(lw.toLowerCase())) out.push(recCanonToken(lw));
+  return out;
+}
+// 추천 이유 태그 정돈 — 'SF/판타지'와 'SF'처럼 한쪽이 다른 쪽에 포함되는 중복 태그는 긴 쪽만 남긴다
+export function recDedupeTags(tags) {
+  const arr = [...new Set((tags || []).map(t => String(t || '').trim()).filter(Boolean))];
+  const norm = s => s.toLowerCase().replace(/\s+/g, '');
+  const seen = new Set();
+  return arr.filter(t => {
+    const n = norm(t);
+    if (seen.has(n)) return false;
+    seen.add(n);
+    return !arr.some(o => { const m = norm(o); return m !== n && m.includes(n); });
+  });
+}
+const REC_CORE_GENRES = new Set(REC_TAGS);
+const REC_DIVERSITY_RECENT = 5;      // 직전에 플레이한 최근 3~5개 게임의 장르·플랫폼을 참고
+const REC_DIV_PLATFORM_BONUS = 2.0;  // 다른 플랫폼 우선(가중 — 클로드 검수 반영: ‘다양성 + 취향’ 균형)
+const REC_DIV_GENRE_BONUS = 1.5;     // 다른 장르 우선
+function recFieldTokens(e) {
+  const m = (e && e.meta) || {};
+  const out = [];
+  for (const v of [e && e.tags, m.genres, m.genre, m.tags]) {
+    if (Array.isArray(v)) for (const x of v) out.push(String(x || '').trim());
+    else if (v != null) out.push(...splitRecTokens(v));
+  }
+  return out.filter(Boolean);
+}
+export function recPlatformFamilies(platforms) {
+  const out = new Set();
+  for (const p of (Array.isArray(platforms) ? platforms : [platforms])) { const d = recDetectPlatform(p); if (d) out.add(d); }
+  return [...out];
+}
+function recGenreTagsOfTags(tags) {
+  const all = (tags || []).map(t => String(t || '').trim()).filter(Boolean);
+  const core = all.filter(t => REC_CORE_GENRES.has(t));
+  return core.length ? [...new Set(core)] : all.slice(0, 1);
+}
+// 최근 플레이한 게임(작품 기준 · 최대 5개 · 최신 활동순)의 플랫폼·장르 — 다음 추천에서 '다른 플랫폼 + 다른 장르'를 우선하기 위한 기준
+export function recRecentGames(entries, limit = REC_DIVERSITY_RECENT) {
+  const games = (entries || []).filter(e => e && e.kind === 'game');
+  const groups = groupEntries(games).map(g => ({ g, d: recGroupSortDate(g) || '' }))
+    .sort((a, b) => String(b.d).localeCompare(String(a.d)) || String(b.g.updated || '').localeCompare(String(a.g.updated || '')))
+    .slice(0, Math.max(0, limit));
+  const platforms = new Set(), genres = new Set();
+  for (const { g } of groups) {
+    const rep = recWorkPlatform(g);
+    const p = rep ? recPlatformOf(rep) : 'unknown'; if (p !== 'unknown') platforms.add(p);
+    for (const e of g.entries) { for (const t of recFieldTokens(e)) if (REC_CORE_GENRES.has(t)) genres.add(t); }
+    const latest = g.latest || g.entries[0];
+    const cat = latest ? (REC_CATALOG.game || []).find(c => recNormTitle(c.t) === recNormTitle(latest.title)) : null;
+    if (cat) for (const t of (cat.tags || [])) if (REC_CORE_GENRES.has(t)) genres.add(t);
+  }
+  return { count: groups.length, platforms: [...platforms], genres: [...genres], titles: groups.map(x => (x.g.latest || x.g.entries[0] || {}).title || '') };
+}
+// 분위기 기반 추천 5개 — 해당 카테고리 평점 3건 이상이면 열림 · 이미 기록한 작품(제목 정규화 · content_key) 자동 제외
+//  · 게임: 최근 플레이한 3~5개 게임의 장르·플랫폼을 피해 '다른 플랫폼 + 다른 장르'를 우선순위로 고르고, 5개 안에서도 장르·플랫폼 다양성을 확보(이유 태그에 '다른 플랫폼'/'다른 장르')
+//  · opts.fresh: 주간 신작(data/new_releases.json) 후보 — 취향 태그가 맞을 때만 합류(강제 포함 없음)
+export function buildRecommendations(entries, kind, opts = {}) {
+  const catalog = REC_CATALOG[kind] || [];
+  const fresh = (Array.isArray(opts.fresh) ? opts.fresh : []).filter(x => x && x.t);
+  const pool = [...catalog.map(c => ({ ...c, fresh: false })), ...fresh.map(c => ({ ...c, fresh: true }))];
+  const author = opts.author || 'all';
+  const mine = (entries || []).filter(e => e && e.kind === kind);
+  const mineAuthor = mine.filter(e => author === 'all' || e.author === author);
+  const rated = mineAuthor.filter(e => Number(e.rating) >= 0.5);
+  const base = { kind, isOpen: false, need: REC_REC_MIN_RATED, ratedCount: rated.length, totalRecorded: mine.length, items: [], message: '', supported: pool.length > 0 };
+  if (!catalog.length) { base.message = '이 카테고리의 추천 목록은 아직 준비 중이에요'; return base; }
+  if (rated.length < REC_REC_MIN_RATED) { base.message = `평점 ${REC_REC_MIN_RATED}건 이상 쌓이면 맞춤 추천 5개가 열려요`; return base; }
+  // 취향 키워드 가중치 — 별점 3.0 이상 기록만(3.0→0.5 … 5.0→2.5)
+  const taste = new Map();
+  const addTaste = (tok, w) => { const k = String(tok || '').trim().toLowerCase(); if (k) taste.set(k, (taste.get(k) || 0) + w); };
+  for (const e of rated) {
+    const r = Number(e.rating) || 0;
+    if (r < 3) continue;
+    const w = r - 2.5;
+    for (const tok of recTokensOf(e)) addTaste(tok, w);
+  }
+  // 이미 기록한 작품 제외 (작성자 무관 · 제목 정규화 + content_key)
+  const recordedTitles = new Set(mine.map(e => recNormTitle(e.title)).filter(Boolean));
+  const recordedKeys = new Set(mine.map(e => String(e.content_key || '')).filter(Boolean));
+  const scored = [];
+  for (const c of pool) {
+    const nt = recNormTitle(c.t);
+    if (!nt || recordedTitles.has(nt)) continue;
+    const ck = recManualKey(kind, c.t, c.y);
+    if (ck && recordedKeys.has(ck)) continue;
+    let score = 0; const matched = [];
+    for (const tag of (c.tags || [])) {
+      const w = taste.get(String(tag).toLowerCase()) || 0;
+      if (w > 0) { score += w; matched.push({ tag, w }); }
+    }
+    if (c.fresh && !(score > 0)) continue; // 신작은 취향 태그가 맞을 때만 후보로 합류(강제 포함 없음)
+    matched.sort((a, b) => b.w - a.w);
+    const tags = Array.isArray(c.tags) ? c.tags : [];
+    const platforms = Array.isArray(c.platforms) ? c.platforms : [];
+    scored.push({
+      t: c.t, y: c.y || null, by: c.by || '', tags, platforms, score,
+      matched: recDedupeTags(matched.map(x => x.tag)), content_key: ck, fresh: !!c.fresh,
+      coreGenres: recGenreTagsOfTags(tags), platFams: recPlatformFamilies(platforms),
+    });
+  }
+  base.isOpen = true;
+  if (kind === 'game') {
+    const recent = recRecentGames(mine, REC_DIVERSITY_RECENT);
+    const hasRecent = recent.platforms.length > 0 || recent.genres.length > 0;
+    const usedP = new Set(recent.platforms), usedG = new Set(recent.genres);
+    const remaining = scored.slice();
+    const picks = [];
+    while (picks.length < REC_TARGET_COUNT && remaining.length) {
+      const meta = remaining.map(c => {
+        // '다른 플랫폼' = 가진 플랫폼이 모두 최근(또는 이미 고른) 플랫폼 밖 — PC·PS5 동시 발매작이 PC만으로 '다른 플랫폼'이 되지 않게
+        const platDiff = !!(hasRecent && c.platFams.length > 0 && c.platFams.every(p => !usedP.has(p)));
+        const genreDiff = !!(hasRecent && c.coreGenres.length > 0 && c.coreGenres.some(g => !usedG.has(g)));
+        return { platDiff, genreDiff, tier: (platDiff ? 1 : 0) + (genreDiff ? 1 : 0), adj: c.score + (platDiff ? REC_DIV_PLATFORM_BONUS : 0) + (genreDiff ? REC_DIV_GENRE_BONUS : 0) };
+      });
+      // 클로드 2차 검수 [높음] 반영: '다양성 3 + 취향 2' — 앞 3자리는 tier(다른 플랫폼+다른 장르 개수) 우선(같으면 취향 점수), 뒤 2자리는 취향 점수만
+      //  → 취향 점수가 기록 수만큼 커져도(예: 액션 200개 1200점) 앞 3자리의 다양성은 유지된다
+      const diverseSlot = picks.length < 3;
+      let bi = 0;
+      for (let i = 1; i < remaining.length; i++) {
+        const m = meta[i], b = meta[bi], c = remaining[i], p = remaining[bi];
+        const tieOk = m.adj > b.adj + 1e-9 || (Math.abs(m.adj - b.adj) <= 1e-9 && ((c.y || 0) > (p.y || 0) || ((c.y || 0) === (p.y || 0) && String(c.t).localeCompare(String(p.t), 'ko') < 0)));
+        const better = (diverseSlot && m.tier !== b.tier) ? m.tier > b.tier : tieOk;
+        if (better) bi = i;
+      }
+      const c = remaining.splice(bi, 1)[0];
+      c.platFams.forEach(p => usedP.add(p));
+      c.coreGenres.forEach(g => usedG.add(g));
+      picks.push({ ...c, platDiff: meta[bi].platDiff, genreDiff: meta[bi].genreDiff });
+    }
+    base.recent = { count: recent.count, platforms: recent.platforms, genres: recent.genres };
+    base.items = picks.map(c => {
+      const reasons = [];
+      if (c.platDiff) reasons.push('다른 플랫폼');
+      if (c.genreDiff) reasons.push('다른 장르');
+      for (const tg of c.matched) { if (reasons.length >= 3) break; reasons.push(tg); }
+      if (!reasons.length) reasons.push('명작 큐레이션');
+      return { title: c.t, year: c.y, creator: c.by, tags: c.tags, platforms: c.platforms, score: Math.round(c.score * 100) / 100, reasons: recDedupeTags(reasons).slice(0, 3), content_key: c.content_key, fresh: c.fresh };
+    });
+    return base;
+  }
+  scored.sort((a, b) => b.score - a.score || (b.y || 0) - (a.y || 0) || String(a.t).localeCompare(String(b.t), 'ko'));
+  base.items = scored.slice(0, REC_TARGET_COUNT).map(c => ({
+    title: c.t, year: c.y, creator: c.by, tags: c.tags, score: Math.round(c.score * 100) / 100,
+    reasons: c.matched.length ? c.matched.slice(0, 2) : ['명작 큐레이션'], content_key: c.content_key, fresh: c.fresh,
+  }));
+  return base;
+}
+
+// ── v1.2.31 주간 신작(data/new_releases.json) — 비동기 조회 · 실패해도 앱은 그대로 ──
+export const REC_NEW_RELEASE_KINDS = ['movie', 'game', 'book'];
+let newReleases = null; let newReleasesLoading = null; let newReleasesFailed = false;
+function sanitizeReleaseList(arr) {
+  const out = [];
+  for (const it of (Array.isArray(arr) ? arr : []).slice(0, 30)) {
+    if (!it || typeof it !== 'object') continue;
+    const t = String(it.t || it.title || '').trim().slice(0, 120); if (!t) continue;
+    const strList = (v, n, len) => (Array.isArray(v) ? v : []).map(x => String(x || '').trim().slice(0, len)).filter(Boolean).slice(0, n);
+    const y = Number(it.y); const year = Number.isFinite(y) && y >= 1880 && y <= 2100 ? Math.round(y) : null;
+    const dRaw = String(it.date || '').trim().slice(0, 10);
+    let date = '';
+    if (/^\d{4}-\d{2}-\d{2}$/.test(dRaw)) { const dt = new Date(dRaw + 'T00:00:00Z'); if (!Number.isNaN(dt.getTime()) && dt.toISOString().slice(0, 10) === dRaw) date = dRaw; } // v1.2.31: 실제 달력 날짜만 통과
+    out.push({ t, y: year, by: String(it.by || '').trim().slice(0, 80), date, tags: strList(it.tags, 8, 24), platforms: strList(it.platforms, 6, 16), note: String(it.note || '').trim().slice(0, 140), badge: String(it.badge || '').trim().slice(0, 40) });
+  }
+  return out;
+}
+export function parseNewReleases(json) {
+  if (!json || typeof json !== 'object' || json.schema !== 'rakhome-new-releases-v1') return null; // v1.2.31: 스키마 확인
+  const items = (json.items && typeof json.items === 'object') ? json.items : null;
+  if (!items) return null;
+  const out = {};
+  for (const k of REC_NEW_RELEASE_KINDS) out[k] = sanitizeReleaseList(items[k]);
+  if (!out.movie.length && !out.game.length && !out.book.length) return null;
+  return { updated_at: String(json.updated_at || '').slice(0, 10), week_label: String(json.week_label || '').slice(0, 40), items: out };
+}
+export function getNewReleases() { return newReleases; }
+export function setNewReleases(v) { newReleases = v ? parseNewReleases(v) : null; newReleasesFailed = false; return newReleases; }
+export function resetNewReleasesCache() { newReleases = null; newReleasesFailed = false; newReleasesLoading = null; }
+export function loadNewReleases() {
+  if (newReleases || newReleasesFailed) return Promise.resolve(newReleases);
+  if (newReleasesLoading) return newReleasesLoading;
+  newReleasesLoading = fetch('./data/new_releases.json', { cache: 'no-cache' })
+    .then(r => (r && r.ok ? r.json() : null))
+    .then(j => { const p = parseNewReleases(j); if (p) { newReleases = p; newReleasesFailed = false; } else { newReleasesFailed = true; } return newReleases; })
+    .catch(() => { newReleasesFailed = true; return null; })
+    .finally(() => { newReleasesLoading = null; });
+  return newReleasesLoading;
+}
+
 // ── 화면 상태 ───────────────────────────────
 //  v1.2.30: 「기록」 탭(전체 화면)이 기본 진입 — 같은 기록장 UI 를 탭 뿌리([data-rec-root])에 그린다.
 //  openRecordsSheet(ctx) 는 ctx.switchTab('records') 로 탭을 열고, switchTab 이 없는 환경(레거시)에서만 시트로 연다.
-const ui = { seg: 'culture', kind: 'all', author: 'all', status: 'all', mode: 'list', view: 'list', detailKey: null, diaryId: null, calMonth: null, calDay: null, q: '', _focusSearch: false };
+const ui = { seg: 'culture', kind: 'all', author: 'all', status: 'all', mode: 'list', view: 'list', detailKey: null, diaryId: null, calMonth: null, calDay: null, q: '', sort: recSortId(), _focusSearch: false };
 let activeRoot = null;      // 지금 기록장 UI 가 그려진 뿌리(탭 루트 또는 시트)
 let activeIsTab = false;
 let activeCtx = null;
@@ -468,6 +934,7 @@ function paint(root) {
   if (ui.mode === 'diary' && ui.diaryId) { body.innerHTML = diaryDetailHTML(st); return; }
   if (ui.seg === 'diary') { body.innerHTML = diaryListHTML(st); restoreSearchFocus(root); return; }
   if (ui.view === 'calendar') { body.innerHTML = calendarHTML(st); restoreSearchFocus(root); return; }
+  if (ui.view === 'analysis') { body.innerHTML = analysisHTML(st); restoreSearchFocus(root); return; }
   body.innerHTML = listHTML(st);
   restoreSearchFocus(root);
 }
@@ -502,23 +969,26 @@ function authorSegHTML(st) {
 }
 
 function viewSegHTML() {
+  const v = ui.view === 'calendar' ? 'calendar' : ui.view === 'analysis' ? 'analysis' : 'list';
   return `<div class="seg rec-viewseg" role="group" aria-label="보기 방식">
-    <button type="button" class="${ui.view !== 'calendar' ? 'active' : ''}" aria-pressed="${ui.view !== 'calendar' ? 'true' : 'false'}" data-rec-view="list">목록</button>
-    <button type="button" class="${ui.view === 'calendar' ? 'active' : ''}" aria-pressed="${ui.view === 'calendar' ? 'true' : 'false'}" data-rec-view="calendar">달력</button>
+    <button type="button" class="${v === 'list' ? 'active' : ''}" aria-pressed="${v === 'list' ? 'true' : 'false'}" data-rec-view="list">목록</button>
+    <button type="button" class="${v === 'calendar' ? 'active' : ''}" aria-pressed="${v === 'calendar' ? 'true' : 'false'}" data-rec-view="calendar">달력</button>
+    <button type="button" class="${v === 'analysis' ? 'active' : ''}" aria-pressed="${v === 'analysis' ? 'true' : 'false'}" data-rec-view="analysis">분석</button>
   </div>`;
 }
 
 function searchBoxHTML() {
-  return `<div class="rec-searchbox"><input class="input rec-search" id="rec-search" type="search" value="${esc(ui.q)}" placeholder="제목·후기 검색 (Ctrl+K)" aria-label="기록 검색" autocomplete="off" enterkeyhint="search"><button type="button" class="rec-search-clear" data-rec-qclear aria-label="검색어 지우기"${ui.q ? '' : ' hidden'}>✕</button></div>`;
+  return `<div class="rec-searchbox"><input class="input rec-search" id="rec-search" type="search" value="${esc(ui.q)}" placeholder="제목·후기 검색" aria-label="기록 검색" autocomplete="off" enterkeyhint="search"><button type="button" class="rec-search-clear" data-rec-qclear aria-label="검색어 지우기"${ui.q ? '' : ' hidden'}>✕</button></div>`;
 }
-function filterControlsHTML(st) {
+function kindChipsHTML() {
   return `<div class="chip-row chip-scroll rec-kinds" role="group" aria-label="카테고리">
       ${[['all', '전체'], ...REC_KINDS].map(([k, l]) => `<button type="button" class="chip${ui.kind === k ? ' active' : ''}" aria-pressed="${ui.kind === k ? 'true' : 'false'}" data-rec-kind="${k}">${esc(l)}</button>`).join('')}
-    </div>
-    <div class="rec-filter-row">${authorSegHTML(st)}</div>
-    <div class="chip-row chip-scroll rec-status" role="group" aria-label="상태 필터">
-      ${[['all', '전체'], ...REC_STATUS].map(([k, l]) => `<button type="button" class="chip${ui.status === k ? ' active' : ''}" aria-pressed="${ui.status === k ? 'true' : 'false'}" data-rec-status="${k}">${esc(l)}</button>`).join('')}
     </div>`;
+}
+// v1.2.31: 목록 상단의 상태 필터 칩(전체·완료·하는 중·보류·위시) 줄은 사용자 지시로 제거 — status 데이터·편집창 상태 칩은 그대로
+function filterControlsHTML(st) {
+  return `${kindChipsHTML()}
+    <div class="rec-filter-row">${authorSegHTML(st)}</div>`;
 }
 function listStatsText(st) {
   const entries = readEntries(st);
@@ -531,14 +1001,14 @@ function listStatsText(st) {
 function listBodyHTML(st) {
   const entries = readEntries(st);
   const q = recQNorm(ui.q);
-  const groups = groupEntries(entries.filter(e => (ui.kind === 'all' || e.kind === ui.kind) && (ui.author === 'all' || e.author === ui.author) && (ui.status === 'all' || e.status === ui.status) && entryMatchesQ(e, q)));
+  const groups = sortRecGroups(groupEntries(entries.filter(e => (ui.kind === 'all' || e.kind === ui.kind) && (ui.author === 'all' || e.author === ui.author) && entryMatchesQ(e, q))), ui.sort);
   return `<div class="rec-list">${groups.map(g => cardHTML(g, st)).join('') || `<div class="empty">${q ? '검색 결과가 없어요' : '기록이 없어요 — [+ 기록]으로 게임·영화·드라마·책·공연을 남겨 보세요'}</div>`}</div>
     <div class="tiny muted rec-foot">같은 작품은 한 카드로 묶여요 · 카드를 누르면 리뷰를 자세히 볼 수 있어요</div>`;
 }
 function listHTML(st) {
   return `<div class="rec-wrap">
     <div class="rec-top">${segHTML()}${viewSegHTML()}</div>
-    <div class="rec-stats tiny muted">${esc(listStatsText(st))}</div>
+    <div class="rec-topline"><div class="rec-stats tiny muted">${esc(listStatsText(st))}</div>${sortButtonHTML()}</div>
     ${activeIsTab ? searchBoxHTML() : ''}
     ${filterControlsHTML(st)}
     <div data-rec-results>${listBodyHTML(st)}</div>
@@ -555,7 +1025,7 @@ function cardHTML(g, st) {
   const dt = recEntryDateText(latest); if (dt) metaBits.push(dt);
   if (latest.progress_note) metaBits.push(latest.progress_note);
   const authorBadges = g.entries.map(e => `<span class="badge tone-${e.author === 'wife' ? 'wife' : 'me'}">${esc(authorName(st, e.author))}${e.rating >= 0.5 ? ' ' + fmtRating(e.rating) : ''}</span>`).join('');
-  const statuses = [...new Set(g.entries.map(e => e.status))].map(s => `<span class="badge tone-${REC_STATUS_TONE[s] || 'muted'}">${esc(REC_STATUS_LABEL[s] || s)}</span>`).join('');
+  const statuses = [...new Set(g.entries.map(e => e.status))].filter(s => s !== 'done').map(s => `<span class="badge tone-${REC_STATUS_TONE[s] || 'muted'}">${esc(REC_STATUS_LABEL[s] || s)}</span>`).join(''); // v1.2.31 UX: 완료 배지는 숨기고 하는 중·보류·위시만 남긴다
   const excerpt = g.entries.map(e => e.review).filter(Boolean).sort((a, b) => b.length - a.length)[0] || '';
   const allPriv = g.entries.every(e => e.visibility === 'private');
   const visBadge = allPriv ? '<span class="badge tone-muted">🔒 나만 보기</span>' : '<span class="badge tone-shared">부부 공개</span>';
@@ -601,7 +1071,20 @@ function diaryListHTML(st) {
 }
 
 // ── v1.2.30 PC 넓은 화면(≥1024px) 3단 — 좌측 사이드바 · 목록 · 책 펼침/상세 ──
+//  v1.2.31: 분석 보기는 사이드바 + 넓은 분석 영역(2열)으로 보여 준다
 function pcHTML(st) {
+  const sideBase = `<aside class="rec-pc-side" aria-label="기록장 메뉴">
+      <div class="rec-pc-sidebox">${segHTML()}${viewSegHTML()}</div>
+      ${searchBoxHTML()}
+      ${ui.seg === 'culture' ? filterControlsHTML(st) : `<div class="rec-filter-row">${authorSegHTML(st)}</div>`}
+      <div class="tiny muted rec-pc-tip">Ctrl+K 검색 · Alt+N 새 기록</div>
+    </aside>`;
+  if (ui.seg === 'culture' && ui.view === 'analysis') {
+    return `<div class="rec-pc rec-pc-analysis">
+    ${sideBase}
+    <section class="rec-pc-analysis-main" aria-label="기록 분석">${analysisHTML(st, true)}</section>
+  </div>`;
+  }
   let right = '';
   if (ui.mode === 'detail' && ui.detailKey) {
     const g = findGroup(st, ui.detailKey);
@@ -615,14 +1098,9 @@ function pcHTML(st) {
   let mid;
   if (ui.seg === 'diary') mid = `<div class="rec-wrap rec-pc-listwrap"><div class="rec-stats tiny muted">${readDiary(st).length}편</div><div data-rec-results>${diaryBodyHTML(st)}</div></div>`;
   else if (ui.view === 'calendar') mid = calendarHTML(st, true);
-  else mid = `<div class="rec-wrap rec-pc-listwrap"><div class="rec-stats tiny muted">${esc(listStatsText(st))}</div><div data-rec-results>${listBodyHTML(st)}</div></div>`;
+  else mid = `<div class="rec-wrap rec-pc-listwrap"><div class="rec-topline"><div class="rec-stats tiny muted">${esc(listStatsText(st))}</div>${sortButtonHTML()}</div><div data-rec-results>${listBodyHTML(st)}</div></div>`;
   return `<div class="rec-pc">
-    <aside class="rec-pc-side" aria-label="기록장 메뉴">
-      <div class="rec-pc-sidebox">${segHTML()}${viewSegHTML()}</div>
-      ${searchBoxHTML()}
-      ${ui.seg === 'culture' ? filterControlsHTML(st) : `<div class="rec-filter-row">${authorSegHTML(st)}</div>`}
-      <div class="tiny muted rec-pc-tip">Ctrl+K 검색 · Alt+N 새 기록</div>
-    </aside>
+    ${sideBase}
     <section class="rec-pc-mid" aria-label="기록 목록">${mid}</section>
     <section class="rec-pc-right" aria-label="선택한 기록">${right}</section>
   </div>`;
@@ -637,14 +1115,19 @@ function ribbonColor(e) {
   const t = e && e.meta && typeof e.meta.tone === 'string' ? e.meta.tone : '';
   return /^#[0-9a-fA-F]{6}$/.test(t) ? t : (REC_KIND_TONE[e && e.kind] || '#6A6A6A');
 }
+// v1.2.31 문화 달력 기간 바 — 카테고리별 연한 파스텔(색은 CSS .rec-cal-rib.rec-k-*). 종료일 없는 기록은 시작일 하루만 ‘시작’ 칩
 function calRibbonHTML(r, st) {
   const priv = !!r.priv;
   const authors = Array.isArray(r.authors) && r.authors.length ? r.authors : ['me'];
   const left = (r.col0 / 7) * 100, width = ((r.col1 - r.col0 + 1) / 7) * 100;
-  const cls = `rec-cal-rib${priv ? ' priv' : ''}${r.clipL ? ' clip-l' : ''}${r.clipR ? ' clip-r' : ''}${r.e && r.e.status === 'doing' ? ' doing' : ''}`;
-  const style = `left:calc(${left.toFixed(4)}% + 2px);width:calc(${width.toFixed(4)}% - 4px);top:${r.lane * 22}px;${priv ? '' : `background:${r.tone || ribbonColor(r.e)}`}`;
+  const kind = (r.e && r.e.kind) || 'game';
+  const startOnly = !!r.startOnly;
+  const cls = `rec-cal-rib rec-k-${kind}${priv ? ' priv' : ''}${r.clipL ? ' clip-l' : ''}${r.clipR ? ' clip-r' : ''}${startOnly ? ' start-only' : ''}${r.e && r.e.status === 'doing' ? ' doing' : ''}`;
+  const style = `left:calc(${left.toFixed(4)}% + 2px);width:calc(${width.toFixed(4)}% - 4px);top:${r.lane * 22}px;`;
   const dots = authors.map(a => `<i class="rec-cal-dot ${a === 'wife' ? 'wife' : 'me'}" aria-hidden="true"></i>`).join('');
-  return `<button type="button" class="${cls}" style="${style}" data-rec-open="${esc(r.key)}" data-rec-cal-rib="${esc(r.key)}" aria-label="${esc(r.title || '기록')}"><span class="rec-cal-dots">${dots}</span><span class="rec-cal-ribt">${priv ? '🔒 ' : ''}${esc(r.title || '제목 없음')}</span></button>`;
+  const label = startOnly ? '시작' : (r.title || '제목 없음');
+  const aria = startOnly ? `${r.title || '기록'} · 시작 (종료일 미입력)` : (r.title || '기록');
+  return `<button type="button" class="${cls}" style="${style}" data-rec-open="${esc(r.key)}" data-rec-cal-rib="${esc(r.key)}"${startOnly ? ' data-start-only="1"' : ''} aria-label="${esc(aria)}" title="${esc(aria)}"><span class="rec-cal-dots">${dots}</span><span class="rec-cal-ribt">${priv ? '🔒 ' : ''}${esc(label)}</span></button>`;
 }
 function calDayCellHTML(d, sel) {
   const p0 = d.posters[0] || null;
@@ -708,13 +1191,148 @@ function calendarHTML(st, pcMode) {
     <div class="rec-cal-filterrow">${calAuthorTabsHTML(st)}<span class="rec-cal-count tiny muted">이번 달 ${s.total}편</span></div>
     <div class="rec-cal-weekdays" aria-hidden="true">${REC_CAL_WEEKDAYS.map((w, i) => `<span class="rec-cal-wd${i === 0 ? ' sun' : i === 6 ? ' sat' : ''}">${w}</span>`).join('')}</div>
     <div class="rec-cal-weeks" role="grid" aria-label="${cal.year}년 ${cal.monthNum}월 문화 달력">${weekHTML}</div>
-    <div class="rec-cal-legend tiny muted"><span><i class="rec-cal-lg-bar" aria-hidden="true">기간</i>게임·책·드라마</span><span><i class="rec-cal-lg-poster" aria-hidden="true"></i>하루(영화·공연·뮤지컬)</span><span>🔒 나만 보기</span></div>
+    <div class="rec-cal-legend tiny muted"><span><i class="rec-cal-lg-bar" aria-hidden="true">기간</i>게임·책·드라마(연한 색)</span><span><i class="rec-cal-lg-start" aria-hidden="true">시작</i>종료일 미입력</span><span><i class="rec-cal-lg-poster" aria-hidden="true"></i>하루(영화·공연·뮤지컬)</span><span>🔒 나만 보기</span></div>
     <div class="card rec-cal-summary">
       <div class="row between"><span class="small bold">${cal.monthNum}월 ${s.done}편 완료${s.avg != null ? ` · 평균 ★ ${s.avg.toFixed(1)}` : ''}</span><span class="tiny muted">이번 달 요약</span></div>
       ${badges ? `<div class="rec-cal-badges">${badges}</div>` : ''}
     </div>
-    ${sel ? `<div class="rec-cal-daylist"><div class="tiny muted rec-cal-daylbl">${esc(dotDate(sel))} (${REC_CAL_WEEKDAYS[new Date(sel + 'T00:00:00Z').getUTCDay()]})</div>${dayCards || '<div class="empty">이 날의 기록이 없어요</div>'}</div>` : ''}
-    <div class="tiny muted rec-foot">기간 리본은 게임·책·드라마 · 하루 포스터는 영화·공연·뮤지컬 · 위시는 목록에만 보여요</div>
+    ${sel ? `<div class="rec-cal-daylist"><div class="tiny muted rec-cal-daylbl">${esc(dotDate(sel))} (${REC_CAL_WEEKDAYS[new Date(sel + 'T00:00:00Z').getUTCDay()]})</div>${dayCards || '<div class="empty">이 날의 기록이 없어요</div>'}<button type="button" class="btn ghost block rec-cal-addstart" data-rec-cal-add-start="${esc(sel)}">＋ ${esc(dotDate(sel))}에 시작한 게임·책·드라마 기록</button></div>` : ''}
+    <div class="tiny muted rec-foot">기간 바는 게임·책·드라마 — 시작일~종료일을 연한 색으로 이어요 · 종료일이 없으면 시작일 하루만 ‘시작’ · 하루 포스터는 영화·공연·뮤지컬 · 위시는 목록에만 보여요</div>
+  </div>`;
+}
+
+// ── v1.2.31 「분석」 화면 — 라이트/다크 대비 · 외부 라이브러리 없이 순수 SVG/HTML/CSS ──
+function analysisFilterHTML(st) {
+  return `<div class="rec-an-filters">${kindChipsHTML()}<div class="rec-filter-row">${authorSegHTML(st)}</div></div>`;
+}
+function donorStrokeDash(items, total) {
+  let acc = 0;
+  return items.map(it => {
+    const pct = Math.max(0.01, it.count / total * 100);
+    const c = `<circle cx="21" cy="21" r="15.9155" fill="none" stroke="${it.color}" stroke-width="7" stroke-dasharray="${pct.toFixed(2)} ${(100 - pct).toFixed(2)}" stroke-dashoffset="${(25 - acc).toFixed(2)}"></circle>`;
+    acc += pct; return c;
+  }).join('');
+}
+function donutSVG(items, total, cap, label) {
+  return `<svg class="rec-donut" viewBox="0 0 42 42" role="img" aria-label="${esc(label)}"><circle cx="21" cy="21" r="15.9155" fill="none" stroke="var(--s2)" stroke-width="7"></circle>${donorStrokeDash(items, total)}<text x="21" y="21.6" text-anchor="middle" class="rec-donut-num">${total}</text><text x="21" y="25.4" text-anchor="middle" class="rec-donut-cap">${esc(cap)}</text></svg>`;
+}
+function distLegendHTML(items) {
+  return `<ul class="rec-dist-legend">${items.map(it => `<li><i class="rec-dist-dot" style="background:${it.color}" aria-hidden="true"></i><span class="rec-dist-lbl">${esc(it.label)}</span><span class="rec-dist-val">${it.count} <small>(${it.pct}%)</small></span></li>`).join('')}</ul>`;
+}
+function distCardsHTML(an) {
+  const cards = [];
+  if (an.platform) {
+    cards.push(`<section class="card rec-an-card rec-an-platform" aria-label="플랫폼 분포">
+      <div class="rec-an-chead"><h2 class="rec-an-title">플랫폼 분포</h2><span class="tiny muted">게임 ${an.platform.total}편 · 태그·메타에서 추정</span></div>
+      <div class="rec-dist-grid"><div class="rec-dist-chart">${donutSVG(an.platform.items, an.platform.total, '게임', `게임 플랫폼 분포 — ${an.platform.items.map(x => `${x.label} ${x.count}편`).join(', ')}`)}</div>${distLegendHTML(an.platform.items)}</div>
+    </section>`);
+  }
+  if (an.years) {
+    cards.push(`<section class="card rec-an-card rec-an-years" aria-label="연도 분포">
+      <div class="rec-an-chead"><h2 class="rec-an-title">연도 분포</h2><span class="tiny muted">${an.kind === 'all' ? '영화·드라마·책·공연 ' : ''}연도가 있는 기록 ${an.years.total}편</span></div>
+      <div class="rec-year-bars">${an.years.items.map(y => `<div class="rec-year-row"><span class="rec-year-lbl">${esc(y.label)}</span><span class="rec-year-track"><span class="rec-year-bar" style="width:${Math.max(4, y.pct)}%"></span></span><span class="rec-year-val">${y.count}편</span></div>`).join('')}</div>
+    </section>`);
+  }
+  if (an.rewatch) {
+    const r = an.rewatch;
+    const items = [{ label: '1회', count: r.first, color: '#94A3B8' }, { label: '2회 이상', count: r.rewatch, color: '#D97706' }].filter(x => x.count > 0);
+    cards.push(`<section class="card rec-an-card rec-an-rewatch" aria-label="재관람·재독 분포">
+      <div class="rec-an-chead"><h2 class="rec-an-title">재관람 · 재독 분포</h2><span class="tiny muted">회차 2 이상 기록 ${r.rewatch}편 (${r.pct}%)</span></div>
+      <div class="rec-dist-grid"><div class="rec-dist-chart">${donutSVG(items, r.total, '기록', `재관람·재독 분포 — 1회 ${r.first}편, 2회 이상 ${r.rewatch}편`)}</div>${distLegendHTML(items.map(x => ({ ...x, pct: Math.round(x.count / r.total * 1000) / 10 })))}</div>
+    </section>`);
+  }
+  return cards.length ? `<div class="rec-an-distgrid">${cards.join('')}</div>` : '';
+}
+function recItemHTML(it, kind) {
+  const key = `${kind}:${recNormTitle(it.title)}`;
+  const plat = kind === 'game' && Array.isArray(it.platforms) && it.platforms.length ? `<span class="rec-rec-plats tiny muted">${esc(it.platforms.join(' · '))}</span>` : '';
+  return `<div class="rec-rec-item" data-rec-rec-item="${esc(key)}"${it.fresh ? ' data-rec-fresh="1"' : ''}>
+    <div class="rec-rec-main">
+      <div class="rec-rec-name"><span class="rec-rec-t">${esc(it.title)}</span><span class="rec-rec-y tiny muted">${esc([it.year, it.creator].filter(Boolean).join(' · '))}</span>${plat}</div>
+      <div class="rec-rec-reason">${it.reasons.map(t => `<span class="badge tone-accent${String(t).startsWith('다른 ') ? ' rec-reason-diff' : ''}">#${esc(t)}</span>`).join('')}</div>
+    </div>
+    <button type="button" class="btn soft rec-rec-wish" data-rec-wish-add data-rec-wish-kind="${esc(kind)}" data-rec-wish-title="${esc(it.title)}" data-rec-wish-year="${it.year || ''}" data-rec-wish-by="${esc(it.creator || '')}" data-rec-wish-tags="${esc((it.tags || []).join('|'))}" data-rec-wish-platforms="${esc((it.platforms || []).join('|'))}">＋ 위시에 담기</button>
+  </div>`;
+}
+function recsHTML(recs) {
+  const head = `<div class="rec-an-recs-head"><h2 class="rec-an-title">취향 기반 추천</h2><span class="tiny muted">내 기록의 태그·키워드와 맞춘 큐레이션 · 이미 기록한 작품은 빼요</span></div>`;
+  if (!recs.length) return `<section class="rec-an-recs" aria-label="취향 기반 추천">${head}<div class="card rec-an-card"><div class="empty">드라마·공연·뮤지컬은 추천 목록이 아직 없어요 — 게임·영화·책을 고르면 맞춤 추천 5개가 보여요</div></div></section>`;
+  return `<section class="rec-an-recs" aria-label="취향 기반 추천">${head}${recs.map(r => `<div class="card rec-an-card rec-rec-block" data-rec-rec-kind="${esc(r.kind)}">
+    <div class="rec-an-chead"><h3 class="rec-rec-title">${esc(REC_KIND_LABEL[r.kind])} 추천 ${REC_TARGET_COUNT}</h3><span class="tiny muted">평점 ${r.ratedCount}건 기준</span></div>
+    ${r.isOpen ? `<div class="rec-rec-list">${r.items.map(it => recItemHTML(it, r.kind)).join('')}</div>`
+      : `<div class="rec-rec-lock"><div class="rec-rec-lockmsg">${esc(r.message)} <span class="tiny muted">(지금 ${r.ratedCount}건)</span></div><div class="rec-rec-lockbar" aria-hidden="true"><span style="width:${Math.min(100, Math.round(r.ratedCount / r.need * 100))}%"></span></div></div>`}
+  </div>`).join('')}</section>`;
+}
+function analysisKindText(kind) { return kind === 'all' ? '전체' : (REC_KIND_LABEL[kind] || kind); }
+function newReleaseItemHTML(it, kind, isRecorded) {
+  const metaBits = [it.date ? it.date.replace(/-/g, '.') : '', it.y ? String(it.y) : '', it.by].filter(Boolean).join(' · ');
+  const tags = recDedupeTags(it.tags || []).slice(0, 4);
+  const has = typeof isRecorded === 'function' ? isRecorded(it) : !!isRecorded;
+  const btn = has ? '<button type="button" class="btn soft rec-rec-wish is-added" disabled>✓ 기록장에 있음</button>'
+    : `<button type="button" class="btn soft rec-rec-wish" data-rec-wish-add data-rec-wish-kind="${esc(kind)}" data-rec-wish-title="${esc(it.t)}" data-rec-wish-year="${it.y || ''}" data-rec-wish-by="${esc(it.by || '')}" data-rec-wish-tags="${esc((it.tags || []).join('|'))}" data-rec-wish-platforms="${esc((it.platforms || []).join('|'))}">＋ 위시에 담기</button>`;
+  return `<div class="rec-rec-item rec-new-item" data-rec-new-item="${esc(kind + ':' + it.t)}">
+    <div class="rec-rec-main">
+      <div class="rec-rec-name"><span class="rec-rec-t">${esc(it.t)}</span>${it.badge ? `<span class="badge tone-ok rec-new-badge">${esc(it.badge)}</span>` : ''}<span class="rec-rec-y tiny muted">${esc(metaBits)}</span></div>
+      ${it.note ? `<div class="rec-new-note tiny muted">${esc(it.note)}</div>` : ''}
+      ${tags.length ? `<div class="rec-rec-reason">${tags.map(t => `<span class="badge tone-muted">#${esc(t)}</span>`).join('')}</div>` : ''}
+    </div>
+    ${btn}
+  </div>`;
+}
+function newReleasesHTML(st) {
+  const kinds = ui.kind === 'all' ? REC_NEW_RELEASE_KINDS : (REC_NEW_RELEASE_KINDS.includes(ui.kind) ? [ui.kind] : []);
+  if (!kinds.length) return '';
+  const nr = newReleases;
+  const head = `<div class="rec-an-recs-head"><h2 class="rec-an-title">이번 주 신작</h2><span class="tiny muted">${nr && nr.updated_at ? esc(nr.updated_at.replace(/-/g, '.')) + ' 기준 · ' : ''}영화 · 게임 · 책 — 새로 나온 작품</span></div>`;
+  if (!nr) return `<section class="rec-an-new" data-rec-new-releases aria-label="이번 주 신작">${head}<div class="card rec-an-card"><div class="empty">${newReleasesFailed ? '신작 소식을 불러오지 못했어요' : '이번 주 신작을 불러오는 중…'}</div></div></section>`;
+  const all = readEntries(st);
+  const blocks = kinds.filter(k => nr.items[k] && nr.items[k].length).map(k => {
+    const recorded = new Set(all.filter(e => e.kind === k).map(e => recNormTitle(e.title)).filter(Boolean));
+    const recKeys = new Set(all.filter(e => e.kind === k).map(e => String(e.content_key || '')).filter(Boolean));
+    const hit = it => recorded.has(recNormTitle(it.t)) || recKeys.has(recManualKey(k, it.t, it.y) || '');
+    return `<div class="card rec-an-card rec-new-block" data-rec-new-kind="${esc(k)}">
+    <div class="rec-an-chead"><h3 class="rec-rec-title">${esc(REC_KIND_LABEL[k])} 신작</h3><span class="tiny muted">${nr.items[k].length}편</span></div>
+    <div class="rec-rec-list">${nr.items[k].map(it => newReleaseItemHTML(it, k, hit)).join('')}</div>
+  </div>`;
+  });
+  return `<section class="rec-an-new" data-rec-new-releases aria-label="이번 주 신작">${head}${blocks.join('') || '<div class="card rec-an-card"><div class="empty">이번 주 신작 소식이 아직 없어요</div></div>'}</section>`;
+}
+function analysisHTML(st, pcMode) {
+  const entries = readEntries(st);
+  const an = buildCultureAnalysis(entries, { kind: ui.kind, author: ui.author });
+  const recKinds = ui.kind === 'all' ? ['movie', 'book', 'game'] : (REC_CATALOG[ui.kind] ? [ui.kind] : []);
+  const freshOf = k => (newReleases && newReleases.items && newReleases.items[k]) ? newReleases.items[k] : [];
+  const recs = recKinds.map(k => buildRecommendations(entries, k, { author: ui.author, fresh: freshOf(k) }));
+  if (!newReleases && !newReleasesFailed && !newReleasesLoading && typeof fetch === 'function') {
+    loadNewReleases().then(() => { if (ui.seg === 'culture' && ui.view === 'analysis' && activeRoot && activeRoot.isConnected) repaint(); });
+  }
+  const rating = an.rating;
+  const ratingHTML = rating.count
+    ? `<div class="rec-star-chart" role="img" aria-label="별점 분포 — 평균 ${rating.avg.toFixed(1)}점 · ${rating.count}개 · 가장 많은 별점 ${rating.top.toFixed(1)}점">${rating.buckets.map(b => `<div class="rec-star-col${b.top ? ' top' : ''}${b.count ? '' : ' zero'}" title="${b.rating.toFixed(1)}점 · ${b.count}개"><span class="rec-star-cnt">${b.count || ''}</span><span class="rec-star-track"><span class="rec-star-bar" style="height:${b.count ? Math.max(4, Math.round(b.count / Math.max(1, rating.maxCount) * 100)) : 0}%"></span></span><span class="rec-star-x">${b.rating.toFixed(1)}</span></div>`).join('')}</div>
+      <div class="rec-an-stats">
+        <div class="rec-an-stat"><b>${rating.avg.toFixed(1)}</b><span>별점 평균</span></div>
+        <div class="rec-an-stat"><b>${rating.count}</b><span>별점 개수</span></div>
+        <div class="rec-an-stat"><b>${rating.top.toFixed(1)}</b><span>많이 준 별점</span></div>
+      </div>`
+    : `<div class="empty">아직 별점이 없어요 — 기록에 별점(0.5 단위)을 남기면 분포가 보여요</div>`;
+  const wordsHTML = an.words.length
+    ? `<div class="rec-cloud">${an.words.map((w, i) => `<span class="rec-cloud-w c${i % 4}" style="font-size:${w.size}px;opacity:${w.opacity}" title="${esc(w.word)} · ${w.count}회">${esc(w.word)}</span>`).join('')}</div>`
+    : `<div class="empty">태그·장르·후기가 쌓이면 선호 키워드가 보여요</div>`;
+  return `<div class="rec-wrap rec-analysis" data-rec-analysis>
+    ${pcMode ? '' : `<div class="rec-top">${segHTML()}${viewSegHTML()}</div>${analysisFilterHTML(st)}`}
+    <div class="rec-an-summary tiny muted">${esc(analysisKindText(ui.kind))} · 작품 ${an.works}편 · 리뷰 ${an.total}개 기준${ui.author !== 'all' ? ` · ${esc(authorName(st, ui.author))}만` : ''}</div>
+    <section class="card rec-an-card rec-an-rating" aria-label="별점 분포">
+      <div class="rec-an-chead"><h2 class="rec-an-title">별점 분포</h2>${rating.count ? `<span class="tiny muted">${esc(rating.tone)}</span>` : ''}</div>
+      ${ratingHTML}
+    </section>
+    ${distCardsHTML(an)}
+    <section class="card rec-an-card rec-an-words" aria-label="선호 태그">
+      <div class="rec-an-chead"><h2 class="rec-an-title">${esc(analysisKindText(ui.kind))} 선호 태그</h2><span class="tiny muted">태그·장르·후기 키워드 · 별점 가중</span></div>
+      ${wordsHTML}
+    </section>
+    ${recsHTML(recs)}
+    ${newReleasesHTML(st)}
+    <div class="tiny muted rec-foot">추천은 내 기록의 태그·키워드로 고른 오프라인 큐레이션이에요 · 위시에 담으면 목록에 추가돼요 · 이번 주 신작은 data/new_releases.json 에서 읽어요</div>
   </div>`;
 }
 
@@ -723,6 +1341,7 @@ function reviewCardHTML(e, st) {
   const dt = recEntryDateText(e); if (dt) bits.push(dt);
   if (e.venue) bits.push(e.venue);
   if (e.progress_note) bits.push(e.progress_note);
+  for (const [k, v] of recMetaExtra(e)) bits.push(`${k} ${v}`);
   if (Number(e.session_no) > 1) bits.push(`${Number(e.session_no)}회차`);
   const an = authorName(st, e.author);
   const shots = e.shots || [];
@@ -752,6 +1371,7 @@ function detailHTML(st) {
   const metaBits = [recKindShort(latest)];
   if (latest.meta && latest.meta.year) metaBits.push(String(latest.meta.year));
   if (latest.meta && latest.meta.creator) metaBits.push(latest.meta.creator);
+  for (const [k, v] of recMetaExtra(latest)) metaBits.push(`${k} ${v}`);
   const stats = [];
   const rated = g.entries.filter(e => e.rating >= 0.5);
   if (rated.length) stats.push(`평균 ★ ${(rated.reduce((a, e) => a + e.rating, 0) / rated.length).toFixed(1)}`);
@@ -836,6 +1456,7 @@ function bookDetailHTML(g, st) {
   if (latest.meta && latest.meta.year) infoBits.push(String(latest.meta.year));
   if (latest.meta && latest.meta.creator) infoBits.push(latest.meta.creator);
   if (latest.meta && latest.meta.genre) infoBits.push(latest.meta.genre);
+  for (const [k, v] of recMetaExtra(latest)) infoBits.push(`${k} ${v}`);
   const metaBits = [recKindShort(latest), ...infoBits];
   const stats = bookStatsText(g);
   const otherAuthor = g.authors.has('me') ? (g.authors.has('wife') ? null : 'wife') : 'me';
@@ -847,6 +1468,7 @@ function bookDetailHTML(g, st) {
     const dt = recEntryDateText(e); if (dt) bits.push(dt);
     if (e.venue) bits.push(e.venue);
     if (e.progress_note) bits.push(e.progress_note);
+    for (const [k, v] of recMetaExtra(e)) bits.push(`${k} ${v}`);
     if (Number(e.session_no) > 1) bits.push(`${Number(e.session_no)}회차`);
     return `<article class="rec-book-review" data-rec-review="${esc(e.id)}">
       <div class="rec-book-review-head"><span class="badge tone-${e.author === 'wife' ? 'wife' : 'me'}">${esc(authorName(st, e.author))}</span>${e.visibility === 'private' ? '<span class="badge tone-muted">🔒 나만 보기</span>' : ''}${e.rating >= 0.5 ? `<span class="rec-rating">★ ${fmtRating(e.rating)}</span>` : ''}<span class="tiny muted rec-book-review-meta">${esc(bits.join(' · '))}</span></div>
@@ -928,13 +1550,15 @@ function onRecordsClick(e) {
   const pdf = t.closest('[data-rec-pdf]'); if (pdf) { startPrintForEntry(pdf.dataset.recPdf); return; }
   const dpdf = t.closest('[data-rec-dpdf]'); if (dpdf) { startPrintForDiary(dpdf.dataset.recDpdf); return; }
   const seg = t.closest('[data-rec-seg]'); if (seg) { ui.seg = seg.dataset.recSeg === 'diary' ? 'diary' : 'culture'; ui.mode = 'list'; repaint(); return; }
-  const vw = t.closest('[data-rec-view]'); if (vw) { ui.view = vw.dataset.recView === 'calendar' ? 'calendar' : 'list'; repaint(); return; }
+  const vw = t.closest('[data-rec-view]'); if (vw) { ui.view = vw.dataset.recView === 'calendar' ? 'calendar' : vw.dataset.recView === 'analysis' ? 'analysis' : 'list'; repaint(); return; }
+  if (t.closest('[data-rec-sort-open]')) { openSortSheet(); return; }
+  const wishBtn = t.closest('[data-rec-wish-add]'); if (wishBtn) { addWishFromRec(wishBtn); return; }
+  const calStart = t.closest('[data-rec-cal-add-start]'); if (calStart) { openRecordEditor({ kind: PERIOD_KINDS.has(ui.kind) ? ui.kind : 'game', startedAt: calStart.dataset.recCalAddStart }); return; }
   const cp = t.closest('[data-rec-cal-prev]'); if (cp) { ui.calMonth = calShiftMonth(ui.calMonth, -1); ui.calDay = null; repaint(); return; }
   const cn = t.closest('[data-rec-cal-next]'); if (cn) { ui.calMonth = calShiftMonth(ui.calMonth, 1); ui.calDay = null; repaint(); return; }
   const cday = t.closest('[data-rec-cal-day]'); if (cday && !cday.disabled) { ui.calDay = cday.dataset.recCalDay; repaint(); return; }
   const kind = t.closest('[data-rec-kind]'); if (kind) { ui.kind = kind.dataset.recKind; repaint(); return; }
   const au = t.closest('[data-rec-author]'); if (au) { ui.author = au.dataset.recAuthor; repaint(); return; }
-  const stf = t.closest('[data-rec-status]'); if (stf) { ui.status = stf.dataset.recStatus; repaint(); return; }
   const open = t.closest('[data-rec-open]'); if (open) { ui.mode = 'detail'; ui.detailKey = open.dataset.recOpen; repaint(); return; }
   const back = t.closest('[data-rec-back]'); if (back) { ui.mode = 'list'; repaint(); return; }
   const dcard = t.closest('[data-rec-diary]'); if (dcard) { ui.mode = 'diary'; ui.diaryId = dcard.dataset.recDiary; repaint(); return; }
@@ -967,6 +1591,51 @@ function onRecordsClick(e) {
   }
 }
 function onRecordsChange() {}
+// v1.2.31 정렬 시트 — 바텀시트에 7가지 기준 + 설명·체크 · 선택은 localStorage 저장 후 목록을 바로 다시 그린다
+function openSortSheet() {
+  const cur = ui.sort;
+  const html = `<div class="rec-sort-sheet" role="listbox" aria-label="정렬 기준">
+    ${REC_SORTS.map(([id, label, desc]) => `<button type="button" role="option" class="rec-sort-opt${id === cur ? ' active' : ''}" aria-selected="${id === cur ? 'true' : 'false'}" data-rec-sort-pick="${id}"><span class="rec-sort-opt-main"><span class="rec-sort-opt-l">${esc(label)}</span><span class="rec-sort-opt-d tiny muted">${esc(desc)}</span></span><span class="rec-sort-chk" aria-hidden="true">${id === cur ? '✓' : ''}</span></button>`).join('')}
+    <div class="tiny muted rec-sort-foot">선택한 정렬은 이 기기에만 저장돼요 (목록·검색 결과에 적용 · 달력과 분석은 그대로).</div>
+  </div>`;
+  openSheet({ title: '정렬', html, id: 'rec-sort-sheet', onMount(sheet) {
+    sheet.addEventListener('click', (e) => {
+      const b = e.target.closest ? e.target.closest('[data-rec-sort-pick]') : null;
+      if (!b) return;
+      setRecSort(b.dataset.recSortPick);
+      closeSheet();
+      repaint();
+    });
+  } });
+}
+// v1.2.31 추천 [위시에 담기] — 상태 '위시' 기록을 목록·기록장에 추가(캘린더에는 안 그림 · status 값은 그대로 보존)
+function addWishFromRec(btn) {
+  const kind = btn.dataset.recWishKind;
+  const title = btn.dataset.recWishTitle || '';
+  if (!title || !REC_KIND_LABEL[kind]) return;
+  const st = store();
+  const entries = readEntries(st.state);
+  if (entries.some(e => e.kind === kind && recNormTitle(e.title) === recNormTitle(title))) { toast('이미 기록장에 있어요'); btn.disabled = true; return; }
+  const author = (ui.author === 'me' || ui.author === 'wife') ? ui.author : (recSelfAuthor(st.state) || (st.state.settings.records_author === 'wife' ? 'wife' : 'me'));
+  const year = Number(btn.dataset.recWishYear) || null;
+  const by = btn.dataset.recWishBy || '';
+  const now = nowKST();
+  const meta = {}; if (year) meta.year = year; if (by) meta.creator = by;
+  const tags = String(btn.dataset.recWishTags || '').split('|').map(x => x.trim()).filter(Boolean).slice(0, 8);
+  const plats = String(btn.dataset.recWishPlatforms || '').split('|').map(x => x.trim()).filter(Boolean).slice(0, 4);
+  if (kind === 'game' && plats.length) meta.rec_platforms = plats; // v1.2.31: 위시에는 추천 정보용 플랫폼을 따로 보관(meta.platforms 는 사용자가 고른 값 전용 — 도넛 오염 방지)
+  const entry = {
+    id: uid('cul'), kind, subtype: null, title, author, visibility: 'shared', status: 'wish', rating: 0, review: null, tags,
+    started_at: null, finished_at: null, watched_at: null, watched_time: null, venue: null, progress_note: null, session_no: 1,
+    content_key: recManualKey(kind, title, year), meta, cover: null, shots: [], created_at: now, updated_at: now,
+  };
+  const list = st.state.culture_entries || (st.state.culture_entries = []);
+  list.push(entry);
+  const ok = st.save('rec-wish');
+  if (ok === false) { list.pop(); toast('저장 공간이 부족해요'); return; }
+  btn.disabled = true; btn.classList.add('is-added'); btn.textContent = '✓ 위시에 담김';
+  toast(`위시에 담았어요 — ${title}`);
+}
 // v1.2.30 (제미나이 [높음] 반영): 검색 입력은 입력창 DOM 을 유지한 채 결과 컨테이너([data-rec-results])만 바꾼다.
 //  · 매 글자 전체 재렌더(paint)는 한글 IME 조합을 끊고 모바일 키보드를 닫을 수 있어 하지 않는다
 //  · 조합 중(input.isComposing)에는 결과 갱신을 미루고 compositionend 에서 한 번 갱신한다
@@ -1012,6 +1681,7 @@ async function buildPrintGroupHTML(st, g, includePrivate) {
   if (latest.meta && latest.meta.year) metaBits.push(String(latest.meta.year));
   if (latest.meta && latest.meta.creator) metaBits.push(latest.meta.creator);
   if (latest.meta && latest.meta.genre) metaBits.push(latest.meta.genre);
+  // 클로드 2차 검수 [높음] 반영: PDF 상단 메타에는 추가 정보를 넣지 않는다(latest가 비공개 기록이면 나만 보기 구절·좌석이 찍힐 수 있음) — 리뷰별 줄(list 기준)에만 표시
   // 제미나이 [낮음] 반영: 통계도 실제로 담기는 리뷰(list) 기준으로 계산 — 부분 비공개 제외 시 상단 메타와 푸터 수 일치
   metaBits.push(...bookStatsText({ entries: list, authors: new Set(list.map(e => e.author === 'wife' ? 'wife' : 'me')) }));
   const parts = [];
@@ -1022,6 +1692,7 @@ async function buildPrintGroupHTML(st, g, includePrivate) {
     const dt = recEntryDateText(e); if (dt) bits.push(dt);
     if (e.venue) bits.push(e.venue);
     if (e.progress_note) bits.push(e.progress_note);
+    for (const [k, v] of recMetaExtra(e)) bits.push(`${k} ${v}`);
     const shots = await printShotsHTML(st, e.shots);
     parts.push(`<article class="rec-print-review">`
       + `<div class="rec-print-byline">${esc(bits.join(' · '))}</div>`
@@ -1203,19 +1874,78 @@ async function openDiaryPhotos(diary, startIdx) {
 }
 
 // ── 기록 편집 시트(문화) ───────────────────────────────
-function dateFieldsHTML(kind, d) {
-  if (PERIOD_KINDS.has(kind)) {
-    return `<div class="form-grid">
-      <div class="field"><label for="rec-start">시작일 <span class="tiny muted">(선택)</span></label>${dateInputHTML('rec-start', d.started_at || '', { label: '시작일' })}</div>
-      <div class="field"><label for="rec-end">종료일 <span class="tiny muted">(선택)</span></label>${dateInputHTML('rec-end', d.finished_at || '', { label: '종료일' })}</div>
-    </div>`;
-  }
-  return `<div class="form-grid">
-    <div class="field"><label for="rec-watched">${kind === 'movie' ? '본 날짜' : '관람 날짜'} <span class="tiny muted">(선택)</span></label>${dateInputHTML('rec-watched', d.watched_at || '', { label: '본 날짜' })}</div>
-    <div class="field"><label for="rec-time">시간 <span class="tiny muted">(선택)</span></label>${timeInputHTML('rec-time', d.watched_time || '', { label: '시간', allowEmpty: true, placeholder: '선택' })}</div>
-    ${kind === 'show' ? `<div class="field full"><label for="rec-venue">공연장·극장 <span class="tiny muted">(선택)</span></label><input class="input" id="rec-venue" value="${esc(d.venue || '')}" placeholder="예: 예술의전당" maxlength="60"></div>` : ''}
-  </div>`;
+// v1.2.31 카테고리별 양식 — 카테고리를 고르면 그 카테고리에 맞는 보조 입력·후기 안내·원톡 양식이 자동으로 바뀐다
+//  · 새 값은 모두 기존 meta 하위 필드(platform·place·creator·season·quote·seat·cast)나 기존 필드(progress_note·venue·watched_*)에만 저장해 스키마를 해치지 않는다
+export const REC_KIND_FORMS = {
+  game: { label: '게임', reviewPlaceholder: '전투·스토리·몰입감·아쉬운 점', templates: [['한 줄 평', '한 줄 평: '], ['좋았던 점', '좋았던 점: '], ['아쉬운 점', '아쉬운 점: ']] },
+  movie: { label: '영화', reviewPlaceholder: '인상 깊은 장면·연출·OST·한줄평', templates: [['인상 깊은 장면', '인상 깊은 장면: '], ['연출·OST', '연출·OST: '], ['한 줄 평', '한 줄 평: ']] },
+  drama: { label: '드라마', reviewPlaceholder: '캐릭터·전개·결말', templates: [['캐릭터', '캐릭터: '], ['전개', '전개: '], ['결말', '결말: ']] },
+  book: { label: '책', reviewPlaceholder: '핵심 내용·기억에 남는 문장·생각', templates: [['핵심 내용', '핵심 내용: '], ['기억에 남는 문장', '기억에 남는 문장: '], ['생각', '생각: ']] },
+  show: { label: '공연·뮤지컬', reviewPlaceholder: '가장 좋았던 넘버·연기·무대 연출', templates: [['좋았던 넘버', '좋았던 넘버: '], ['연기', '연기: '], ['무대 연출', '무대 연출: ']] },
+};
+export const REC_PLATFORM_CHIPS = ['PC', 'Switch', 'PS', '모바일', '기타'];
+// v1.2.31 (클로드 검수 반영): 칩은 하나 고르기 — 정확히 같은 값일 때만 켜진다(NDS 기록이 '기타'로 보이거나 iOS가 '모바일'로 보이지 않게)
+export function recPlatformChipOn(cur, chip) {
+  const norm = x => /^(ios|아이폰|아이패드|iphone|ipad)$/i.test(String(x || '').trim()) ? '모바일' : String(x || '').trim(); // 기존 iOS 값은 '모바일' 칩으로 보여 준다(사용자 확인 15:02)
+  const v = norm(cur);
+  return !!v && v === String(chip || '').trim();
 }
+// 기존 값이 기본 칩에 없으면(NDS · PS5 …) 그 값 자체를 칩으로 하나 더 보여 준다
+export function recPlatformChipsFor(cur) {
+  const v = String(cur || '').trim();
+  return v && !REC_PLATFORM_CHIPS.includes(v) && !recPlatformChipOn(v, '모바일') ? [...REC_PLATFORM_CHIPS, v] : REC_PLATFORM_CHIPS.slice();
+}
+function kindFormHTML(kind, d) {
+  const meta = d.meta || {};
+  const datePair = `<div class="form-grid">
+      <div class="field"><label for="rec-start">시작일 <span class="tiny muted">(선택)</span></label>${dateInputHTML('rec-start', d.started_at || '', { label: '시작일' })}</div>
+      <div class="field"><label for="rec-end">종료일 <span class="tiny muted">(나중에 지정해도 돼요)</span></label>${dateInputHTML('rec-end', d.finished_at || '', { label: '종료일' })}</div>
+    </div>`;
+  const watchedPair = `<div class="form-grid">
+      <div class="field"><label for="rec-watched">관람일 <span class="tiny muted">(선택)</span></label>${dateInputHTML('rec-watched', d.watched_at || '', { label: '관람일' })}</div>
+      <div class="field"><label for="rec-time">시간 <span class="tiny muted">(선택)</span></label>${timeInputHTML('rec-time', d.watched_time || '', { label: '시간', allowEmpty: true, placeholder: '선택' })}</div>
+    </div>`;
+  if (kind === 'game') {
+    return `<div class="field rec-kf-full"><div class="rec-field-lbl">플랫폼 <span class="tiny muted">(선택 · 하나 고르기)</span></div><div class="chip-row rec-kf-plats" role="group" aria-label="플랫폼">${recPlatformChipsFor(meta.platform).map(p => { const on = recPlatformChipOn(meta.platform, p); return `<button type="button" class="chip${on ? ' active' : ''}" aria-pressed="${on ? 'true' : 'false'}" data-rec-kf-platform="${esc(p)}">${esc(p)}</button>`; }).join('')}</div></div>
+      ${datePair}
+      <div class="field rec-kf-full"><label for="rec-progress">플레이타임 <span class="tiny muted">(선택)</span></label><input class="input" id="rec-progress" value="${esc(d.progress_note || '')}" placeholder="예: 82시간" maxlength="40"></div>`;
+  }
+  if (kind === 'movie') {
+    return `${watchedPair}
+      <div class="form-grid">
+        <div class="field"><label for="rec-place">극장 / OTT <span class="tiny muted">(선택)</span></label><input class="input" id="rec-place" value="${esc(meta.place || '')}" placeholder="예: 롯데시네마 / 넷플릭스" maxlength="40"></div>
+        <div class="field"><label for="rec-creator">감독 <span class="tiny muted">(선택)</span></label><input class="input" id="rec-creator" value="${esc(meta.creator || '')}" placeholder="예: 크리스토퍼 놀란" maxlength="40"></div>
+      </div>`;
+  }
+  if (kind === 'drama') {
+    return `${datePair}
+      <div class="form-grid">
+        <div class="field"><label for="rec-place">OTT / 채널 <span class="tiny muted">(선택)</span></label><input class="input" id="rec-place" value="${esc(meta.place || '')}" placeholder="예: 넷플릭스 / tvN" maxlength="40"></div>
+        <div class="field"><label for="rec-season">시즌 / 회차 <span class="tiny muted">(선택)</span></label><input class="input" id="rec-season" value="${esc(meta.season || '')}" placeholder="예: 시즌 2 · 16화" maxlength="40"></div>
+      </div>`;
+  }
+  if (kind === 'book') {
+    return `${datePair}
+      <div class="field"><label for="rec-creator">저자 <span class="tiny muted">(선택)</span></label><input class="input" id="rec-creator" value="${esc(meta.creator || '')}" placeholder="예: 한강" maxlength="40"></div>
+      <div class="field"><label for="rec-quote">인상 깊은 구절 <span class="tiny muted">(선택)</span></label><textarea class="input" id="rec-quote" rows="2" maxlength="200" placeholder="기억하고 싶은 문장을 적어 두세요">${esc(meta.quote || '')}</textarea></div>`;
+  }
+  // show (공연·뮤지컬)
+  return `${watchedPair}
+      <div class="form-grid">
+        <div class="field"><label for="rec-venue">공연장 <span class="tiny muted">(선택)</span></label><input class="input" id="rec-venue" value="${esc(d.venue || '')}" placeholder="예: 예술의전당" maxlength="60"></div>
+        <div class="field"><label for="rec-seat">좌석 <span class="tiny muted">(선택)</span></label><input class="input" id="rec-seat" value="${esc(meta.seat || '')}" placeholder="예: 1층 3열 12번" maxlength="40"></div>
+      </div>
+      <div class="field"><label for="rec-cast">캐스트 <span class="tiny muted">(선택)</span></label><input class="input" id="rec-cast" value="${esc(meta.cast || '')}" placeholder="예: 홍길동, 김배우" maxlength="80"></div>`;
+}
+function extraFieldsHTML(kind, d) {
+  if (kind === 'game') return ''; // 플레이타임은 위 고정 양식에 있다
+  return `<div class="field"><label for="rec-progress">진행 메모 <span class="tiny muted">(선택)</span></label><input class="input" id="rec-progress" value="${esc(d.progress_note || '')}" placeholder="${esc(progressPlaceholder(kind))}" maxlength="40"></div>`;
+}
+function reviewTplHTML(kind) {
+  const forms = REC_KIND_FORMS[kind] || REC_KIND_FORMS.game;
+  return `<div class="rec-tpl-row"><span class="rec-tpl-label tiny muted">양식 넣기</span>${forms.templates.map(([l, t]) => `<button type="button" class="chip rec-tpl-chip" data-rec-tpl="${esc(t)}">${esc(l)}</button>`).join('')}</div>`;
+}
+const REC_DATE_HINT = '<div class="tiny muted rec-date-hint">시작일~종료일은 문화 달력의 연한 색 연결 바로 이어져요 — 종료일은 나중에 지정해도 돼요.</div>';
 function progressPlaceholder(kind) {
   return kind === 'game' ? '예: 82시간' : kind === 'book' ? '예: 120쪽 · 완독' : kind === 'drama' ? '예: 16화' : kind === 'movie' ? '예: 2시간 30분' : '예: 1막 2열';
 }
@@ -1227,12 +1957,12 @@ export function openRecordEditor(opts = {}) {
   const today = todayKST();
   let draft = existing ? JSON.parse(JSON.stringify(existing)) : {
     id: null,
-    kind: (src && src.kind) || (ui.kind !== 'all' ? ui.kind : 'game'),
+    kind: opts.kind || (src && src.kind) || (ui.kind !== 'all' ? ui.kind : 'game'),
     subtype: (src && src.subtype) || '공연',
     title: (src && src.title) || '',
     author: opts.author || (((st0.settings.records_self || st0.settings.records_author) === 'wife') ? 'wife' : (((st0.settings.records_self || st0.settings.records_author) === 'me') ? 'me' : null)),
-    status: 'done', rating: 0, review: '', tags: [], started_at: (src && src.started_at) || today, finished_at: (src && src.finished_at) || null,
-    watched_at: (src && src.watched_at) || today, watched_time: (src && src.watched_time) || null, venue: (src && src.venue) || null, progress_note: null, session_no: 1,
+    status: 'done', rating: 0, review: '', tags: [], started_at: opts.startedAt || (src && src.started_at) || today, finished_at: (src && src.finished_at) || null,
+    watched_at: opts.startedAt || (src && src.watched_at) || today, watched_time: (src && src.watched_time) || null, venue: (src && src.venue) || null, progress_note: null, session_no: 1,
     content_key: (src && src.content_key) || null, meta: (src && src.meta) ? JSON.parse(JSON.stringify(src.meta)) : {},
     cover: (src && src.cover) ? JSON.parse(JSON.stringify(src.cover)) : null, shots: [],
   };
@@ -1280,6 +2010,7 @@ export function openRecordEditor(opts = {}) {
         if (c.title) { draft.title = c.title; const ti = q('#rec-title'); if (ti) ti.value = draft.title; }
         if (c.content_key) draft.content_key = c.content_key;
         draft.meta = Object.assign({}, draft.meta || {}, candidateToMeta(c));
+        const ci0 = q('#rec-creator'); if (ci0 && draft.meta.creator) ci0.value = draft.meta.creator;
         renderMetaChips();
         const box = q('#rec-meta-res'); if (box) box.innerHTML = `<div class="tiny muted rec-meta-guide">선택: ${esc(c.title || '')}${c.cover_url ? ' · 표지를 받아오는 중…' : c.local ? ' · 내 기록의 표지·정보를 채웠어요' : ' · 표지는 ‘표지 사진’으로 올려 주세요'}</div>`;
         // v1.2.29: 로컬 후보의 표지는 로컬 자산(thumb)이든 원격 URL(url/thumb_url)이든 그대로 붙인다
@@ -1323,14 +2054,14 @@ export function openRecordEditor(opts = {}) {
             <div class="row between"><span class="tiny muted">0.5 단위</span><button type="button" class="link-btn" data-rec-rating-clear>지우기</button></div>
           </div>
         </div>
-        <div class="field"><label for="rec-review">후기 <span class="tiny muted">(선택 · 한 줄이어도 좋아요)</span></label><textarea class="input" id="rec-review" rows="4" placeholder="좋았던 점·기억하고 싶은 장면">${esc(draft.review || '')}</textarea></div>
+        <div class="field"><label for="rec-review">후기 <span class="tiny muted">(선택 · 한 줄이어도 좋아요)</span></label><textarea class="input" id="rec-review" rows="4" placeholder="${esc((REC_KIND_FORMS[draft.kind] || REC_KIND_FORMS.game).reviewPlaceholder)}">${esc(draft.review || '')}</textarea><div id="rec-review-tpls">${reviewTplHTML(draft.kind)}</div></div>
+        <div id="rec-kind-form" class="rec-kind-form">${kindFormHTML(draft.kind, draft)}${REC_DATE_HINT}</div>
         <details class="rec-edit-more" data-rec-more>
-          <summary class="rec-edit-more-sum">나머지 입력 — 날짜 · 회차 · 태그 · 표지 · 스크린샷</summary>
+          <summary class="rec-edit-more-sum">나머지 입력 — 회차 · 진행 메모 · 태그 · 표지 · 스크린샷</summary>
           <div class="rec-edit-morebody stack">
-            <div id="rec-date-box">${dateFieldsHTML(draft.kind, draft)}</div>
+            <div id="rec-extra-box">${extraFieldsHTML(draft.kind, draft)}</div>
             <div class="form-grid">
               <div class="field"><label for="rec-session">회차 <span class="tiny muted">(재관람이면 2 이상)</span></label><input class="input" id="rec-session" type="number" inputmode="numeric" min="1" max="99" value="${Math.max(1, Number(draft.session_no) || 1)}"></div>
-              <div class="field"><label for="rec-progress">진행 메모 <span class="tiny muted">(선택)</span></label><input class="input" id="rec-progress" value="${esc(draft.progress_note || '')}" placeholder="${esc(progressPlaceholder(draft.kind))}" maxlength="40"></div>
             </div>
             <div class="field rec-meta-field">
               <div class="rec-field-lbl">표지·정보 찾기 <span class="tiny muted">(선택 · 제목으로 표지·연도·제작사·장르)</span></div>
@@ -1464,6 +2195,14 @@ export function openRecordEditor(opts = {}) {
         const wd = val('#rec-watched'); if (wd != null) draft.watched_at = wd;
         const tm = val('#rec-time'); if (tm != null) draft.watched_time = tm;
         const vn = val('#rec-venue'); if (vn != null) draft.venue = vn;
+        // v1.2.31 카테고리별 양식 — 새 값은 모두 기존 meta 하위 필드로만 저장한다
+        const setMeta = (key, sel) => { const v = val(sel); if (v == null) return; draft.meta = draft.meta || {}; const s = String(v).trim(); if (s) draft.meta[key] = s; else delete draft.meta[key]; };
+        setMeta('place', '#rec-place');
+        setMeta('creator', '#rec-creator');
+        setMeta('season', '#rec-season');
+        setMeta('quote', '#rec-quote');
+        setMeta('seat', '#rec-seat');
+        setMeta('cast', '#rec-cast');
       };
 
       paintAll();
@@ -1503,9 +2242,35 @@ export function openRecordEditor(opts = {}) {
             if (k !== 'show') draft.subtype = null;
             sheetEl.querySelectorAll('[data-rec-ekind]').forEach(b => { const on = b.dataset.recEkind === k; b.classList.toggle('active', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); });
             const sub = q('.rec-esub'); if (sub) sub.hidden = k !== 'show';
-            const db = q('#rec-date-box'); if (db) db.innerHTML = dateFieldsHTML(k, draft);
-            const pg = q('#rec-progress'); if (pg) pg.placeholder = progressPlaceholder(k);
+            // v1.2.31: 카테고리별 양식·날짜·후기 안내·원톡 양식 버튼이 카테고리에 맞게 통째로 바뀐다(기존에 고른 값은 draft 에 남아 유지)
+            const kf = q('#rec-kind-form'); if (kf) kf.innerHTML = kindFormHTML(k, draft) + REC_DATE_HINT;
+            const ex = q('#rec-extra-box'); if (ex) ex.innerHTML = extraFieldsHTML(k, draft);
+            const rv = q('#rec-review'); if (rv) rv.placeholder = (REC_KIND_FORMS[k] || REC_KIND_FORMS.game).reviewPlaceholder;
+            const tplBox = q('#rec-review-tpls'); if (tplBox) tplBox.innerHTML = reviewTplHTML(k);
             scheduleAutoCover();
+          }
+          return;
+        }
+        const kfp = t.closest('[data-rec-kf-platform]');
+        if (kfp) {
+          collect();
+          draft.meta = draft.meta || {};
+          const p = kfp.dataset.recKfPlatform;
+          if (draft.meta.platform === p) delete draft.meta.platform; else draft.meta.platform = p;
+          sheetEl.querySelectorAll('[data-rec-kf-platform]').forEach(b => { const on = recPlatformChipOn(draft.meta.platform, b.dataset.recKfPlatform); b.classList.toggle('active', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); });
+          return;
+        }
+        const tplBtn = t.closest('[data-rec-tpl]');
+        if (tplBtn) {
+          collect();
+          const add = tplBtn.dataset.recTpl || '';
+          const ta = q('#rec-review');
+          const cur = ta ? ta.value : (draft.review || '');
+          if (add && !cur.includes(add)) {
+            const sep = cur && !cur.endsWith('\n') ? '\n' : '';
+            const next = cur + sep + add;
+            draft.review = next;
+            if (ta) { ta.value = next; ta.focus(); try { ta.setSelectionRange(next.length, next.length); } catch (e0) {} }
           }
           return;
         }

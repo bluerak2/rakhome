@@ -738,6 +738,7 @@ function renderCycle(state) {
       <div class="kv-row"><div class="kv-k">배란일<small>${a.ovulationSource === 'confirmed' ? '확인된 배란일(LH/초음파) 최우선 반영' : '예상 — 다음 생리 시작일 − 황체기 ' + a.adjustedLuteal + '일'}</small></div><div class="kv-v">${dstr(a.ovulationDate)} ${a.ovulationDate ? ddayChip(a.ovulationDate, today) : ''}</div></div>
       <div class="kv-row"><div class="kv-k">가임기<small>배란일 −5일 ~ +1일 (정자 생존 5일 + 난자 생존 24시간 기준)${a.irregular ? ' · 변동 폭이 커 예측이 어려울 수 있어요' : ''}</small></div><div class="kv-v">${a.fertileStart ? `${esc(a.fertileStart)} ~ ${esc(a.fertileEnd)}` : '—'}</div></div>`}
       ${a.lutealNote ? `<div class="tiny muted">${esc(a.lutealNote)}</div>` : ''}
+      ${a.recordCount ? `<div class="tiny muted">${a.autoAdjusted ? `최근 기록으로 자동 보정됨 — 주기 ${a.avgCycle}일 · 생리 ${a.periodAdjusted ? a.avgPeriod + '일' : '5일(기본)'}` : '기본값 기준(주기 28일 · 생리 5일) — 기록이 쌓이면 자동 보정돼요'}</div>` : ''}
       ${a.cycles.length ? `<div class="tiny muted mt4">실제 주기: ${a.cycles.map(x => `${esc(x.from)}→${esc(x.to)} ${x.length}일${x.excluded ? ` <span class="check-need">빼고 계산(${esc(x.reason)})</span>` : ''}`).join(' · ')}</div>` : ''}
     `;
   }

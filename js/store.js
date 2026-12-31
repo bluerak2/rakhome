@@ -137,6 +137,14 @@ export function fillRecordCovers(cur, incoming) {
 }
 // '빈 칸만 채우기' — 현재 비어 있는 칸(없는 키·null·빈 문자열·빈 배열)에만 들어온 값을 채운다.
 // 이미 값이 있는 항목은 덮어쓰지 않고, id가 있는 목록은 없는 항목만 뒤에 더한다.
+// updated_at('YYYY-MM-DD HH:mm')을 1분만 뒤로 — 대량 가져오기 때 순서가 무너지지 않게 (클로드 2차 검수 반영)
+function bumpStampMin(s) {
+  const m = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})$/.exec(String(s || ''));
+  if (!m) return nowKST();
+  const t = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5] + 1));
+  const p = n => String(n).padStart(2, '0');
+  return `${t.getUTCFullYear()}-${p(t.getUTCMonth() + 1)}-${p(t.getUTCDate())} ${p(t.getUTCHours())}:${p(t.getUTCMinutes())}`;
+}
 function mergeMissing(dst, src) {
   if (!isObj(src) || !isObj(dst)) return dst;
   for (const k of Object.keys(src)) {
@@ -150,7 +158,16 @@ function mergeMissing(dst, src) {
         else if (!Array.isArray(dv)) dst[k] = [];
       } else if (sv.length && sv[0] && typeof sv[0] === 'object' && sv[0].id != null) {
         const have = new Set(dv.map(x => x && x.id));
-        for (const it of sv) if (it && !have.has(it.id)) dv.push(cloneJSON(it));
+        for (const it of sv) {
+          if (!it) continue;
+          if (!have.has(it.id)) { dv.push(cloneJSON(it)); continue; }
+          // v1.2.31: 이미 있는 기록(id)의 빈 meta.platform 만 안전하게 채운다 — 기존 값은 절대 덮어쓰지 않는다
+          const cur = dv.find(x => x && x.id === it.id);
+          if (cur && cur.kind && cur.kind === it.kind && isObj(it.meta) && !isBlank(it.meta.platform)) {
+            if (!isObj(cur.meta)) cur.meta = {};
+            if (isBlank(cur.meta.platform)) { cur.meta.platform = cloneJSON(it.meta.platform); cur.updated_at = bumpStampMin(cur.updated_at); } // 바뀐 기록은 updated_at +1분(정렬 순서 유지 · 다른 기기 동기화 반영)
+          }
+        }
       }
     } else if (isBlank(dv)) {
       dst[k] = sv;

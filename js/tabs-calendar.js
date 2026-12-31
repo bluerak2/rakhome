@@ -275,7 +275,8 @@ function renderCalendarCell(state, date, inMonth, today, data, opt = {}) {
   if (cyc.some(c => c.type === 'pill_day' || c.type === 'pill_off')) addDot('pill', '피임약');
   const dotsHTML = dots.length ? `<span class="cal-dots">${dots.slice(0, 4).map(d => `<span class="dot ${d.cls}"${d.label ? ` aria-label="${d.label}"` : ''}></span>`).join('')}</span>` : '';
 
-  // 하단 주기 띠 — 생리(실선) · 생리 예정(점선) · 가임기(채선) · 배란(짧은 막대)
+  // v1.2.31 하단 주기 연결 바 — 생리(연분홍 실선) · 생리 예정(연분홍 점선) · 가임기(연민트 실선) · 배란(연보라 짧은 막대)
+  //  · 같은 종류가 옆 칸(같은 주 안)에 이어지면 칸 경계까지 붙여 끊김 없는 연결 바를 만든다(주가 바뀌면 새 줄에서 둥글게 시작)
   let bandType = '';
   if (cyc.some(c => c.type === 'period')) bandType = 'period';
   else if (cyc.some(c => c.type === 'predicted')) bandType = 'pred';
@@ -286,13 +287,16 @@ function renderCalendarCell(state, date, inMonth, today, data, opt = {}) {
     const col = (data.colMap && data.colMap[date] != null) ? data.colMap[date] : 0;
     const prev = showCycle ? (cycleMap[addDays(date, -1)] || []) : [];
     const next = showCycle ? (cycleMap[addDays(date, 1)] || []) : [];
-    const pType = (arr) => arr.some(c => c.type === 'period') ? 'period' : arr.some(c => c.type === 'predicted') ? 'pred' : '';
-    if (bandType === 'period' || bandType === 'pred') {
-      const pt = pType(prev), nt = pType(next);
-      const cont = (t) => !!t && !(bandType === 'period' && t === 'pred' ) && !(bandType === 'pred' && t === 'period');
-      const l = cont(pt) && col !== 0;
-      const r = cont(nt) && col !== 6;
-      bandHTML = `<span class="cal-band ${bandType}${l ? ' l' : ''}${r ? ' r' : ''}" aria-hidden="true"></span>`;
+    const hasBandType = (arr, t) => t === 'period' ? arr.some(c => c.type === 'period')
+      : t === 'pred' ? arr.some(c => c.type === 'predicted')
+      : t === 'fertile' ? arr.some(c => c.type === 'fertile') && !arr.some(c => c.type === 'ovulation' || c.type === 'ovulation_confirmed')
+      : false;
+    if (bandType === 'period' || bandType === 'pred' || bandType === 'fertile') {
+      const l = hasBandType(prev, bandType) && col !== 0;
+      const r = hasBandType(next, bandType) && col !== 6;
+      const pItems = cyc.filter(c => c.type === 'period');
+      const estOnly = bandType === 'period' && pItems.length > 0 && pItems.every(c => c.est); // 추정 생리일은 점선 무늬
+      bandHTML = `<span class="cal-band ${bandType}${estOnly ? ' est' : ''}${l ? ' l' : ''}${r ? ' r' : ''}" aria-hidden="true"></span>`;
     } else bandHTML = `<span class="cal-band ${bandType}" aria-hidden="true"></span>`;
   }
 
@@ -353,7 +357,10 @@ function renderDetail(state, date, sums, opt = {}) {
   const cycDotOf = (t) => (t === 'period' || t === 'predicted') ? 'cycle' : (t === 'ovulation' || t === 'ovulation_confirmed') ? 'ovul' : t === 'fertile' ? 'fertile' : t === 'pill_day' ? 'pill' : '';
   const cycDots = [...new Set(cycleOnlyItems.map(c => cycDotOf(c.type)).filter(Boolean))];
   const cycDotsHTML = cycDots.map(cls => `<span class="dot entry-dot ${cls}" aria-hidden="true"></span>`).join('');
-  const cycHTML = (cycleOnlyItems.length ? `<div class="cal-row cal-cycle-row"><span class="cal-vbar cyc"><i></i></span><span class="cal-rmain"><span class="cal-rtitle">${cycDotsHTML}${cycleOnlyItems.map(c => esc(cycLabel[c.type] || c.label)).filter((v, i, arr) => arr.indexOf(v) === i).join(' · ')}</span><span class="cal-rsub">${cycleAn.pill && cycleAn.pill.active ? '피임약 복용 기간' : '추정'} · 참고용</span></span></div>` : '')
+  const cycSub = (cycleAn.pill && cycleAn.pill.active) ? '피임약 복용 기간'
+    : cycleAn.autoAdjusted ? `추정 · 참고용 · 최근 기록 평균(주기 ${cycleAn.avgCycle}일${cycleAn.periodAdjusted ? ` · 생리 ${cycleAn.avgPeriod}일 · 완료 ${cycleAn.recentCompletedCount}회` : ' · 생리 5일(기본)'})`
+    : '추정 · 참고용 · 기본값 28일/5일 (기록이 쌓이면 자동 보정)';
+  const cycHTML = (cycleOnlyItems.length ? `<div class="cal-row cal-cycle-row"><span class="cal-vbar cyc"><i></i></span><span class="cal-rmain"><span class="cal-rtitle">${cycDotsHTML}${cycleOnlyItems.map(c => esc(cycLabel[c.type] || c.label)).filter((v, i, arr) => arr.indexOf(v) === i).join(' · ')}</span><span class="cal-rsub">${esc(cycSub)}</span></span></div>` : '')
     + (intimacyItems.length ? intimacyItems.map(c => `<div class="cal-row cal-cycle-row"><span class="cal-vbar cyc"><i></i></span><span class="cal-rmain"><span class="cal-rtitle"><span class="dot entry-dot intimacy" aria-hidden="true"></span>관계일</span><span class="cal-rsub">${esc(PROTC_LABEL[c.protection || 'unknown'] || '피임 미입력')}${c.memo ? ' · ' + esc(c.memo) : ''}</span></span></div>`).join('') : '');
 
   const mdw = (ds) => { const d = parseDate(ds); return d ? `${d.getUTCMonth() + 1}/${d.getUTCDate()} (${weekdayKR(ds)})` : ds; };

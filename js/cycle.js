@@ -3,7 +3,9 @@
 import { diffDays, addDays, todayKST } from './util.js';
 
 export const CYCLE_DISCLAIMER = '참고용 추정치이며 피임·임신 진단 및 의학적 판단을 대신하지 않습니다.';
-export const CYCLE_DEFAULTS = { cycle: 28, period: 5, luteal: 14, lutealMin: 11, lutealMax: 17, minCycle: 21, maxCycle: 45 };
+// v1.2.31 자동 보정: 실제 종료일이 기록된 완료 기록이 2회 이상이면 최근 최대 6주기로 평균 주기·평균 생리기간을 다시 계산한다
+//  · 이상치 방어 clamp — 생리 지속일 2~10일 · 주기 21~40일(그 밖은 평균에서 제외)
+export const CYCLE_DEFAULTS = { cycle: 28, period: 5, luteal: 14, lutealMin: 11, lutealMax: 17, minCycle: 21, maxCycle: 40, minPeriod: 2, maxPeriod: 10, recentCycles: 6, minCompleted: 2 };
 
 export function pillStatus(pills, today) {
   const t = today || todayKST();
@@ -31,7 +33,7 @@ export function computeCycleAnalysis({ periods = [], pills = [], ovulations = []
   const starts = [];
   for (const p of raw) if (!starts.length || starts[starts.length - 1].start !== p.start) starts.push(p);
 
-  // 실측 주기 (이상치 자동 제외: 21일 미만 또는 45일 초과 — 목록에는 표시 유지)
+  // 실측 주기 (이상치 자동 제외: 21일 미만 또는 40일 초과 — 목록에는 표시 유지)
   const cycles = [];
   for (let i = 1; i < starts.length; i++) {
     const length = diffDays(starts[i - 1].start, starts[i].start);
@@ -39,23 +41,30 @@ export function computeCycleAnalysis({ periods = [], pills = [], ovulations = []
     cycles.push({ from: starts[i - 1].start, to: starts[i].start, length, excluded, reason: excluded ? (length < CYCLE_DEFAULTS.minCycle ? `${CYCLE_DEFAULTS.minCycle}일 미만` : `${CYCLE_DEFAULTS.maxCycle}일 초과`) : null });
   }
   const valid = cycles.filter(c => !c.excluded);
+  const recentValid = valid.slice(-CYCLE_DEFAULTS.recentCycles); // 최근 최대 6주기
 
-  // 최근 가중 평균 — 최신 주기의 가중치가 더 큼 (index+1)
+  // 실제 종료일이 기록된(완료) 생리 — 최근 6개 시작 기록 안에서만 고르고, 지속일 2~10일만(그 밖의 이상치는 평균에서 제외)
+  const recentStarts = starts.slice(-CYCLE_DEFAULTS.recentCycles);
+  const recentCompleted = recentStarts.map(p => ({ start: p.start, len: p.end ? diffDays(p.start, p.end) + 1 : null }))
+    .filter(d => d.len != null && d.len >= CYCLE_DEFAULTS.minPeriod && d.len <= CYCLE_DEFAULTS.maxPeriod);
+
+  // v1.2.31 자동 보정 (클로드·ChatGPT 검수 반영)
+  //  · 평균 주기: 시작일 간격(21~40일)만으로 — 최근 최대 6주기 중 1개 이상 있으면 보정 (종료일 없이 시작일만 적어도 동작)
+  //  · 평균 생리기간: 최근 6개 시작 기록 안의 완료 기록(종료일 있음)이 2회 이상일 때만 — 그 전에는 기본 5일
+  const cycleAdjusted = recentValid.length >= 1;
+  const periodAdjusted = recentCompleted.length >= CYCLE_DEFAULTS.minCompleted;
+  const autoAdjusted = cycleAdjusted || periodAdjusted;
   let avgCycle = CYCLE_DEFAULTS.cycle;
-  if (valid.length >= 1) {
-    let ws = 0, sum = 0;
-    valid.forEach((c, i) => { const w = i + 1; ws += w; sum += c.length * w; });
-    avgCycle = Math.round((sum / ws) * 10) / 10;
-  }
-
-  // 평균 생리기간 (시작·종료가 모두 기록된 기간만, 1~10일만 유효)
-  const durs = starts.map((p, i) => ({ start: p.start, len: p.end ? diffDays(p.start, p.end) + 1 : null, w: i + 1 }))
-    .filter(d => d.len != null && d.len >= 1 && d.len <= 10);
   let avgPeriod = CYCLE_DEFAULTS.period;
-  if (durs.length) {
+  if (cycleAdjusted) {
     let ws = 0, sum = 0;
-    durs.forEach(d => { ws += d.w; sum += d.len * d.w; });
-    avgPeriod = Math.round((sum / ws) * 10) / 10;
+    recentValid.forEach((c, i) => { const w = i + 1; ws += w; sum += c.length * w; }); // 최신 주기 가중치가 더 큼 (index+1)
+    avgCycle = Math.min(CYCLE_DEFAULTS.maxCycle, Math.max(CYCLE_DEFAULTS.minCycle, Math.round((sum / ws) * 10) / 10));
+  }
+  if (periodAdjusted) {
+    let ws = 0, sum = 0;
+    recentCompleted.forEach((d, i) => { const w = i + 1; ws += w; sum += d.len * w; });
+    avgPeriod = Math.min(CYCLE_DEFAULTS.maxPeriod, Math.max(CYCLE_DEFAULTS.minPeriod, Math.round((sum / ws) * 10) / 10));
   }
 
   // 변동 폭
@@ -121,6 +130,9 @@ export function computeCycleAnalysis({ periods = [], pills = [], ovulations = []
     periods: starts,
     cycles,
     validCycleCount: valid.length,
+    recentCycleCount: recentValid.length,
+    recentCompletedCount: recentCompleted.length,
+    cycleAdjusted, periodAdjusted, autoAdjusted,
     avgCycle, avgPeriod, adjustedLuteal, variability: { sd: Math.round(sd * 10) / 10, range, irregular, outlierCount: outliers.length },
     irregular,
     lastStart, nextStart, nextEnd, overdueDays,
@@ -138,11 +150,19 @@ export function cycleCalendarMap(analysis, intercourse = []) {
   const map = {};
   const add = (date, type, label, extra) => { if (!date) return; (map[date] = map[date] || []).push({ type, label, ...(extra || {}) }); };
   for (const it of (intercourse || [])) { if (!it || !it.date) continue; add(it.date, 'intimacy', '관계일', { protection: it.protection || null, memo: it.memo || null, id: it.id || null }); }
-  for (const p of analysis.periods || []) {
+  const pList = analysis.periods || [];
+  for (let pi = 0; pi < pList.length; pi++) {
+    const p = pList[pi];
     if (p.end) {
       const len = diffDays(p.start, p.end);
       for (let i = 0; i <= len && i < 15; i++) add(addDays(p.start, i), 'period', '생리');
-    } else add(p.start, 'period', '생리 시작');
+    } else {
+      // v1.2.31 호환: 실제 종료일이 없어도 기본(또는 자동 보정된) 평균 생리기간만큼 이어서 표시 · 다음 생리 시작일 전날에서 자른다
+      const estLen = Math.max(1, Math.round(analysis.avgPeriod || CYCLE_DEFAULTS.period));
+      const nextP = pList[pi + 1];
+      const cap = nextP && nextP.start ? Math.max(1, diffDays(p.start, nextP.start)) : 15;
+      for (let i = 0; i < estLen && i < cap && i < 15; i++) add(addDays(p.start, i), 'period', '생리', i === 0 ? null : { est: true });
+    }
     if (p.confirmed_ovulation) add(p.confirmed_ovulation, 'ovulation_confirmed', '배란 확인');
   }
   if (analysis.nextStart && analysis.overdueDays == null) {
