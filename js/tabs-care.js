@@ -9,7 +9,7 @@ import { openSheet, closeSheet, toast, confirmSheet } from './ui.js';
 import { openRecurringSheet } from './tabs-assets.js';
 import { recommendCheckups, analyzeCheckup, findPrevCheckup, evaluateMetric, METRIC_META, HEALTH_DISCLAIMER, HEALTH_OFFICIAL_URL, HEALTH_TAGS, CHECKUP_TYPES, TAG_MEMO, generalCheckupDue } from './health.js';
 import { computeCycleAnalysis, cycleSummary, CYCLE_DISCLAIMER, CYCLE_DEFAULTS } from './cycle.js';
-import { renderSupplementsCard, toggleSupplement, openSupplementInfo, openSupplementsPicker } from './supplements.js';
+import { renderSupplementsCard, toggleSupplement, openSupplementInfo, openSupplementsPicker, openSupplementEditor, removeSupplement } from './supplements.js';
 
 let careProfiles = null;
 // 끌어서 순서 바꾸기 — 장보기 목록
@@ -258,7 +258,7 @@ function renderAppliances(state) {
         <span>🔁 렌탈 계약: ${esc(linked.name)} · 월 렌탈료 ${linked.amount != null ? esc(fmtWon(linked.amount)) : '미확인'} · 결제일 ${linked.pay_day ? linked.pay_day + '일' : '미확인'}${linked.due_date ? ` · 만기 <span class="nw">${esc(fmtKoDate(linked.due_date))}</span>` : ''}</span><span style="flex:none">›</span></button>` : ''}
       ${ap.memo ? `<div class="item-line">${esc(ap.memo)}</div>` : ''}
       ${tasks || '<div class="empty mt8">등록된 케어 작업이 없어요</div>'}
-      <div class="row between mt8"><button type="button" class="link-btn" data-act="ap-task-add" data-ap="${esc(ap.id)}">+ 작업 추가</button>${replaced.some(r => r.kind === ap.kind) ? `<button type="button" class="link-btn" data-act="model-history" data-kind="${esc(ap.kind)}">교체 이력 보기 ›</button>` : ''}</div>
+      <div class="row between mt8" style="gap:6px;flex-wrap:wrap"><span class="row" style="gap:10px"><button type="button" class="link-btn" data-act="ap-task-add" data-ap="${esc(ap.id)}">+ 작업 추가</button>${replaced.some(r => r.kind === ap.kind) ? `<button type="button" class="link-btn" data-act="model-history" data-kind="${esc(ap.kind)}">교체 이력 보기 ›</button>` : ''}</span><span class="row" style="gap:8px"><button type="button" class="link-btn" data-act="ap-edit" data-id="${esc(ap.id)}" aria-label="${esc(ap.brand || '')} ${esc(ap.kind || '')} 수정">수정</button><button type="button" class="link-btn danger-link" data-act="ap-del" data-id="${esc(ap.id)}" aria-label="${esc(ap.brand || '')} ${esc(ap.kind || '')} 삭제">삭제</button></span></div>
     </div>`;
   }).join('');
   return `<div class="stack">
@@ -549,21 +549,23 @@ function openModelHistorySheet(state, kind) {
   openSheet({ title: `${kind} 교체 이력`, html, wide: true });
 }
 
-function openApplianceSheet(state, ctx) {
+function openApplianceSheet(state, ctx, apId = null) {
+  const ap = apId ? (state.appliances || []).find(x => x.id === apId) : null;
   let tasksPreview = [];
   let src = 'standard';
   const html = `<div class="form-stack">
     <div class="form-grid">
-      <div class="field"><label for="ap-kind">종류</label><input class="input" id="ap-kind" list="ap-kind-list" placeholder="예: 로봇청소기"><datalist id="ap-kind-list">${['식기세척기', '로봇청소기', '에어컨', '공기청정기', '세탁기', '건조기', '비데'].map(k => `<option value="${k}">`).join('')}</datalist></div>
-      <div class="field"><label for="ap-brand">브랜드</label><input class="input" id="ap-brand" placeholder="예: 삼성"></div>
-      <div class="field full"><label for="ap-model">모델명</label><input class="input" id="ap-model" placeholder="라벨의 정확한 모델명(모르면 비움)"></div>
-      <div class="field"><label for="ap-own">소유 구분</label><select class="input" id="ap-own"><option value="owned">구매</option><option value="rental">렌탈</option></select></div>
-      <div class="field"><label for="ap-loc">위치</label><input class="input" id="ap-loc" placeholder="예: 주방"></div>
+      <div class="field"><label for="ap-kind">종류</label><input class="input" id="ap-kind" list="ap-kind-list" value="${esc(ap ? ap.kind || '' : '')}" placeholder="예: 로봇청소기"><datalist id="ap-kind-list">${['식기세척기', '로봇청소기', '에어컨', '공기청정기', '세탁기', '건조기', '비데'].map(k => `<option value="${k}">`).join('')}</datalist></div>
+      <div class="field"><label for="ap-brand">브랜드</label><input class="input" id="ap-brand" value="${esc(ap ? ap.brand || '' : '')}" placeholder="예: 삼성"></div>
+      <div class="field full"><label for="ap-model">모델명</label><input class="input" id="ap-model" value="${esc(ap ? ap.model_name || '' : '')}" placeholder="라벨의 정확한 모델명(모르면 비움)"></div>
+      <div class="field"><label for="ap-own">소유 구분</label><select class="input" id="ap-own"><option value="owned"${ap && ap.ownership_type === 'rental' ? '' : ' selected'}>구매</option><option value="rental"${ap && ap.ownership_type === 'rental' ? ' selected' : ''}>렌탈</option></select></div>
+      <div class="field"><label for="ap-loc">위치</label><input class="input" id="ap-loc" value="${esc(ap ? ap.location || '' : '')}" placeholder="예: 주방"></div>
     </div>
-    <div id="ap-preview" class="card soft tight small">모델명과 종류를 입력하면 권장 주기 작업 세트를 제안해요.</div>
+    <div id="ap-preview" class="card soft tight small">${ap ? '종류·모델명을 바꾸면 권장 주기 안내가 갱신돼요. 기존 케어 작업은 그대로 남아요.' : '모델명과 종류를 입력하면 권장 주기 작업 세트를 제안해요.'}</div>
   </div>`;
+  const foot = `${ap ? '<button class="btn danger auto" type="button" data-del>삭제</button>' : ''}<button class="btn ghost auto" type="button" data-cancel>취소</button><button class="btn primary" type="button" data-save>${ap ? '저장' : '추가'}</button>`;
   openSheet({
-    title: '가전 추가', html, wide: true, foot: '<button class="btn ghost auto" type="button" data-cancel>취소</button><button class="btn primary" type="button" data-save>추가</button>',
+    title: ap ? '가전 수정' : '가전 추가', html, wide: true, foot,
     onMount(sheet) {
       const q = s => sheet.querySelector(s);
       const refresh = () => {
@@ -575,12 +577,25 @@ function openApplianceSheet(state, ctx) {
       };
       ['#ap-kind', '#ap-brand', '#ap-model'].forEach(s => q(s).addEventListener('input', refresh));
       q('[data-cancel]').addEventListener('click', () => closeSheet(true));
+      const del = q('[data-del]');
+      if (del && ap) del.addEventListener('click', () => {
+        confirmSheet({
+          title: '가전 삭제', lines: [`<b>${esc((ap.brand || '') + ' ' + (ap.kind || ''))}</b> 가전과 케어 작업 ${(ap.tasks || []).length}개를 삭제할까요?`, '연결된 렌탈 고정지출은 삭제되지 않고 그대로 남아요.'], confirmText: '삭제', tone: 'danger',
+          onConfirm: () => { const st = store(); st.state.appliances = (st.state.appliances || []).filter(x => x.id !== ap.id); st.save('ap-del'); toast(`${ap.kind || '가전'} 삭제했어요`); },
+        });
+      });
       q('[data-save]').addEventListener('click', () => {
         const kind = textOrNull(q('#ap-kind').value);
         if (!kind) { toast('종류를 입력해 주세요'); return; }
         const st = store();
         const model = textOrNull(q('#ap-model').value);
         const r = lookupModel(kind, q('#ap-brand').value.trim(), model || '');
+        if (ap) {
+          ap.kind = kind; ap.brand = textOrNull(q('#ap-brand').value); ap.model_name = model; ap.model_confirmed = !!model && r.source === 'official';
+          ap.location = textOrNull(q('#ap-loc').value); ap.ownership_type = q('#ap-own').value;
+          st.save('ap-edit'); closeSheet(true); toast(`${kind} 수정했어요`);
+          return;
+        }
         st.state.appliances.push({
           id: uid('ap'), kind, brand: textOrNull(q('#ap-brand').value), model_name: model, model_confirmed: !!model && r.source === 'official',
           location: textOrNull(q('#ap-loc').value), installed_on: todayKST(), filter_part_no: null, memo: null,
@@ -805,6 +820,14 @@ export const actions = {
   'fabric-add': (ds, el, e, ctx) => openFabricSheet(store().state, ctx, null),
   'fabric-edit': (ds, el, e, ctx) => openFabricSheet(store().state, ctx, ds.id),
   'ap-add': (ds, el, e, ctx) => openApplianceSheet(store().state, ctx),
+  'ap-edit': (ds, el, e, ctx) => openApplianceSheet(store().state, ctx, ds.id),
+  'ap-del': (ds) => {
+    const st = store(); const ap = (st.state.appliances || []).find(x => x.id === ds.id); if (!ap) return;
+    confirmSheet({
+      title: '가전 삭제', lines: [`<b>${esc((ap.brand || '') + ' ' + (ap.kind || ''))}</b> 가전과 케어 작업 ${(ap.tasks || []).length}개를 삭제할까요?`, '연결된 렌탈 고정지출은 삭제되지 않고 그대로 남아요.'], confirmText: '삭제', tone: 'danger',
+      onConfirm: () => { st.state.appliances = (st.state.appliances || []).filter(x => x.id !== ap.id); st.save('ap-del'); toast(`${ap.kind || '가전'} 삭제했어요`); },
+    });
+  },
   'task-done': (ds) => completeApplianceTask(store().state, ds.ap, ds.tk),
   'task-edit': (ds, el, e, ctx) => openTaskCycleSheet(store().state, ctx, ds.ap, ds.tk),
   'model-replace': (ds, el, e, ctx) => openModelReplaceSheet(store().state, ctx, ds.id),
@@ -908,6 +931,16 @@ export const actions = {
   'supp-take': (ds) => { const st = store(); const r = toggleSupplement(st.state, ds.id, ds.member); if (r) { st.save('supp-take'); toast(r.taken ? `오늘 복용 체크 완료${r.stock_left != null ? ` · 남은 개수 ${r.stock_left}` : ''}` : '복용 체크 해제'); } },
   'supp-add': (ds) => openSupplementsPicker(store().state, ds.member || 'me'),
   'supp-info': (ds) => openSupplementInfo(ds.db),
+  'supp-edit': (ds) => openSupplementEditor(store().state, ds.member === 'wife' ? 'wife' : 'me', ds.id),
+  'supp-del': (ds) => {
+    const member = ds.member === 'wife' ? 'wife' : 'me';
+    const st = store(); const list = (st.state.supplements && st.state.supplements[member]) || [];
+    const sup = list.find(x => x.id === ds.id); if (!sup) return;
+    confirmSheet({
+      title: '영양제 삭제', lines: [`<b>${esc(sup.name)}</b> 영양제를 목록에서 삭제할까요?`, '복용 체크 기록(오늘 먹음·주간 기록)도 함께 사라져요.'], confirmText: '삭제', tone: 'danger',
+      onConfirm: () => { const r = removeSupplement(st.state, member, ds.id); if (r) { st.save('supp-del'); toast(`[${r.name}] 삭제했어요`); } },
+    });
+  },
 };
 
 // ── 건강검진·주기 시트 ───────────────────────────────

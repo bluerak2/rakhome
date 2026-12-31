@@ -35,7 +35,7 @@ export function recTagChoices(kind) { return REC_TAGS.map(t => recTagLabel(kind,
 export function recTagListForKind(kind, tags) { return [...new Set((Array.isArray(tags) ? tags : []).map(t => recTagLabel(kind, t)).filter(Boolean))]; }
 export const REC_SHOT_MAX = 6;
 // v1.2.36 — 일기·육아일기 사진 장수별(1~6장) 콜라주 레이아웃.
-//  · 장수마다 3가지 안팎(균등 그리드 · 비대칭 매거진 · 상하/좌우 분할) · 아이콘 썸네일 칩(rects: 0~100 정사각 좌표)으로 고른다.
+//  · 장수마다 3~4가지(균등 그리드 · 비대칭 매거진 · 상하/좌우 분할 · v1.2.37 엇갈림/brick) · 아이콘 썸네일 칩(rects: 0~100 정사각 좌표)으로 고른다.
 //  · 저장 키는 일기 항목의 shots_layout(선택한 레이아웃 id). 값이 없거나 장수가 바뀌면 그 장수의 기본(auto=첫 번째) 레이아웃으로 보여 준다.
 export const SHOT_LAYOUTS = {
   1: [
@@ -50,21 +50,25 @@ export const SHOT_LAYOUTS = {
     { id: 'bigleft3', label: '좌 크게', rects: [[0, 4, 60, 92], [64, 4, 36, 43], [64, 53, 36, 43]] },
     { id: 'trio', label: '세로 3장', rects: [[0, 10, 30, 80], [35, 10, 30, 80], [70, 10, 30, 80]] },
     { id: 'bigtop3', label: '위 크게', rects: [[0, 4, 100, 46], [0, 54, 47, 42], [53, 54, 47, 42]] },
+    { id: 'stagger3', label: '엇갈림', rects: [[0, 4, 47, 36], [53, 4, 47, 92], [0, 45, 47, 51]] },
   ],
   4: [
     { id: 'grid4', label: '2×2', rects: [[0, 4, 47, 43], [53, 4, 47, 43], [0, 53, 47, 43], [53, 53, 47, 43]] },
     { id: 'feature4', label: '좌 크게', rects: [[0, 4, 52, 92], [57, 4, 43, 27], [57, 36.5, 43, 27], [57, 69, 43, 27]] },
     { id: 'bigtop4', label: '위 크게', rects: [[0, 4, 100, 40], [0, 50, 30, 46], [35, 50, 30, 46], [70, 50, 30, 46]] },
+    { id: 'brick4', label: '엇갈림', rects: [[0, 4, 47, 36], [53, 4, 47, 51], [0, 45, 47, 51], [53, 60, 47, 36]] },
   ],
   5: [
     { id: 'mosaic5', label: '매거진', rects: [[0, 4, 47, 92], [53, 4, 22, 43], [78, 4, 22, 43], [53, 53, 22, 43], [78, 53, 22, 43]] },
     { id: 'five23', label: '2 + 3', rects: [[0, 4, 47, 43], [53, 4, 47, 43], [0, 53, 30, 43], [35, 53, 30, 43], [70, 53, 30, 43]] },
     { id: 'bigtop5', label: '위 크게', rects: [[0, 4, 100, 38], [0, 48, 22, 48], [26, 48, 22, 48], [52, 48, 22, 48], [78, 48, 22, 48]] },
+    { id: 'stagger5', label: '엇갈림', rects: [[0, 4, 47, 52], [53, 4, 47, 29], [0, 60, 47, 36], [53, 37, 47, 36], [53, 77, 47, 19]] },
   ],
   6: [
     { id: 'grid6', label: '3 × 2', rects: [[0, 4, 30, 43], [35, 4, 30, 43], [70, 4, 30, 43], [0, 53, 30, 43], [35, 53, 30, 43], [70, 53, 30, 43]] },
     { id: 'grid6v', label: '2 × 3', rects: [[0, 4, 47, 27], [53, 4, 47, 27], [0, 36.5, 47, 27], [53, 36.5, 47, 27], [0, 69, 47, 27], [53, 69, 47, 27]] },
     { id: 'feature6', label: '매거진', rects: [[0, 4, 46, 92], [52, 4, 48, 27], [52, 36.5, 23, 27], [77, 36.5, 23, 27], [52, 69, 23, 27], [77, 69, 23, 27]] },
+    { id: 'brick6', label: '엇갈림', rects: [[0, 4, 47, 27], [53, 4, 47, 19], [0, 35, 47, 23], [53, 27, 47, 38], [0, 63, 47, 33], [53, 69, 47, 27]] },
   ],
 };
 export function shotLayoutList(n) { return SHOT_LAYOUTS[n] || []; }
@@ -1144,10 +1148,10 @@ function paint(root) {
   ensureUiDefaults();
   const pc = activeIsTab && isPcWide();
   body.classList.toggle('rec-pc-on', pc);
-  if (pc) { body.innerHTML = pcHTML(st); restoreSearchFocus(root); return; }
+  if (pc) { body.innerHTML = pcHTML(st); restoreSearchFocus(root); afterDetailPaint(root); return; }
   if (ui.mode === 'detail' && ui.detailKey) { body.innerHTML = detailHTML(st); afterDetailPaint(root); return; }
-  if (ui.mode === 'diary' && ui.diaryId) { body.innerHTML = diaryDetailHTML(st); return; }
-  if (ui.mode === 'babyDiary' && ui.babyDiaryId) { body.innerHTML = babyDiaryDetailHTML(st); return; }
+  if (ui.mode === 'diary' && ui.diaryId) { body.innerHTML = diaryDetailHTML(st); afterDetailPaint(root); return; }
+  if (ui.mode === 'babyDiary' && ui.babyDiaryId) { body.innerHTML = babyDiaryDetailHTML(st); afterDetailPaint(root); return; }
   if (ui.seg === 'baby') { body.innerHTML = babyHTML(st); restoreSearchFocus(root); return; }
   if (ui.seg === 'diary') { body.innerHTML = diaryListHTML(st); restoreSearchFocus(root); return; }
   if (ui.view === 'calendar') { body.innerHTML = calendarHTML(st); restoreSearchFocus(root); return; }
@@ -1166,11 +1170,14 @@ function restoreSearchFocus(root) {
 }
 
 function afterDetailPaint(root) {
-  const img = root.querySelector('[data-rec-hero-img]');
-  const aid = img && img.dataset.asset;
-  if (img && aid) {
-    resolveAsset(store().state, aid).then(full => { if (full && img.isConnected) img.src = full; }).catch(() => {});
-  }
+  // v1.2.37: 상세 화면의 표지·스크린샷·일기/육아일기 사진은 썸네일(240px)을 먼저 그리고, IndexedDB/Storage 의 원본 자산을 찾으면 교체한다.
+  //  (예전에는 히어로 표지만 교체해서 일기 사진이 240px 썸네일로 흐릿하게 보였다)
+  const st = store().state;
+  root.querySelectorAll('img[data-asset]').forEach(img => {
+    const aid = img.dataset.asset;
+    if (!aid) return;
+    resolveAsset(st, aid).then(full => { if (full && img.isConnected) img.src = full; }).catch(() => {});
+  });
 }
 
 // ── 공통 조각 ───────────────────────────────
@@ -1383,6 +1390,7 @@ function babyDiaryDetailHTML(st) {
     <div class="rec-detail-bar rec-read-bar">
       <button type="button" class="btn ghost sq rec-back" data-rec-bback>‹ 목록</button>
       <span class="tiny muted grow rec-crumb">기록장 › 육아 › 육아일기</span>
+      <button type="button" class="btn ghost sq rec-del-btn" data-rec-ddetail-del="${esc(d.id)}" data-rec-baby="1" aria-label="육아일기 삭제" title="삭제">🗑</button>
       <button type="button" class="btn soft sq" data-rec-bedit="${esc(d.id)}">수정</button>
     </div>
     <article class="rec-paper rec-paper-diary rec-paper-baby" aria-label="육아일기 읽기">
@@ -1392,7 +1400,7 @@ function babyDiaryDetailHTML(st) {
         <div class="tiny muted mt4 rec-paper-byline">${esc(dotDate(d.date) || '날짜 미입력')} · ${esc(authorName(st, d.author))}${d.visibility === 'private' ? ' · 🔒 나만 보기' : ''}</div>
         ${(d.tags || []).length ? `<div class="row wrap mt6 rec-baby-tags" style="gap:4px">${d.tags.map(t => `<span class="badge tone-muted">#${esc(t)}</span>`).join('')}</div>` : ''}
       </div>
-      ${photos.length ? `<div class="rec-shots rec-diary-photos rec-paper-photos rec-collage" data-shots-layout="${esc((resolveShotLayout(photos.length, d.shots_layout) || {}).id || '')}">${photos.map((p, i) => `<button type="button" class="rec-shot" data-rec-bshot="${i}" aria-label="육아일기 사진 ${i + 1} 크게 보기"><img src="${esc(p.thumb || '')}" alt=""><span class="rec-shot-ico" aria-hidden="true">⤢</span></button>`).join('')}</div>` : ''}
+      ${photos.length ? `<div class="rec-shots rec-diary-photos rec-paper-photos rec-collage" data-shots-layout="${esc((resolveShotLayout(photos.length, d.shots_layout) || {}).id || '')}">${photos.map((p, i) => `<button type="button" class="rec-shot" data-rec-bshot="${i}" aria-label="육아일기 사진 ${i + 1} 크게 보기"><img src="${esc(p.thumb || '')}" alt=""${p.asset ? ` data-asset="${esc(p.asset)}"` : ''}><span class="rec-shot-ico" aria-hidden="true">⤢</span></button>`).join('')}</div>` : ''}
       ${d.body ? `<div class="rec-review-text rec-paper-body">${esc(d.body).replace(/\n/g, '<br>')}</div>` : '<div class="rec-paper-body rec-paper-empty">본문이 없어요</div>'}
       <div class="rec-book-pageno rec-paper-pageno" aria-hidden="true">— 1 —</div>
     </article>
@@ -1405,12 +1413,13 @@ function bookBabyDiaryHTML(d, st) {
     <div class="rec-detail-bar rec-book-bar">
       <button type="button" class="btn ghost sq rec-back" data-rec-bback>‹ 목록</button>
       <span class="tiny muted grow rec-crumb">기록장 › 육아 › 육아일기</span>
+      <button type="button" class="btn ghost sq rec-del-btn" data-rec-ddetail-del="${esc(d.id)}" data-rec-baby="1" aria-label="육아일기 삭제" title="삭제">🗑</button>
       <button type="button" class="btn soft sq" data-rec-bedit="${esc(d.id)}">수정</button>
       <button type="button" class="btn primary sq rec-add-top" data-rec-add="1" aria-label="새 기록">+ 기록</button>
     </div>
     <div class="rec-book rec-book-diary" data-rec-book>
       <section class="rec-book-page rec-book-left rec-book-left-photos" aria-label="사진">
-        ${photos.length ? `<div class="rec-book-photos${photos.length === 1 ? ' one' : ''} rec-collage" data-shots-layout="${esc((resolveShotLayout(photos.length, d.shots_layout) || {}).id || '')}">${photos.map((p, i) => `<button type="button" class="rec-shot rec-book-photo" data-rec-bshot="${i}" aria-label="육아일기 사진 ${i + 1} 크게 보기"><img src="${esc(p.thumb || '')}" alt=""><span class="rec-shot-ico" aria-hidden="true">⤢</span></button>`).join('')}</div>` : `<div class="rec-book-nophoto">사진 없이 남긴 육아일기예요</div>`}
+        ${photos.length ? `<div class="rec-book-photos${photos.length === 1 ? ' one' : ''} rec-collage" data-shots-layout="${esc((resolveShotLayout(photos.length, d.shots_layout) || {}).id || '')}">${photos.map((p, i) => `<button type="button" class="rec-shot rec-book-photo" data-rec-bshot="${i}" aria-label="육아일기 사진 ${i + 1} 크게 보기"><img src="${esc(p.thumb || '')}" alt=""${p.asset ? ` data-asset="${esc(p.asset)}"` : ''}><span class="rec-shot-ico" aria-hidden="true">⤢</span></button>`).join('')}</div>` : `<div class="rec-book-nophoto">사진 없이 남긴 육아일기예요</div>`}
       </section>
       <section class="rec-book-page rec-book-right" aria-label="육아일기 본문">
         <div class="rec-book-running">육아일기</div>
@@ -1760,7 +1769,7 @@ function reviewCardHTML(e, st) {
     </div>
     <div class="tiny muted mt4">${esc(bits.join(' · '))}</div>
     ${e.review ? `<div class="rec-review-text mt8">${esc(e.review).replace(/\n/g, '<br>')}</div>` : ''}
-    ${shots.length ? `<div class="rec-shots mt8">${shots.map((s, i) => `<button type="button" class="rec-shot" data-rec-shot="${esc(e.id)}:${i}" aria-label="${esc(e.title || '')} 스크린샷 ${i + 1} 크게 보기"><img src="${esc(s.thumb || '')}" alt=""><span class="rec-shot-ico" aria-hidden="true">⤢</span></button>`).join('')}</div>` : ''}
+    ${shots.length ? `<div class="rec-shots mt8">${shots.map((s, i) => `<button type="button" class="rec-shot" data-rec-shot="${esc(e.id)}:${i}" aria-label="${esc(e.title || '')} 스크린샷 ${i + 1} 크게 보기"><img src="${esc(s.thumb || '')}" alt=""${s.asset ? ` data-asset="${esc(s.asset)}"` : ''}><span class="rec-shot-ico" aria-hidden="true">⤢</span></button>`).join('')}</div>` : ''}
     ${(e.tags || []).length ? `<div class="row wrap mt8" style="gap:4px">${e.tags.map(t => `<span class="badge tone-muted">#${esc(recTagLabel(e.kind, t))}</span>`).join('')}</div>` : ''}
   </div>`;
 }
@@ -1829,6 +1838,7 @@ function diaryDetailHTML(st) {
       <button type="button" class="btn ghost sq rec-back" data-rec-dback>‹ 목록</button>
       <span class="tiny muted grow rec-crumb">기록장 › 일기</span>
       <button type="button" class="btn ghost sq rec-pdf-btn" data-rec-dpdf="${esc(d.id)}" aria-label="PDF로 내보내기" title="PDF로 내보내기">PDF</button>
+      <button type="button" class="btn ghost sq rec-del-btn" data-rec-ddetail-del="${esc(d.id)}" data-rec-baby="0" aria-label="일기 삭제" title="삭제">🗑</button>
       <button type="button" class="btn soft sq" data-rec-dedit="${esc(d.id)}">수정</button>
     </div>
     <article class="rec-paper rec-paper-diary" aria-label="일기 읽기">
@@ -1837,7 +1847,7 @@ function diaryDetailHTML(st) {
         <h1 class="rec-diary-title rec-paper-title">${esc(d.title || '제목 없는 일기')}</h1>
         <div class="tiny muted mt4 rec-paper-byline">${esc(dotDate(d.date) || '날짜 미입력')} · ${esc(authorName(st, d.author))}</div>
       </div>
-      ${photos.length ? `<div class="rec-shots rec-diary-photos rec-paper-photos rec-collage" data-shots-layout="${esc((resolveShotLayout(photos.length, d.shots_layout) || {}).id || '')}">${photos.map((p, i) => `<button type="button" class="rec-shot" data-rec-dshot="${i}" aria-label="일기 사진 ${i + 1} 크게 보기"><img src="${esc(p.thumb || '')}" alt=""><span class="rec-shot-ico" aria-hidden="true">⤢</span></button>`).join('')}</div>` : ''}
+      ${photos.length ? `<div class="rec-shots rec-diary-photos rec-paper-photos rec-collage" data-shots-layout="${esc((resolveShotLayout(photos.length, d.shots_layout) || {}).id || '')}">${photos.map((p, i) => `<button type="button" class="rec-shot" data-rec-dshot="${i}" aria-label="일기 사진 ${i + 1} 크게 보기"><img src="${esc(p.thumb || '')}" alt=""${p.asset ? ` data-asset="${esc(p.asset)}"` : ''}><span class="rec-shot-ico" aria-hidden="true">⤢</span></button>`).join('')}</div>` : ''}
       ${d.body ? `<div class="rec-review-text rec-paper-body">${esc(d.body).replace(/\n/g, '<br>')}</div>` : '<div class="rec-paper-body rec-paper-empty">본문이 없어요</div>'}
       <div class="rec-book-pageno rec-paper-pageno" aria-hidden="true">— 1 —</div>
     </article>
@@ -1870,7 +1880,7 @@ function bookDetailHTML(g, st) {
   const otherAuthor = g.authors.has('me') ? (g.authors.has('wife') ? null : 'wife') : 'me';
   const badgeTxt = `${g.authors.size >= 2 ? '둘 다 봄 · ' : ''}리뷰 ${g.entries.length}`;
   const shotBtns = [];
-  for (const e of g.entries) (e.shots || []).forEach((s, i) => shotBtns.push(`<button type="button" class="rec-shot rec-book-shot" data-rec-shot="${esc(e.id)}:${i}" aria-label="${esc(e.title || '')} 스크린샷 ${i + 1} 크게 보기"><img src="${esc(s.thumb || '')}" alt=""><span class="rec-shot-ico" aria-hidden="true">⤢</span></button>`));
+  for (const e of g.entries) (e.shots || []).forEach((s, i) => shotBtns.push(`<button type="button" class="rec-shot rec-book-shot" data-rec-shot="${esc(e.id)}:${i}" aria-label="${esc(e.title || '')} 스크린샷 ${i + 1} 크게 보기"><img src="${esc(s.thumb || '')}" alt=""${s.asset ? ` data-asset="${esc(s.asset)}"` : ''}><span class="rec-shot-ico" aria-hidden="true">⤢</span></button>`));
   const reviews = g.entries.map(e => {
     const bits = [REC_STATUS_LABEL[e.status] || e.status];
     const dt = recEntryDateText(e); if (dt) bits.push(dt);
@@ -1934,12 +1944,13 @@ function bookDiaryHTML(d, st) {
       <button type="button" class="btn ghost sq rec-back" data-rec-dback>‹ 목록</button>
       <span class="tiny muted grow rec-crumb">기록장 › 일기</span>
       <button type="button" class="btn ghost sq rec-pdf-btn" data-rec-dpdf="${esc(d.id)}" aria-label="PDF로 내보내기" title="PDF로 내보내기">PDF</button>
+      <button type="button" class="btn ghost sq rec-del-btn" data-rec-ddetail-del="${esc(d.id)}" data-rec-baby="0" aria-label="일기 삭제" title="삭제">🗑</button>
       <button type="button" class="btn soft sq" data-rec-dedit="${esc(d.id)}">수정</button>
       <button type="button" class="btn primary sq rec-add-top" data-rec-add="1" aria-label="새 기록">+ 기록</button>
     </div>
     <div class="rec-book rec-book-diary" data-rec-book>
       <section class="rec-book-page rec-book-left rec-book-left-photos" aria-label="사진">
-        ${photos.length ? `<div class="rec-book-photos${photos.length === 1 ? ' one' : ''} rec-collage" data-shots-layout="${esc((resolveShotLayout(photos.length, d.shots_layout) || {}).id || '')}">${photos.map((p, i) => `<button type="button" class="rec-shot rec-book-photo" data-rec-dshot="${i}" aria-label="일기 사진 ${i + 1} 크게 보기"><img src="${esc(p.thumb || '')}" alt=""><span class="rec-shot-ico" aria-hidden="true">⤢</span></button>`).join('')}</div>` : `<div class="rec-book-nophoto">사진 없이 남긴 글이에요</div>`}
+        ${photos.length ? `<div class="rec-book-photos${photos.length === 1 ? ' one' : ''} rec-collage" data-shots-layout="${esc((resolveShotLayout(photos.length, d.shots_layout) || {}).id || '')}">${photos.map((p, i) => `<button type="button" class="rec-shot rec-book-photo" data-rec-dshot="${i}" aria-label="일기 사진 ${i + 1} 크게 보기"><img src="${esc(p.thumb || '')}" alt=""${p.asset ? ` data-asset="${esc(p.asset)}"` : ''}><span class="rec-shot-ico" aria-hidden="true">⤢</span></button>`).join('')}</div>` : `<div class="rec-book-nophoto">사진 없이 남긴 글이에요</div>`}
       </section>
       <section class="rec-book-page rec-book-right" aria-label="일기 본문">
         <div class="rec-book-running">일기</div>
@@ -1984,6 +1995,29 @@ function onRecordsClick(e) {
   const back = t.closest('[data-rec-back]'); if (back) { ui.mode = 'list'; repaint(); return; }
   const dcard = t.closest('[data-rec-diary]'); if (dcard) { ui.mode = 'diary'; ui.diaryId = dcard.dataset.recDiary; repaint(); return; }
   const dback = t.closest('[data-rec-dback]'); if (dback) { ui.mode = 'list'; repaint(); return; }
+  const ddetailDel = t.closest('[data-rec-ddetail-del]');
+  if (ddetailDel) {
+    const isBaby = ddetailDel.dataset.recBaby === '1';
+    const id = ddetailDel.dataset.recDdetailDel;
+    const d = (isBaby ? readBabyDiary(store().state) : readDiary(store().state)).find(x => x.id === id);
+    if (!d) return;
+    confirmSheet({
+      title: isBaby ? '육아일기 삭제' : '일기 삭제', lines: [`<b>${esc(d.title || '')}</b> ${isBaby ? '육아일기' : '일기'}를 삭제할까요?`, '사진은 30일 동안 보관한 뒤 정리돼요.'], confirmText: '삭제', tone: 'danger',
+      onConfirm: () => {
+        const st = store();
+        const sl = isBaby ? babySharedList(st.state) : (st.state.culture_diary || (st.state.culture_diary = []));
+        const pl = isBaby ? privBag(st.state).baby : privBag(st.state).diary;
+        for (let i = sl.length - 1; i >= 0; i--) if (sl[i] && sl[i].id === id) sl.splice(i, 1);
+        for (let i = pl.length - 1; i >= 0; i--) if (pl[i] && pl[i].id === id) pl.splice(i, 1);
+        markAssetsDeleted(st.state, (d.photos || []).map(p => p.asset).filter(Boolean));
+        st.save(isBaby ? 'baby-diary-del' : 'diary-del');
+        if (d.visibility === 'private') { try { import('./private-sync.js').then(m => isBaby ? m.deletePrivateItem(st, 'baby', id) : m.deletePrivateItem(st, 'diary', id)).catch(() => {}); } catch (e) {} }
+        ui.mode = 'list'; ui.diaryId = null; ui.babyDiaryId = null; ui.seg = isBaby ? 'baby' : 'diary'; if (isBaby) ui.babyView = 'diary';
+        repaint();
+      },
+    });
+    return;
+  }
   const edit = t.closest('[data-rec-edit]'); if (edit) { openRecordEditor({ id: edit.dataset.recEdit }); return; }
   const dedit = t.closest('[data-rec-dedit]'); if (dedit) { const d = readDiary(store().state).find(x => x.id === dedit.dataset.recDedit); if (d) openDiaryEditor(d); return; }
   const prefill = t.closest('[data-rec-prefill]');

@@ -528,6 +528,9 @@ html[data-theme="dark"] .widget-preview.w-light .widget-chip { color: #B43F48; b
 .widget-preview.w-light .wm-day.today .wm-num { color: #FFFFFF; }
 .widget-preview.w-dark .wm-head, .widget-preview.w-dark .wm-week-head, .widget-preview.w-dark .wm-ev-date { color: #F07178; }
 .widget-preview.w-dark .wm-day.today .wm-num { color: #1A1012; }
+/* v1.2.37 — 위젯 미리보기: 오늘이 공휴일·일요일이면 오늘 알약도 빨강 + 고대비 글자 */
+.wm-day.today.hol .wm-num, .wm-day.today.sun .wm-num, .widget-preview.w-light .wm-day.today.hol .wm-num, .widget-preview.w-light .wm-day.today.sun .wm-num { background: #C94A53; color: #FFFFFF; }
+.widget-preview.w-dark .wm-day.today.hol .wm-num, .widget-preview.w-dark .wm-day.today.sun .wm-num { background: #F08A91; color: #1A1012; }
 
 /* ── 부부 히어로 카드 (비공개 사진) ─────────────────────────────── */
 .couple-hero { position: relative; height: 144px; border-radius: 12px; overflow: hidden; border: 1px solid var(--accent-line); background: var(--card); display: block; width: 100%; padding: 0; text-align: left; color: inherit; font: inherit; cursor: pointer; }
@@ -1223,6 +1226,11 @@ html[data-tab="calendar"] .cal-cell.out.sel .cal-d { width: 22px; min-width: 22p
 html[data-tab="calendar"] .cal-cell.today.sel .cal-d,
 html[data-tab="calendar"] .cal-cell.today.sel .cal-d.sun, html[data-tab="calendar"] .cal-cell.today.sel .cal-d.sat, html[data-tab="calendar"] .cal-cell.today.sel .cal-d.hol,
 html[data-tab="calendar"] .cal-cell.out.today.sel .cal-d { background: var(--accent); color: var(--on-accent); box-shadow: none; }
+/* v1.2.37 — 오늘이 공휴일·일요일이면 '오늘' 강조색(포인트색)이 빨간색을 덮지 않는다: 테두리 원·글자 빨강(선택 전) · 빨간 채움+고대비 글자(선택 후) */
+html[data-tab="calendar"] .cal-cell.today .cal-d.sun, html[data-tab="calendar"] .cal-cell.today .cal-d.hol,
+html[data-tab="calendar"] .cal-cell.out.today .cal-d.sun, html[data-tab="calendar"] .cal-cell.out.today .cal-d.hol { box-shadow: inset 0 0 0 1.5px var(--danger-text); color: var(--danger-text); background: transparent; }
+html[data-tab="calendar"] .cal-cell.today.sel .cal-d.sun, html[data-tab="calendar"] .cal-cell.today.sel .cal-d.hol,
+html[data-tab="calendar"] .cal-cell.out.today.sel .cal-d.sun, html[data-tab="calendar"] .cal-cell.out.today.sel .cal-d.hol { background: var(--danger-text); color: var(--on-accent); box-shadow: none; }
 html[data-tab="calendar"] .cal-dots { display: flex; gap: 2px; align-items: center; overflow: hidden; max-width: calc(100% - 24px); }
 html[data-tab="calendar"] .cal-cell .dot { width: 4px; height: 4px; flex: none; }
 html[data-tab="calendar"] .cal-cell .dot.intimacy { width: 5px; height: 5px; box-shadow: none; border: 1.5px solid var(--cal-intimacy); background: transparent; }
@@ -1232,7 +1240,7 @@ html[data-tab="calendar"] .cal-top-more { margin-left: auto; padding-right: 1px;
 
 /* 칸 칩·연속 바 (10px · 12px 줄) */
 html[data-tab="calendar"] .cal-chips { display: flex; flex-direction: column; gap: 0; margin-top: 0; min-width: 0; flex: none; align-items: stretch; justify-content: flex-start; overflow: visible; }
-html[data-tab="calendar"] .cal-chip { display: block; height: 12px; line-height: 12px; padding: 0 1px; border-left: 2px solid currentColor; border-radius: 0 3px 3px 0; font-size: 10px; font-weight: 700; letter-spacing: -.04em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+html[data-tab="calendar"] .cal-chip { display: block; height: 12px; line-height: 12px; padding: 0 0 0 1px; border-left: 2px solid currentColor; border-radius: 0 3px 3px 0; font-size: 10px; font-weight: 700; letter-spacing: -.06em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 html[data-tab="calendar"] .cal-chip .cci-t, html[data-tab="calendar"] .cci-t { display: block; flex: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 html[data-tab="calendar"] .cal-chip.me { color: var(--me); background: #E3EBFB; }
 html[data-tab="calendar"] .cal-chip.wife { color: var(--wife); background: #F3E3E9; }
@@ -1599,6 +1607,9 @@ html[data-tab="calendar"] .cal-empty-add:active { opacity: .7; }
 .rec-diary-title { font-family: var(--serif); font-size: 24px; font-weight: 700; line-height: 1.25; color: var(--text); overflow-wrap: anywhere; }
 .rec-diary-photos { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .rec-diary-photos .rec-shot { aspect-ratio: 1 / 1; }
+/* v1.2.37 — 일기·육아일기 사진 테두리: 둥근 모서리 제거(각진 네모 0px) · 확대 아이콘은 우하단 작은 사각 배지로 유지 */
+.rec-diary-photos .rec-shot, .rec-book-photos .rec-shot { border-radius: 0; }
+.rec-diary-photos .rec-shot-ico, .rec-book-photos .rec-shot-ico { border-radius: 0; right: 0; bottom: 0; width: 24px; height: 24px; background: rgba(0, 0, 0, .52); }
 
 /* 기록 편집 */
 .rec-edit { gap: 8px; }
@@ -2480,6 +2491,20 @@ html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-cell.today.sel
 html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-cell.today.sel .cal-d.sun,
 html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-cell.today.sel .cal-d.sat,
 html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-cell.today.sel .cal-d.hol { background: transparent; color: var(--ct-ink); box-shadow: none; border-bottom-color: var(--ct-mark); }
+/* v1.2.37 — 갤러리: 오늘이 공휴일·일요일이면 밑줄·글자 빨강(선택 전) · 선택 시 빨간 채움+고대비 글자 */
+html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-cell.today .cal-d.sun,
+html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-cell.today .cal-d.hol,
+html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-cell.out.today .cal-d.sun,
+html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-cell.out.today .cal-d.hol { border-bottom-color: var(--ct-sun); color: var(--ct-sun); }
+html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-cell.today.sel .cal-d.sun,
+html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-cell.today.sel .cal-d.hol { background: var(--ct-sun); color: var(--ct-mark-fg); border-bottom-color: var(--ct-sun); }
+/* v1.2.37 — 테마 공통: 오늘+공휴일·일요일은 항상 테마 빨강(--ct-sun) · 선택 시 빨간 채움 + 테마 고대비 글자(--ct-mark-fg) */
+html[data-tab="calendar"] .cal-app:is([data-cal-theme="wall"], [data-cal-theme="poster"], [data-cal-theme="monoha"]) .cal-cell.today .cal-d.sun,
+html[data-tab="calendar"] .cal-app:is([data-cal-theme="wall"], [data-cal-theme="poster"], [data-cal-theme="monoha"]) .cal-cell.today .cal-d.hol,
+html[data-tab="calendar"] .cal-app:is([data-cal-theme="wall"], [data-cal-theme="poster"], [data-cal-theme="monoha"]) .cal-cell.out.today .cal-d.sun,
+html[data-tab="calendar"] .cal-app:is([data-cal-theme="wall"], [data-cal-theme="poster"], [data-cal-theme="monoha"]) .cal-cell.out.today .cal-d.hol { color: var(--ct-sun); }
+html[data-tab="calendar"] .cal-app:is([data-cal-theme="wall"], [data-cal-theme="poster"], [data-cal-theme="monoha"]) .cal-cell.today.sel .cal-d.sun,
+html[data-tab="calendar"] .cal-app:is([data-cal-theme="wall"], [data-cal-theme="poster"], [data-cal-theme="monoha"]) .cal-cell.today.sel .cal-d.hol { background: var(--ct-sun); color: var(--ct-mark-fg); }
 html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-dots { position: absolute; left: 2px; top: 9px; max-width: none; }
 html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-top-more { position: absolute; right: 2px; top: 0; margin: 0; padding: 0; font-family: var(--ct-num-font); font-size: 9px; font-weight: 400; line-height: 22px; letter-spacing: 0; color: var(--ct-sub); }
 html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-chip { border-left: 1.5px solid var(--ct-mark); border-radius: 0; background: transparent; color: var(--ct-ink); font-family: var(--ct-ui-font); font-size: 9.5px; font-weight: 400; letter-spacing: 0; }
@@ -2862,6 +2887,31 @@ html[data-tab="calendar"] .cal-app.peek-dragging .cal-panel { transition: none !
 .rec-collage[data-shots-layout="feature6"] .rec-shot:nth-child(4) { grid-column: 3; grid-row: 2; }
 .rec-collage[data-shots-layout="feature6"] .rec-shot:nth-child(5) { grid-column: 2; grid-row: 3; }
 .rec-collage[data-shots-layout="feature6"] .rec-shot:nth-child(6) { grid-column: 3; grid-row: 3; }
+/* v1.2.37 — 어긋난(엇갈림·벽돌) 비대칭 콜라주: 행 경계를 좌우로 엇갈리게(12행 트랙 + grid-template-areas) */
+.rec-collage[data-shots-layout="stagger3"] { grid-template-columns: 1fr 1fr; grid-template-rows: repeat(12, 1fr); grid-template-areas: "a b" "a b" "a b" "a b" "a b" "c b" "c b" "c b" "c b" "c b" "c b" "c b"; aspect-ratio: 3 / 2; }
+.rec-collage[data-shots-layout="stagger3"] .rec-shot:nth-child(1) { grid-area: a; }
+.rec-collage[data-shots-layout="stagger3"] .rec-shot:nth-child(2) { grid-area: b; }
+.rec-collage[data-shots-layout="stagger3"] .rec-shot:nth-child(3) { grid-area: c; }
+.rec-collage[data-shots-layout="brick4"] { grid-template-columns: 1fr 1fr; grid-template-rows: repeat(12, 1fr); grid-template-areas: "a b" "a b" "a b" "a b" "a b" "c b" "c b" "c d" "c d" "c d" "c d" "c d"; aspect-ratio: 3 / 2; }
+.rec-collage[data-shots-layout="brick4"] .rec-shot:nth-child(1) { grid-area: a; }
+.rec-collage[data-shots-layout="brick4"] .rec-shot:nth-child(2) { grid-area: b; }
+.rec-collage[data-shots-layout="brick4"] .rec-shot:nth-child(3) { grid-area: c; }
+.rec-collage[data-shots-layout="brick4"] .rec-shot:nth-child(4) { grid-area: d; }
+.rec-collage[data-shots-layout="stagger5"] { grid-template-columns: 1fr 1fr; grid-template-rows: repeat(12, 1fr); grid-template-areas: "a b" "a b" "a b" "a b" "a d" "a d" "a d" "c d" "c d" "c e" "c e" "c e"; aspect-ratio: 3 / 2; }
+.rec-collage[data-shots-layout="stagger5"] .rec-shot:nth-child(1) { grid-area: a; }
+.rec-collage[data-shots-layout="stagger5"] .rec-shot:nth-child(2) { grid-area: b; }
+.rec-collage[data-shots-layout="stagger5"] .rec-shot:nth-child(3) { grid-area: c; }
+.rec-collage[data-shots-layout="stagger5"] .rec-shot:nth-child(4) { grid-area: d; }
+.rec-collage[data-shots-layout="stagger5"] .rec-shot:nth-child(5) { grid-area: e; }
+.rec-collage[data-shots-layout="brick6"] { grid-template-columns: 1fr 1fr; grid-template-rows: repeat(12, 1fr); grid-template-areas: "a b" "a b" "a b" "a d" "c d" "c d" "c d" "e d" "e f" "e f" "e f" "e f"; aspect-ratio: 3 / 2; }
+.rec-collage[data-shots-layout="brick6"] .rec-shot:nth-child(1) { grid-area: a; }
+.rec-collage[data-shots-layout="brick6"] .rec-shot:nth-child(2) { grid-area: b; }
+.rec-collage[data-shots-layout="brick6"] .rec-shot:nth-child(3) { grid-area: c; }
+.rec-collage[data-shots-layout="brick6"] .rec-shot:nth-child(4) { grid-area: d; }
+.rec-collage[data-shots-layout="brick6"] .rec-shot:nth-child(5) { grid-area: e; }
+.rec-collage[data-shots-layout="brick6"] .rec-shot:nth-child(6) { grid-area: f; }
+/* v1.2.37 — 일기 편집창 사진 타일도 각진 네모 */
+#rec-diary-edit-sheet .rec-shot-edit, #rec-diary-edit-sheet .rec-shot-add { border-radius: 0; }
 .rec-book-photos.rec-collage { width: 100%; margin: 0 0 22px; }
 .rec-book-photos.one.rec-collage { max-width: 320px; margin: 0 auto 22px; }
 /* 편집창 레이아웃 선택 칩(아이콘 썸네일) */
@@ -3070,3 +3120,126 @@ html[data-tab="calendar"] .cal-app[data-cal-theme="poster"] .cal-cell.today.sel 
   html[data-tab="records"] .app-main:has(.rec-book) { padding-bottom: 0; }
   html[data-tab="records"] body:has(.rec-book) { padding-bottom: 0; }
 }
+
+/* ══ v1.2.37 — 기본 외 4개 테마: 다일 일정 바·생리 연속 바 칸 경계 연결 + 일정 칩 글자 가독성(기본 테마 수준) ══ */
+/* ① 칸 overflow 열기 — 연속 바·띠가 옆 칸 경계(격자선)까지 이어지게. 칩은 자체 overflow:hidden·max-width:100% 로 칸 안 유지 */
+html[data-tab="calendar"] .cal-app:is([data-cal-theme="wall"], [data-cal-theme="poster"], [data-cal-theme="monoha"], [data-cal-theme="gallery"]) .cal-cell { overflow: visible; }
+/* ② 테마별 격자 여백을 조금 줄여 칩 글자 폭 확보(393px에서 '2026 MBC·KBS·SBS' 온전히) */
+html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-pager { margin-left: 3px; margin-right: 3px; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="poster"] .cal-pager { margin-left: 8px; margin-right: 8px; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-pager { margin-left: 6px; margin-right: 6px; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-grid { margin-left: 6px; margin-right: 6px; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-grid { margin-left: 10px; margin-right: 10px; }
+/* ③ 칩 글자 여유 — 좌우 패딩 1px · 자간 기본 테마 수준 · 칩 줄을 칸 패딩 안쪽 1px까지 넓힘 */
+html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-chips { margin-left: -3px; margin-right: -3px; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="poster"] .cal-chips { margin-left: -2px; margin-right: -2px; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-chips { margin-left: -2px; margin-right: -2px; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-chip { padding-left: 1px; padding-right: 1px; letter-spacing: -.08em; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="poster"] .cal-chip { padding-left: 1px; padding-right: 1px; letter-spacing: -.065em; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-chip { padding-left: 1px; padding-right: 1px; letter-spacing: -.075em; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-chip { padding-left: 1px; padding-right: 1px; letter-spacing: -.04em; }
+/* ④ 다일 일정 바 — bl: 칸 왼쪽 패딩만큼 왼쪽으로, br: 오른쪽 패딩+격자선만큼 오른쪽으로 → 옆 칸 바와 틈 0 */
+html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-bar.bl { margin-left: -4px; padding-left: 6px; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-bar.br { margin-right: -6px; padding-right: 8px; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="poster"] .cal-bar.bl { margin-left: -3px; padding-left: 5px; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="poster"] .cal-bar.br { margin-right: -3px; padding-right: 5px; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-bar.bl { margin-left: -3px; padding-left: 5px; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-bar.br { margin-right: -4px; padding-right: 6px; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-bar.bl { margin-left: -2px; padding-left: 4px; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-bar.br { margin-right: -3px; padding-right: 5px; }
+/* ⑤ 생리·가임기 연속 띠 — 격자선 1px 칸(wall·monoha)은 경계선 위까지 1px 겹쳐 이어짐 */
+html[data-tab="calendar"] .cal-app:is([data-cal-theme="wall"], [data-cal-theme="monoha"]) .cal-band.l { left: -1px; }
+html[data-tab="calendar"] .cal-app:is([data-cal-theme="wall"], [data-cal-theme="monoha"]) .cal-band.r { right: -1px; }
+html[data-tab="calendar"] .cal-app:is([data-cal-theme="wall"], [data-cal-theme="poster"], [data-cal-theme="monoha"], [data-cal-theme="gallery"]) .cal-band { z-index: 2; }
+
+/* ══ v1.2.37 — ② 옛날 벽걸이: 은행 벽걸이 달력(레퍼런스 14980) — 가운데 큰 붉은 월 숫자 + 아래 '2027 JANUARY 丁未年' ══ */
+html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] { --cal-hdr: 102px; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-hdr { flex-wrap: wrap; align-content: center; justify-content: center; row-gap: 0; padding: 2px 6px; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-month-btn { flex: 0 0 100%; order: 0; height: 54px; justify-content: center; padding: 0; gap: 0; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-month-btn > .rk-ico { display: none; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-today-pill { order: 1; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-mode-seg { order: 2; margin-left: 0; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-addbtn { order: 3; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-hdr > .cal-icbtn:last-child { order: 4; }
+@media (min-width: 700px) {
+  html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] { --cal-hdr: 112px; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-month-btn { height: 64px; }
+}
+@media (max-height: 700px) and (max-width: 699px) {
+  html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] { --cal-hdr: 82px; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-month-btn { height: 36px; }
+}
+html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-mb-themed { flex-direction: column; align-items: center; justify-content: center; gap: 0; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-mb-themed .ct-m { line-height: .82; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .ct-side { align-items: center; gap: 0; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .ct-side .ct-y { line-height: 1.15; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .ct-lr { line-height: 1.1; }
+/* 전달·다음달(.out) 숫자 — 속이 흰색인 회색 외곽선(할로우) 숫자로 본 달과 확연히 구분 */
+html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-cell.out .cal-d,
+html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-cell.out .cal-d.sun,
+html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-cell.out .cal-d.hol,
+html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-cell.out .cal-d.sat { color: #FFFFFF; -webkit-text-stroke: 1px #9AA0A6; opacity: 1; }
+html[data-theme="dark"][data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-cell.out .cal-d,
+html[data-theme="dark"][data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-cell.out .cal-d.sun,
+html[data-theme="dark"][data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-cell.out .cal-d.hol,
+html[data-theme="dark"][data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-cell.out .cal-d.sat { color: var(--ct-paper); -webkit-text-stroke: 1px #8A94A6; opacity: 1; }
+@media (max-width: 380px) {
+  html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .ct-side .ct-y { font-size: 8px; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .ct-gj { font-size: 9px; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .ct-lr { font-size: 7px; }
+}
+
+/* ══ v1.2.37 — AI 검수(클로드·제미나이) 반영 ══ */
+/* ① 테마 칸: 세로(행 경계) 넘침은 자르고 좌우 8px만 열어 연속 바·띠 연결 유지 */
+html[data-tab="calendar"] .cal-app:is([data-cal-theme="wall"], [data-cal-theme="poster"], [data-cal-theme="monoha"], [data-cal-theme="gallery"]) .cal-cell { clip-path: inset(0 -8px); }
+/* ②-b 선택 칸 1px 단차: 마지막 줄(.sel:nth-last-child(-n+7))에서만 sel의 border-bottom 1px이 남아 띠가 1px 떠오르던 것을 막는다(일반 줄은 모든 칸 1px로 동일) */
+html[data-tab="calendar"] .cal-app:is([data-cal-theme="wall"], [data-cal-theme="poster"], [data-cal-theme="monoha"]) .cal-cell.sel:nth-last-child(-n+7) { border-bottom: 0; }
+/* ③ 벽걸이 할로우(.out) 숫자 — 오늘·선택 칸에는 외곽선을 적용하지 않는다(오늘 빨간 원·선택 스탬프 보존) */
+html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-cell.out.today .cal-d,
+html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-cell.out.today .cal-d.sun,
+html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-cell.out.today .cal-d.hol,
+html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-cell.out.today .cal-d.sat { color: var(--ct-sun); -webkit-text-stroke: 0; background: transparent; }
+html[data-theme="dark"][data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-cell.out.today .cal-d,
+html[data-theme="dark"][data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-cell.out.today .cal-d.sun,
+html[data-theme="dark"][data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-cell.out.today .cal-d.hol,
+html[data-theme="dark"][data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-cell.out.today .cal-d.sat { color: var(--ct-sun); -webkit-text-stroke: 0; background: transparent; }
+html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-cell.out.sel .cal-d,
+html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-cell.out.sel .cal-d.sun,
+html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-cell.out.sel .cal-d.hol,
+html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-cell.out.sel .cal-d.sat { background: var(--ct-mark); color: var(--ct-mark-fg); -webkit-text-stroke: 0; }
+html[data-theme="dark"][data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-cell.out.sel .cal-d,
+html[data-theme="dark"][data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-cell.out.sel .cal-d.sun,
+html[data-theme="dark"][data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-cell.out.sel .cal-d.hol,
+html[data-theme="dark"][data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-cell.out.sel .cal-d.sat { background: var(--ct-mark); color: var(--ct-mark-fg); -webkit-text-stroke: 0; }
+/* ④ 세로가 넓은 화면(≥481px): 자간을 풀어 '2026 KBS'가 붙어 보이지 않게 */
+@media (min-width: 481px) {
+  html[data-tab="calendar"] .cal-chip { padding: 0 1px; letter-spacing: 0; }
+  html[data-tab="calendar"] .cal-app:is([data-cal-theme="wall"], [data-cal-theme="poster"], [data-cal-theme="monoha"], [data-cal-theme="gallery"]) .cal-chip { padding-left: 1px; padding-right: 1px; letter-spacing: 0; }
+}
+/* ⑤ 좁은 화면(341~389px, 360px 등): 칩 글자 크기·자간을 조금 줄여 '2026 MBC·KBS·SBS' 말줄임 0 유지 (320px는 기존 타입 스케일 9.5px 유지) */
+@media (min-width: 341px) and (max-width: 389px) {
+  html[data-tab="calendar"] .cal-chip { font-size: 9px; letter-spacing: -.06em; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="default"] .cal-cell { padding-left: 1px; padding-right: 1px; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="default"] .cal-chips { margin-left: -1px; margin-right: -1px; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="default"] .cal-chip { padding-left: 0; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-chip { font-size: 8.5px; letter-spacing: -.09em; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="poster"] .cal-chip { font-size: 9px; letter-spacing: -.07em; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-chip { font-size: 9px; letter-spacing: -.08em; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-chip { font-size: 9px; letter-spacing: -.05em; }
+}
+/* ⑥ 벽걸이 낮은 화면(≤700h): 헤더 2줄 유지하며 월 숫자를 조금 키워 재디자인 인상 보존 */
+@media (max-height: 700px) and (max-width: 699px) {
+  html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] { --cal-hdr: 88px; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-month-btn { height: 40px; }
+  html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-mb-themed .ct-m { font-size: 32px; }
+}
+/* ⑦ 일기 5·6장 콜라주는 모바일에서 1:1 비율(얇은 가로 타일 대신 사진이 덜 잘리게) */
+@media (max-width: 699px) {
+  .rec-collage[data-shots-layout="stagger5"], .rec-collage[data-shots-layout="brick6"] { aspect-ratio: 1 / 1; }
+}
+/* ⑧ 일기 상세 상단바 🗑·수정 인접 오탭 여유(간격 2px 추가) · 폴드 책 뷰 상단바 간격 6px(높이는 책 높이 예산 때문에 34px 유지) */
+html[data-tab="records"] .rec-read-bar .rec-del-btn, html[data-tab="records"] .rec-book-bar .rec-del-btn { margin-left: 2px; margin-right: 2px; }
+@media (min-width: 700px) {
+  .rec-book-bar { gap: 6px; }
+}
+

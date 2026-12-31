@@ -73,6 +73,10 @@ export function renderSupplementsCard(state, today) {
           <button type="button" class="btn sq ${taken ? 'ok' : 'soft'}" data-act="supp-take" data-id="${esc(s.id)}" data-member="${member}" style="flex:none">${taken ? '오늘 먹음 ✓' : '오늘 먹음'}</button>
         </div>
         ${db ? `<div class="tiny muted mt4">${esc(db.benefit_1line)} <button type="button" class="link-btn" data-act="supp-info" data-db="${esc(db.id)}">효능·주의 ›</button></div>` : ''}
+        <div class="row between mt4" style="gap:8px">
+          <button type="button" class="link-btn danger-link" data-act="supp-del" data-id="${esc(s.id)}" data-member="${member}" aria-label="${esc(s.name)} 삭제">삭제</button>
+          <button type="button" class="link-btn" data-act="supp-edit" data-id="${esc(s.id)}" data-member="${member}" aria-label="${esc(s.name)} 수정">수정</button>
+        </div>
       </div>`;
     }).join('');
     const warnHtml = warns.map(w => `<div class="small" style="color:var(--warn-text);background:var(--warn-bg);border-radius:8px;padding:6px 10px;margin-top:6px">⚠ 중복 성분 주의: ${esc(w.tags.map(tagLabel).join('·'))} — ${esc(w.a)}와 ${esc(w.b)}가 겹쳐요</div>`).join('');
@@ -188,11 +192,77 @@ export function openSupplementsPicker(state, member, ctx) {
           const name = (sheet.querySelector('#sp-name').value || '').trim() || it.name;
           const dose = (sheet.querySelector('#sp-dose').value || '').trim() || null;
           const timing = (sheet.querySelector('#sp-timing').value || '').trim() || it.best_timing;
-          const stock = sheet.querySelector('#sp-stock').value.trim(); const thr = sheet.querySelector('#sp-threshold').value.trim();
-          sup[member].push({ id: uid('sup'), db_id: it.id, name, dose, timing, stock_left: stock ? Number(stock) : null, refill_threshold: thr ? Number(thr) : null, stock_unit: (sheet.querySelector('#sp-unit').value || '').trim() || '정', taken_dates: [], memo: null });
+          const parseCnt = (raw) => { const t = String(raw || '').trim().replace(/[,，\s]/g, ''); if (!t) return null; return /^\d+$/.test(t) ? Number(t) : NaN; };
+          const stockV = parseCnt(sheet.querySelector('#sp-stock').value), thrV = parseCnt(sheet.querySelector('#sp-threshold').value);
+          if (Number.isNaN(stockV)) { toast('남은 개수는 0 이상의 숫자만 입력해 주세요'); return; }
+          if (Number.isNaN(thrV)) { toast('리필 알림 기준은 0 이상의 숫자만 입력해 주세요'); return; }
+          sup[member].push({ id: uid('sup'), db_id: it.id, name, dose, timing, stock_left: stockV, refill_threshold: thrV, stock_unit: (sheet.querySelector('#sp-unit').value || '').trim() || '정', taken_dates: [], memo: null });
           s.save('supp-add'); closeSheet(true); toast(`${label}에게 [${name}] 추가했어요`);
         }
       });
     },
   });
 }
+
+// v1.2.37 — 영양제 수정 시트(제품명·복용량·복용 시각·남은 개수·리필 기준·단위)
+export function openSupplementEditor(state, member, id) {
+  const sup = ensure(state); const s = (sup[member] || []).find(x => x.id === id);
+  if (!s) { toast('영양제를 찾을 수 없어요'); return; }
+  const label = memberName(state.profile, member);
+  const html = `<div class="form-stack">
+    <div class="tiny muted">앱에만 저장 · 외부 전송 없음</div>
+    <div class="form-grid">
+      <div class="field full"><label for="se-name">제품명</label><input class="input" id="se-name" value="${esc(s.name || '')}"></div>
+      <div class="field"><label for="se-dose">복용량</label><input class="input" id="se-dose" value="${esc(s.dose || '')}" placeholder="예: 1일 1정/1캡슐"></div>
+      <div class="field"><label for="se-timing">복용 시각</label><input class="input" id="se-timing" value="${esc(s.timing || '')}" placeholder="예: 아침 식후"></div>
+      <div class="field"><label for="se-stock">남은 개수(선택)</label><input class="input" id="se-stock" inputmode="numeric" value="${s.stock_left != null ? esc(String(s.stock_left)) : ''}" placeholder="예: 60"></div>
+      <div class="field"><label for="se-threshold">리필 알림 기준(선택)</label><input class="input" id="se-threshold" inputmode="numeric" value="${s.refill_threshold != null ? esc(String(s.refill_threshold)) : ''}" placeholder="예: 10"></div>
+      <div class="field"><label for="se-unit">단위</label><input class="input" id="se-unit" value="${esc(s.stock_unit || '정')}" placeholder="정/캡슐/포"></div>
+    </div>
+  </div>`;
+  openSheet({
+    title: `${label} · 영양제 수정`, html, wide: true, id: 'supp-edit-sheet',
+    foot: '<button class="btn ghost auto" type="button" data-cancel>취소</button><button class="btn primary" type="button" data-save>저장</button>',
+    onMount(sheet) {
+      const q = (sel) => sheet.querySelector(sel);
+      q('[data-cancel]').addEventListener('click', () => closeSheet(true));
+      q('[data-save]').addEventListener('click', () => {
+        const name = (q('#se-name').value || '').trim();
+        if (!name) { toast('제품명을 입력해 주세요'); return; }
+        const stt = st(); const list = ensure(stt.state)[member] || []; const cur = list.find(x => x.id === id);
+        if (!cur) { closeSheet(true); return; }
+        const parseCount = (raw, labelTxt) => {
+          const t = String(raw || '').trim().replace(/[,，\s]/g, '');
+          if (!t) return { ok: true, value: null };
+          if (!/^\d+$/.test(t)) { toast(`${labelTxt}는 0 이상의 숫자만 입력해 주세요`); return { ok: false }; }
+          return { ok: true, value: Number(t) };
+        };
+        const stockP = parseCount(q('#se-stock').value, '남은 개수');
+        if (!stockP.ok) return;
+        const thrP = parseCount(q('#se-threshold').value, '리필 알림 기준');
+        if (!thrP.ok) return;
+        const prevName = cur.name;
+        cur.name = name;
+        cur.dose = (q('#se-dose').value || '').trim() || null;
+        cur.timing = (q('#se-timing').value || '').trim() || null;
+        cur.stock_left = stockP.value;
+        cur.refill_threshold = thrP.value;
+        cur.stock_unit = (q('#se-unit').value || '').trim() || '정';
+        // 제품명을 실제로 바꿨을 때만 성분 DB 연결을 해제한다(재고만 수정하면 유지 · 효능·중복 경고가 다른 성분 기준으로 남지 않게)
+        if (cur.db_id && name !== prevName) cur.db_id = null;
+        stt.save('supp-edit'); closeSheet(true); toast(`[${name}] 수정했어요`);
+      });
+    },
+  });
+}
+
+// v1.2.37 — 영양제 삭제(state.supplements[member]에서 제거). 확인은 호출부(confirmSheet)에서 받는다.
+export function removeSupplement(state, member, id) {
+  const sup = ensure(state);
+  const list = sup[member === 'wife' ? 'wife' : 'me'] || [];
+  const i = list.findIndex(x => x.id === id);
+  if (i < 0) return null;
+  const [removed] = list.splice(i, 1);
+  return removed;
+}
+
