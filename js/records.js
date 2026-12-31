@@ -3,6 +3,7 @@
 //  · v1.2.27: 기록장 안 「목록 | 달력」 토글 — 격자선 없는 에디토리얼 문화 달력(기간 리본 게임·책·드라마 · 하루 포스터 영화·공연·뮤지컬 · 마루부리 월 제목 · 작성자 필터 연동 · 월 요약 · 선택한 날 카드)
 //  · v1.2.27: 넓은 화면(≥700px · 갤럭시 폴드 내부 디스플레이)에서 리뷰·일기 상세를 종이책 2쪽 스프레드로 — 왼쪽 표지·작품 메타·스크린샷 / 오른쪽 아이보리 종이 + 제목 마루부리 + 본문 오뮤 다예쁨체 + 책등 그림자 + 쪽 번호
 //  · v1.2.29: 새 일기는 🔒 나만 보기(private)가 기본 공개 범위(2026-12-31 사용자 지시 · 기존 일기는 저장된 공개 범위 유지 · 문화 리뷰 기본은 부부 공개 그대로) · 나만 보기 사진 메타(culture_private.assets) 저장 실패 롤백 보완
+//  · v1.2.32: 「선호 태그」 한국어 정비 — 조사 제거·활용형/일반어/숫자/제목 조각 제외, 태그·장르 우선 가중(2.5점) · 후기 반복 낱말 0.5점 · buildWordCloud(list, limit)
 //  · v1.2.31: 「목록 | 달력 | 분석」 3탭 — 분석(별점 분포 · 플랫폼/연도·재관람 분포 · 선호 태그 워드클라우드 · 취향 기반 추천 5개) · 목록 정렬(최근 수정/기록/입력순 · 별점 · 제목 · 장르) · 목록 상태 필터 제거 · 게임·책·드라마 시작일~종료일 연한 색 연결 바(종료일 없으면 시작일 '시작' 표시)
 import {
   esc, uid, todayKST, nowKST, textOrNull, memberName, dateInputHTML, timeInputHTML, currentMonthKST,
@@ -419,8 +420,73 @@ export const REC_PLATFORM_META = [
   ['NDS', 'NDS', '#7C6BD6'], ['3DS', '3DS', '#B05AD6'], ['GBA', 'GBA', '#D97706'], ['GBC', 'GBC', '#0E8A8A'], ['Wii', 'Wii', '#8FB3D9'],
   ['Xbox', 'Xbox', '#22A06B'], ['Android', 'Android', '#10B981'], ['Mobile', '모바일', '#8B5CF6'], ['unknown', '미지정', '#9CA3AF'],
 ];
-const REC_WORD_LEXICON = ['SF', '판타지', '로맨스', '스릴러', '추리', '액션', 'RPG', '힐링', '드라마', '코미디', '공포', '미스터리', '어드벤처', '모험', '오픈월드', '전략', '시뮬레이션', '퍼즐', '음악', '우주', '시간', '가족', '성장', '우정', '역사', '전쟁', '문학', '철학', '심리', '과학', '경제', '자기계발', '에세이', '만화', '애니메이션', '수사', '생존', '농장', '인디', '로그라이크', '플랫포머', 'FPS', 'MMORPG', '턴제', '스토리', '사이버펑크', '포스트아포칼립스', '신화', '마법', '청춘', '다큐', '교양', '생산성', '인간관계', '사랑', '이별', '복수', '재난', '서부', '느와르', '히어로', '레이싱', '파티', '수집', '도전', '경영', '투자', '건강', '요리', '여행', '다크 판타지', '메트로배니아', '덱빌딩', 'RTS', 'MOBA', '배틀로얄', '샌드박스'];
-const REC_WORD_STOP = new Set(['그리고', '하지만', '그래서', '정말', '너무', '진짜', '아주', '조금', '많이', '다시', '그냥', '이런', '저런', '그런', '때문', '있는', '없는', '있어요', '없어요', '했다', '한다', '하는', '되는', '되고', '같은', '같아요', '같다', '보다', '부터', '까지', '에서', '으로', '에게', '한테', '그때', '이때', '저때', '그게', '이게', '저게', '우리', '내가', '제가', '뭔가', '누가', '무슨', '어떤', '어느', '매우', '완전', '약간', '거의', '아직', '벌써', '이미', '다른', '모든', '어떻게', '그것', '이것', '저것', '인데', '하고', '해서', '하면', '하여', '되어', '했어요', '였어요', '이에요', '예요', '습니다', '입니다', '보는', '봤다', '봤어요', '좀', '잘', '더', '안', '못', '왜', '뭐', '너', '나', '이거', '그거', '저거', '한번', '때', '것', '수', '거', '등', '및', '후', '전', '중', '내', '외']);
+// v1.2.32: 선호 태그 문법 정비 — 품사가 태그가 아닌 단어('시간'·'게임'·'내용' 등)는 렉시콘·정지어에서 뺀다
+const REC_WORD_LEXICON = ['SF', '판타지', '로맨스', '스릴러', '추리', '액션', 'RPG', '힐링', '드라마', '코미디', '공포', '미스터리', '어드벤처', '모험', '오픈월드', '전략', '시뮬레이션', '퍼즐', '음악', '우주', '가족', '성장', '우정', '역사', '전쟁', '문학', '철학', '심리', '과학', '경제', '자기계발', '에세이', '만화', '애니메이션', '수사', '생존', '농장', '인디', '로그라이크', '플랫포머', 'FPS', 'MMORPG', '턴제', '스토리', '사이버펑크', '포스트아포칼립스', '신화', '마법', '청춘', '다큐', '교양', '생산성', '인간관계', '사랑', '이별', '복수', '재난', '서부', '느와르', '히어로', '레이싱', '파티', '수집', '도전', '경영', '투자', '건강', '요리', '여행', '다크 판타지', '메트로배니아', '덱빌딩', 'RTS', 'MOBA', '배틀로얄', '샌드박스'];
+const REC_WORD_LEXICON_SET = new Set(REC_WORD_LEXICON.map(w => w.toLowerCase()));
+const REC_WORD_STOP = new Set(['그리고', '하지만', '그래서', '정말', '너무', '진짜', '아주', '조금', '많이', '다시', '그냥', '이런', '저런', '그런', '때문', '있는', '없는', '있어요', '없어요', '했다', '한다', '하는', '되는', '되고', '같은', '같아요', '같다', '보다', '부터', '까지', '에서', '으로', '에게', '한테', '그때', '이때', '저때', '그게', '이게', '저게', '우리', '내가', '제가', '뭔가', '누가', '무슨', '어떤', '어느', '매우', '완전', '약간', '거의', '아직', '벌써', '이미', '다른', '모든', '어떻게', '그것', '이것', '저것', '인데', '하고', '해서', '하면', '하여', '되어', '했어요', '였어요', '이에요', '예요', '습니다', '입니다', '보는', '봤다', '봤어요', '좀', '잘', '더', '안', '못', '왜', '뭐', '너', '나', '이거', '그거', '저거', '한번', '때', '것', '수', '거', '등', '및', '후', '전', '중', '내', '외',
+  // v1.2.32: 일반어·후기 상투어 — 태그가 아니라 문장 성분인 단어
+  '게임', '영화', '시간', '내용', '느낌', '부분', '생각', '사람', '이야기', '정도', '처음', '마지막', '계속', '작품', '플레이', '리뷰', '추천', '사이', '오랜만', '보고', '이상', '이하', '하나', '같이', '여기', '거기', '저기', '서로', '바로', '것도']);
+// v1.2.32: 조사가 붙어도 원형을 지킬 명사(고양이·종이·바다·가게 …) — 조사 제거·활용형 판정에서 제외
+const REC_WORD_KEEP = new Set(['고양이', '강아지', '종이', '어린이', '호랑이', '달팽이', '지렁이', '곰팡이', '바다', '캐나다', '판다', '가게', '행운', '무한', '유한', '기한', '닌텐도', '레트로', '마이크로', '스테레오', '제로', '트리오', '듀오', '젤다', '사이다']);
+// v1.2.32: 명사 뒤 조사 — 긴 것부터 지운다. '하며·하고·해서' 같은 활용 어미는 조사가 아니라 활용형 판정에서 거른다
+const REC_WORD_TAIL_MULTI = ['으로부터', '에서부터', '에게서', '한테서', '으로써', '으로서', '처럼', '까지', '부터', '마다', '밖에', '조차', '마저', '커녕', '대로', '만큼', '같이', '이랑', '이나', '든지', '으로', '에서', '에게', '한테'];
+const REC_WORD_TAIL_SHORT3 = ['쯤', '뿐', '랑']; // 두 글자 명사 끝에 붙으면 낱말 일부일 수 있어(사랑) 세 글자 이상만 지운다
+const REC_WORD_PAST_RE = /(?:았|었|였|했|졌|렸|켰|봤|갔|왔|났|줬|췄|쳤|냈|맸|셨|웠)(?:다|어|어요|네요|군요|습니다|죠|지|고|는데|지만|으면|다가|어서|음|기|네|게|면|서|요)?$/;
+const REC_WORD_POLITE_RE = /(?:아요|어요|여요|해요|돼요|예요|이에요|네요|군요|까요|나요|잖아요|거든요|더라고요|는데요|지만요|습니다|입니다|합니다|됩니다|아닙니다|없습니다|있습니다|죠|잖아|구나|는군|는걸|을걸)$/;
+const REC_WORD_STEMS = ['재미있', '멋있', '불편하', '행복하', '지루하', '심심하', '복잡하', '단순하', '어울리', '느껴지', '기다리', '시작되', '이어지', '보이', '들리', '느끼', '새롭', '다르', '아쉽', '재밌', '어렵', '쉽', '나쁘', '좋', '같', '있', '없', '많', '적', '크', '작', '싶', '멋지', '예쁘', '귀엽', '힘들', '편하', '즐겁', '기쁘', '슬프', '무섭', '바쁘', '아프', '높', '낮', '길', '짧', '빠르', '느리', '늘', '들', '주', '오', '가', '보', '먹', '알', '모르', '배우', '만들', '쓰', '읽', '살', '찾', '끝나', '나오', '지나', '흐르', '남', '하', '되', '않'];
+const REC_WORD_SUFFIXES = ['을게', '으려', '습니다', '습니까', '었던', '는데', '지만', '어서', '다가', '어요', '네요', '군요', '려고', '도록', '니까', '는지', '더라', '잖아', '거든', '고서', '자마자', '거나', '든지', '길래', '기에', '기로', '기엔', '어도', '어야', '지요', '나요', '게요', '으로', '다', '고', '며', '게', '지', '는', '면', '서', '요', '네', '죠', '러', '기', '겠', '었', '았', '였', '어', '은', '을', 'ㄴ', 'ㄹ', '려'];
+const REC_WORD_STEM_RE = new RegExp(`(?:${REC_WORD_STEMS.join('|')})(?:${REC_WORD_SUFFIXES.join('|')})$`);
+function recHasBatchim(ch) { const c = String(ch || '').codePointAt(0) || 0; return c >= 0xAC00 && c <= 0xD7A3 && (c - 0xAC00) % 28 !== 0; }
+function recStripOneParticle(t) {
+  if (t.length < 2 || REC_WORD_KEEP.has(t.toLowerCase()) || REC_WORD_LEXICON_SET.has(t.toLowerCase())) return null; // 렉시콘·보호 명사(히어로 등)는 조사를 떼지 않는다
+  for (const p of REC_WORD_TAIL_MULTI) if (t.length > p.length && t.endsWith(p)) { const stem = t.slice(0, -p.length); return stem.length >= 2 ? stem : ''; }
+  for (const p of REC_WORD_TAIL_SHORT3) if (t.length >= 3 && t.endsWith(p)) { const stem = t.slice(0, -p.length); return stem.length >= 2 ? stem : ''; }
+  const ch = t[t.length - 1], hb = recHasBatchim(t[t.length - 2]), stem = t.slice(0, -1), ok = stem.length >= 2 ? stem : '';
+  if (ch === '을' || ch === '이' || ch === '은' || ch === '과') { if (hb) return ok; }
+  else if (ch === '를' || ch === '가' || ch === '는' || ch === '와') { if (!hb) return ok; }
+  else if (ch === '도') { if (t.length >= 3) return ok; } // 두 글자 명사(지도·포도·태도) 보호 · 닌텐도 등은 KEEP · '것도'는 정지어
+  else if (ch === '만') { if (t.length >= 3) return ok; }
+  else if (ch === '들' || ch === '에' || ch === '의') return ok;
+  else if (ch === '로') { if (t.length >= 3) return ok; } // 두 글자 명사(서로·바로) 보호 · 히어로(렉시콘)·레트로(KEEP) 등은 원형 유지
+  else if (ch === '야') { if (!hb) return ok; }
+  return null;
+}
+// v1.2.32: 활용형(동사·형용사) 판정 — '없었다·들었다·느껴졌다·아쉽다·않는·하는·많은' 같은 활용형은 태그로 쓰지 않는다
+function recIsPredicateWord(t) {
+  if (REC_WORD_KEEP.has(t.toLowerCase())) return false;
+  if (t.length >= 2 && t.endsWith('다')) return true; // 아쉽다·좋다·같다·많다·싶다 … (바다·캐나다·판다는 KEEP)
+  if (REC_WORD_PAST_RE.test(t)) return true;
+  if (REC_WORD_POLITE_RE.test(t)) return true;
+  if (REC_WORD_STEM_RE.test(t)) return true;
+  return false;
+}
+// v1.2.32: 후기 본문 낱말 하나를 태그로 정리 — 숫자·조사·활용형·일반어를 걷어 낸 뒤 깨끗한 명사만 남긴다(비면 ''). 테스트에서 직접 검증한다
+export function recCleanWordToken(raw) {
+  let w = String(raw == null ? '' : raw).replace(/^#+/, '').trim();
+  if (!w) return '';
+  if (/\d/.test(w)) return ''; // '5편을'·'3D'처럼 숫자가 섞인 조각은 태그로 쓰지 않는다
+  if (w.length < 2 || w.length > 16) return '';
+  if (REC_WORD_STOP.has(w.toLowerCase())) return '';
+  let s = w;
+  for (let i = 0; i < 2; i++) {
+    const st = recStripOneParticle(s);
+    if (st == null) break;
+    if (!st) return ''; // '것도'·'점이'·'끝을'처럼 조사를 떼면 한 글자만 남는 말은 버린다
+    s = st;
+    if (REC_WORD_STOP.has(s.toLowerCase())) return ''; // '오랜만에'→'오랜만'→'오랜'처럼 조사를 떼다 일반어가 되면 버린다
+  }
+  if (s.length < 2 || REC_WORD_STOP.has(s.toLowerCase())) return '';
+  if (recIsPredicateWord(s)) return '';
+  return s;
+}
+// v1.2.32: 구조화 태그·장르 필드 정리 — '드라마/일상' 같은 복합 태그는 그대로 두고, 낱말 태그는 recCleanWordToken 으로 다듬는다
+function recCleanFieldToken(raw) {
+  const t = String(raw == null ? '' : raw).replace(/^#+/, '').trim();
+  if (!t) return '';
+  if (t.includes('/')) return REC_WORD_STOP.has(t.toLowerCase()) ? '' : t;
+  return recCleanWordToken(t);
+}
+function recWordTitleKey(s) { return String(s || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ''); }
 function recDetectPlatform(s) {
   const t = String(s || '').toLowerCase().trim();
   if (!t) return null;
@@ -485,8 +551,11 @@ export function buildRewatchDist(list) {
 }
 function recWorkPlatform(g) { return g.entries.find(e => recPlatformOf(e) !== 'unknown') || g.latest || g.entries[0]; }
 function recWorkYear(g) { const e = g.entries.find(x => x.meta && x.meta.year) || g.latest || g.entries[0]; return e && e.meta ? e.meta.year : null; }
-// 선호 장르·태그·후기 키워드 — 필드(태그·장르) 2점 + 본문 키워드 1점 · 별점 가중치(0.2~1) · 빈도 순 · 상위 20개(글자 크기 12~32px · 투명도 0.55~1)
-export function buildWordCloud(list) {
+// 선호 장르·태그·후기 키워드 — v1.2.32: 필드(태그·장르) 2.5점 > 렉시콘 키워드 1점 > 반복 본문 낱말 0.5점 · 별점 가중치(0.2~1) · 빈도 순 · 기본 상위 20개(글자 크기 12~30px · 투명도 1)
+//  · 구조화된 태그·장르가 항상 본문 낱말보다 위에 오고, 본문은 recCleanWordToken 을 통과한 명사만 남긴다
+//  · 작품 제목에 들어 있는 낱말은 취향 태그가 아니라 그 작품의 이름이므로 그 기록의 본문에서는 세지 않는다
+export function buildWordCloud(list, limit = 20) {
+  const maxN = Math.max(1, Math.min(100, parseInt(limit, 10) || 20));
   const map = new Map();
   const add = (word, w, kind) => {
     const clean = String(word || '').replace(/^#+/, '').trim();
@@ -501,7 +570,7 @@ export function buildWordCloud(list) {
     const rf = r >= 0.5 ? Math.max(0.2, Math.min(1, r / 5)) : 0.5;
     const m = e.meta || {};
     const fieldToks = [...(Array.isArray(e.tags) ? e.tags : []), ...splitRecTokens(m.genres), ...splitRecTokens(m.genre), ...splitRecTokens(m.tags)];
-    for (const t of fieldToks) add(t, 2 * rf, 'field');
+    for (const t of fieldToks) { const c = recCleanFieldToken(t); if (c) add(c, 2.5 * rf, 'field'); }
     const text = [e.review, e.kind === 'game' ? '' : e.progress_note].filter(Boolean).join(' '); // 게임 progress_note(플레이타임)는 키워드 분석에서 제외
     if (text) {
       const low = text.toLowerCase().replace(/\d+\s*시간/g, ' '); // '2시간 30분' 소요 시간은 키워드 제외
@@ -512,12 +581,22 @@ export function buildWordCloud(list) {
           for (let k = 0; k < Math.min(n, 3); k++) add(lw, 1 * rf, 'body');
         }
       }
-      const toks = text.split(/[^\p{L}\p{N}]+/u).filter(t => t.length >= 2 && t.length <= 12 && !/^\d+$/.test(t) && !REC_WORD_STOP.has(t.toLowerCase()));
-      const cnt = {}; for (const t of toks) cnt[t.toLowerCase()] = (cnt[t.toLowerCase()] || 0) + 1;
-      for (const [k, n] of Object.entries(cnt)) if (n >= 2) add(k, 0.6 * rf * (n - 1), 'body');
+      const titleKey = recWordTitleKey(e.title);
+      const cnt = new Map();
+      for (const rawTok of text.split(/[^\p{L}\p{N}]+/u)) {
+        if (rawTok.length < 2 || rawTok.length > 12 || /^\d+$/.test(rawTok)) continue;
+        if (REC_WORD_LEXICON_SET.has(rawTok.toLowerCase())) continue; // 렉시콘에서 이미 센 낱말
+        const c = recCleanWordToken(rawTok);
+        if (!c) continue;
+        const ck = c.toLowerCase();
+        if (REC_WORD_LEXICON_SET.has(ck)) continue; // '스토리를'→'스토리'처럼 렉시콘 낱말과 같아지면 두 번 세지 않는다
+        if (titleKey && titleKey.includes(recWordTitleKey(c))) continue; // 작품 제목 조각은 태그가 아니다
+        const cur = cnt.get(ck); if (cur) cur.n += 1; else cnt.set(ck, { disp: c, n: 1 });
+      }
+      for (const [k, v] of cnt) if (v.n >= 2) add(v.disp, 0.5 * rf * (v.n - 1), 'body');
     }
   }
-  let words = [...map.values()].filter(w => w.weight > 0).sort((a, b) => b.weight - a.weight || b.count - a.count || a.word.localeCompare(b.word, 'ko')).slice(0, 20);
+  let words = [...map.values()].filter(w => w.weight > 0).sort((a, b) => b.weight - a.weight || b.count - a.count || a.word.localeCompare(b.word, 'ko')).slice(0, maxN);
   const maxW = words.length ? words[0].weight : 1;
   return words.map(w => {
     const ratio = Math.sqrt(Math.max(0, w.weight) / maxW);
@@ -571,9 +650,18 @@ export function buildCultureAnalysis(entries, opts = {}) {
 const REC_KEYWORD_ALIAS = { '스릴러': '스릴러/추리', '추리': '스릴러/추리', 'SF': 'SF/판타지', '판타지': 'SF/판타지', '액션': '액션/RPG', 'RPG': '액션/RPG', '드라마': '드라마/일상', '다큐': '다큐/교양', '교양': '다큐/교양' };
 function recCanonToken(t) { const s = String(t == null ? '' : t).trim(); return REC_KEYWORD_ALIAS[s] || REC_KEYWORD_ALIAS[s.toUpperCase()] || s; }
 // 내 기록에서 취향 태그·키워드 추출 — 태그 · meta.genres/genre/tags · 후기 속 키워드 렉시콘(별칭은 카탈로그 태그로 정규화 · 게임 플레이타임 메모는 제외)
+//  v1.2.32: 필드 태그도 조사·일반어('게임을'·'게임')를 걷어 내고 깨끗한 태그만 남긴다(추천 키워드 매칭의 정확도 유지·향상)
 export function recTokensOf(e) {
   const m = (e && e.meta) || {};
-  const out = [...(Array.isArray(e.tags) ? e.tags : []), ...splitRecTokens(m.genres), ...splitRecTokens(m.genre), ...splitRecTokens(m.tags)].map(recCanonToken);
+  const out = [];
+  for (const raw of [...(Array.isArray(e.tags) ? e.tags : []), ...splitRecTokens(m.genres), ...splitRecTokens(m.genre), ...splitRecTokens(m.tags)]) {
+    const s = String(raw == null ? '' : raw).trim();
+    if (!s) continue;
+    const alias = REC_KEYWORD_ALIAS[s] || REC_KEYWORD_ALIAS[s.toUpperCase()];
+    if (alias) { out.push(alias); continue; } // '스릴러'→'스릴러/추리' 같은 별칭은 그대로 카탈로그 태그로
+    const cleaned = recCleanFieldToken(s);
+    if (cleaned) out.push(recCanonToken(cleaned));
+  }
   const text = [e.review, e && e.kind === 'game' ? '' : e.progress_note].filter(Boolean).join(' ').toLowerCase().replace(/\d+\s*시간/g, ' '); // '2시간 30분' 같은 소요 시간은 키워드에서 제외
   if (text) for (const lw of REC_WORD_LEXICON) if (text.includes(lw.toLowerCase())) out.push(recCanonToken(lw));
   return out;
@@ -625,13 +713,22 @@ export function recRecentGames(entries, limit = REC_DIVERSITY_RECENT) {
     const p = rep ? recPlatformOf(rep) : 'unknown'; if (p !== 'unknown') platforms.add(p);
     for (const e of g.entries) { for (const t of recFieldTokens(e)) if (REC_CORE_GENRES.has(t)) genres.add(t); }
     const latest = g.latest || g.entries[0];
-    const cat = latest ? (REC_CATALOG.game || []).find(c => recNormTitle(c.t) === recNormTitle(latest.title)) : null;
+    const cat = latest ? (REC_CATALOG.game || []).find(c => recNormTitle(c.t) === recNormTitle(latest.title) || (Array.isArray(c.aka) && c.aka.some(a => recNormTitle(a) === recNormTitle(latest.title)))) : null;
     if (cat) for (const t of (cat.tags || [])) if (REC_CORE_GENRES.has(t)) genres.add(t);
   }
   return { count: groups.length, platforms: [...platforms], genres: [...genres], titles: groups.map(x => (x.g.latest || x.g.entries[0] || {}).title || '') };
 }
-// 분위기 기반 추천 5개 — 해당 카테고리 평점 3건 이상이면 열림 · 이미 기록한 작품(제목 정규화 · content_key) 자동 제외
-//  · 게임: 최근 플레이한 3~5개 게임의 장르·플랫폼을 피해 '다른 플랫폼 + 다른 장르'를 우선순위로 고르고, 5개 안에서도 장르·플랫폼 다양성을 확보(이유 태그에 '다른 플랫폼'/'다른 장르')
+// v1.2.32: 게임 시리즈 이름 — 같은 시리즈(젤다의 전설·포켓몬스터·메탈기어 …)가 추천 5개 안에 두 번 나오지 않게 한다 · 카탈로그 series 를 쓰고, 없으면 제목의 앞부분(콜론 앞)·끝 숫자/판 표기를 뗀 기본명으로 묶는다
+export function recGameSeries(c) {
+  if (!c) return '';
+  if (c.series) return String(c.series).trim().toLowerCase();
+  let t = String(c.t || '').trim().split(':')[0];
+  t = t.replace(/(?:\s*(?:[0-9]+|[IVX]+|디럭스|리마스터|리메이크|에디션|컬렉션|HD|DX))+$/gi, '').trim();
+  return t.toLowerCase();
+}
+// 분위기 기반 추천 5개 — 해당 카테고리 평점 3건 이상이면 열림 · 이미 기록한 작품(제목 정규화 · content_key · 원제 aka) 자동 제외
+//  · 게임: 최근 플레이한 3~5개 게임의 장르·플랫폼을 피해 '다른 플랫폼 + 다른 장르'를 우선순위로 고르고, 5개 안에서도 장르·플랫폼 다양성과 시리즈 중복 0(같은 시리즈 최대 1개)을 지킨다
+//  · v1.2.32: 구기종 게임은 공식 리메이크·리마스터 최신판으로 카탈로그에 올라가 있고, 원작 제목(aka)으로 이미 기록했어도 한 것으로 친다
 //  · opts.fresh: 주간 신작(data/new_releases.json) 후보 — 취향 태그가 맞을 때만 합류(강제 포함 없음)
 export function buildRecommendations(entries, kind, opts = {}) {
   const catalog = REC_CATALOG[kind] || [];
@@ -653,13 +750,16 @@ export function buildRecommendations(entries, kind, opts = {}) {
     const w = r - 2.5;
     for (const tok of recTokensOf(e)) addTaste(tok, w);
   }
-  // 이미 기록한 작품 제외 (작성자 무관 · 제목 정규화 + content_key)
+  // 이미 기록한 작품 제외 (작성자 무관 · 제목 정규화 + content_key + 리메이크 이전 원제 aka)
   const recordedTitles = new Set(mine.map(e => recNormTitle(e.title)).filter(Boolean));
   const recordedKeys = new Set(mine.map(e => String(e.content_key || '')).filter(Boolean));
+  const recordedKeyBases = new Set([...recordedKeys].map(k => k.replace(/:\d{4}$/, '')));
   const scored = [];
   for (const c of pool) {
     const nt = recNormTitle(c.t);
     if (!nt || recordedTitles.has(nt)) continue;
+    // v1.2.32: 리메이크·리마스터로 올린 항목은 원작 제목(aka)이나 그 content_key 로 기록을 남겼어도 이미 해본 것으로 본다
+    if (Array.isArray(c.aka) && c.aka.some(a => { const an = recNormTitle(a); return an && (recordedTitles.has(an) || recordedKeyBases.has('manual:' + kind + ':' + an)); })) continue;
     const ck = recManualKey(kind, c.t, c.y);
     if (ck && recordedKeys.has(ck)) continue;
     let score = 0; const matched = [];
@@ -672,9 +772,10 @@ export function buildRecommendations(entries, kind, opts = {}) {
     const tags = Array.isArray(c.tags) ? c.tags : [];
     const platforms = Array.isArray(c.platforms) ? c.platforms : [];
     scored.push({
-      t: c.t, y: c.y || null, by: c.by || '', tags, platforms, score,
-      matched: recDedupeTags(matched.map(x => x.tag)), content_key: ck, fresh: !!c.fresh,
+      t: c.t, y: c.y || null, by: c.by || '', tags, platforms, score, fresh: !!c.fresh,
+      matched: recDedupeTags(matched.map(x => x.tag)), content_key: ck,
       coreGenres: recGenreTagsOfTags(tags), platFams: recPlatformFamilies(platforms),
+      seriesKey: kind === 'game' ? recGameSeries(c) : '',
     });
   }
   base.isOpen = true;
@@ -684,8 +785,13 @@ export function buildRecommendations(entries, kind, opts = {}) {
     const usedP = new Set(recent.platforms), usedG = new Set(recent.genres);
     const remaining = scored.slice();
     const picks = [];
+    const pickedSeries = new Set();
     while (picks.length < REC_TARGET_COUNT && remaining.length) {
-      const meta = remaining.map(c => {
+      // v1.2.32: 같은 시리즈는 추천 5개 안에서 최대 1개 — 남은 후보가 이미 고른 시리즈뿐이면 그때만 허용한다
+      let idxs = remaining.map((c, i) => i).filter(i => { const sk = remaining[i].seriesKey; return !sk || !pickedSeries.has(sk); });
+      if (!idxs.length) idxs = remaining.map((c, i) => i);
+      const meta = idxs.map(i => {
+        const c = remaining[i];
         // '다른 플랫폼' = 가진 플랫폼이 모두 최근(또는 이미 고른) 플랫폼 밖 — PC·PS5 동시 발매작이 PC만으로 '다른 플랫폼'이 되지 않게
         const platDiff = !!(hasRecent && c.platFams.length > 0 && c.platFams.every(p => !usedP.has(p)));
         const genreDiff = !!(hasRecent && c.coreGenres.length > 0 && c.coreGenres.some(g => !usedG.has(g)));
@@ -694,17 +800,19 @@ export function buildRecommendations(entries, kind, opts = {}) {
       // 클로드 2차 검수 [높음] 반영: '다양성 3 + 취향 2' — 앞 3자리는 tier(다른 플랫폼+다른 장르 개수) 우선(같으면 취향 점수), 뒤 2자리는 취향 점수만
       //  → 취향 점수가 기록 수만큼 커져도(예: 액션 200개 1200점) 앞 3자리의 다양성은 유지된다
       const diverseSlot = picks.length < 3;
-      let bi = 0;
-      for (let i = 1; i < remaining.length; i++) {
-        const m = meta[i], b = meta[bi], c = remaining[i], p = remaining[bi];
+      let bj = 0;
+      for (let j = 1; j < idxs.length; j++) {
+        const m = meta[j], b = meta[bj], c = remaining[idxs[j]], p = remaining[idxs[bj]];
         const tieOk = m.adj > b.adj + 1e-9 || (Math.abs(m.adj - b.adj) <= 1e-9 && ((c.y || 0) > (p.y || 0) || ((c.y || 0) === (p.y || 0) && String(c.t).localeCompare(String(p.t), 'ko') < 0)));
         const better = (diverseSlot && m.tier !== b.tier) ? m.tier > b.tier : tieOk;
-        if (better) bi = i;
+        if (better) bj = j;
       }
+      const bi = idxs[bj];
       const c = remaining.splice(bi, 1)[0];
       c.platFams.forEach(p => usedP.add(p));
       c.coreGenres.forEach(g => usedG.add(g));
-      picks.push({ ...c, platDiff: meta[bi].platDiff, genreDiff: meta[bi].genreDiff });
+      if (c.seriesKey) pickedSeries.add(c.seriesKey);
+      picks.push({ ...c, platDiff: meta[bj].platDiff, genreDiff: meta[bj].genreDiff });
     }
     base.recent = { count: recent.count, platforms: recent.platforms, genres: recent.genres };
     base.items = picks.map(c => {

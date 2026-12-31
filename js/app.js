@@ -432,7 +432,7 @@ function openTab(tab) {
   else switchTab(t);
   return true;
 }
-window.onRakHomeOpenTab = (tab) => openTab(tab);
+window.onRakHomeOpenTab = (tab) => openTab(tab); // v1.2.32: 기록장 위젯 헤더·본문 탭도 rakhom://tab/records → 기록 탭으로 이 경로를 쓴다
 function consumeNativeOpenTab() {
   try {
     const v = (window.RakHomeWidget && typeof window.RakHomeWidget.consumeOpenTab === 'function') ? window.RakHomeWidget.consumeOpenTab() : '';
