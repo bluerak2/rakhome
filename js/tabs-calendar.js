@@ -745,14 +745,16 @@ export function render(state) {
   const addLabel = mode === 'ledger' ? '지출 추가' : '일정 등록';
   // v1.2.34 테마별 월 표기 — 벽걸이 12月 · 에디토리얼 DEC. · 모노하 12 / 기본·갤러리는 기존 '2026년 12월'
   const MON_EN = ['JAN.', 'FEB.', 'MAR.', 'APR.', 'MAY', 'JUN.', 'JUL.', 'AUG.', 'SEP.', 'OCT.', 'NOV.', 'DEC.'];
-  const themedMonth = calTheme === 'wall' ? `${m}月` : calTheme === 'poster' ? MON_EN[m - 1] : calTheme === 'monoha' ? String(m).padStart(2, '0') : '';
+  const MON_EN_FULL = ['JANUARY', 'FEBRUARY', 'MARCH', 'APRIL', 'MAY', 'JUNE', 'JULY', 'AUGUST', 'SEPTEMBER', 'OCTOBER', 'NOVEMBER', 'DECEMBER'];
+  // v1.2.35: 옛날 벽걸이는 거대한 숫자(1 / 12)만 — 月 생략, 옆에 2027 JANUARY 丁未年
+  const themedMonth = calTheme === 'wall' ? String(m) : calTheme === 'poster' ? MON_EN[m - 1] : calTheme === 'monoha' ? String(m).padStart(2, '0') : '';
   // v1.2.34: 옛날 벽걸이 헤더 — 丙午年 간지 + 음력 범위(이 달 1일~마지막 날의 음력)
   const lastInMonth = `${month}-${String(curInfo.cells.filter(c => c.inMonth).length).padStart(2, '0')}`;
   const lFirst = calTheme === 'wall' ? lunarDate(`${month}-01`) : null;
   const lLast = calTheme === 'wall' ? lunarDate(lastInMonth) : null;
   const lunarRange = lFirst && lLast ? `음력 ${lFirst.leap ? '윤' : ''}${lFirst.m}.${lFirst.d}–${lLast.leap ? '윤' : ''}${lLast.m}.${lLast.d}` : '';
   const themedHTML = calTheme === 'wall'
-    ? `<span class="ct-m">${esc(themedMonth)}</span><span class="ct-side"><span class="ct-y">${y} <span class="ct-gj">${esc(ganjiYear(y))}年</span></span>${lunarRange ? `<span class="ct-lr">${esc(lunarRange)}</span>` : ''}</span>`
+    ? `<span class="ct-m">${esc(themedMonth)}</span><span class="ct-side"><span class="ct-y">${y} ${MON_EN_FULL[m - 1]} <span class="ct-gj">${esc(ganjiYear(y))}年</span></span>${lunarRange ? `<span class="ct-lr">${esc(lunarRange)}</span>` : ''}</span>`
     : (themedMonth ? `<span class="ct-y">${y}</span><span class="ct-m">${esc(themedMonth)}</span>` : '');
   const monthBtnInner = `${themedMonth ? `<span class="cal-mb-full">${y}년 ${m}월</span><span class="cal-mb-themed" aria-hidden="true">${themedHTML}</span>` : `<span class="cal-mb-full">${y}년 ${m}월</span>`}${iconSvg('chevron-down', 13)}`;
   return `<div class="cal-app" data-mode="${mode}" data-panel="${peekPanel ? 'peek' : 'full'}" data-cal-theme="${esc(calTheme)}" data-weeks="${Math.round(curInfo.cells.length / 7)}">

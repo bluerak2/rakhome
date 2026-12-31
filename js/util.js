@@ -1,12 +1,12 @@
 // 공통 유틸 — 날짜(KST 기준), 금액 포맷, DOM/파일 도우미
 import { iconSvg } from './icons.js';
-export const APP_VERSION = '1.2.34';
+export const APP_VERSION = '1.2.35';
 
 // v1.2.34 달력 테마 5종 — 기본(깔끔 모던) · 옛날 벽걸이(한자 요일) · 에디토리얼 포스터(JAN./DEC.) · 모노하 레트로(2도 인쇄) · 미니멀 갤러리
 export const CAL_THEME_IDS = ['default', 'wall', 'poster', 'monoha', 'gallery'];
 export const CAL_THEME_META = [
   { id: 'default', name: '기본', desc: '깔끔한 모던 — 흰 바탕 · 선 없는 그리드 · Pretendard' },
-  { id: 'wall', name: '옛날 벽걸이', desc: '농협 옛날 달력 — 丙午年 붉은 12月 · 한자 요일 · 음력·24절기 · Noto Serif KR' },
+  { id: 'wall', name: '옛날 벽걸이', desc: '동네 인쇄소 벽걸이 — 순백 종이 · 큰 붉은 달 숫자 · 日~土 한자 요일 · 고딕 볼드 숫자 · 음력·24절기' },
   { id: 'poster', name: '에디토리얼', desc: '전시 포스터 — 큰 딥 레드 DEC. · Playfair Display · 정사각 박스 격자' },
   { id: 'monoha', name: '모노하', desc: '2도 리소그래프 — 코발트 프레임·코랄 스탬프 · Space Mono · IBM Plex Sans KR' },
   { id: 'gallery', name: '갤러리', desc: '아트북 도록 — 쿨 화이트 · 격자선 없는 부양 그리드 · 얇은 Inter · 세이지 1색' },

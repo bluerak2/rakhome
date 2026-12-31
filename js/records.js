@@ -1278,7 +1278,7 @@ function babyListBodyHTML(st) {
   }).join('');
   const empty = q ? '검색 결과가 없어요' : `<div class="empty rec-baby-empty"><b>아직 육아일기가 없어요 — 임신 준비기 메모부터 남겨 보세요</b><br>엽산, 산전검사 예약만 적어 둬도 충분해요.<br>「＋ 기록」을 누르면 바로 쓸 수 있어요.</div>`;
   return `<div class="rec-list">${cards || empty}</div>
-    <div class="tiny muted rec-foot">기존 육아수첩 일기도 함께 보여요 · 사진 최대 ${REC_SHOT_MAX}장 · 공개 범위는 일기마다 골라요</div>`;
+    <div class="tiny muted rec-foot">사진 최대 ${REC_SHOT_MAX}장 · 공개 범위는 일기마다 골라요</div>`;
 }
 function babyGuideHTML(st) {
   const st0 = st || store().state;
@@ -1357,11 +1357,13 @@ function bookBabyDiaryHTML(d, st) {
       </section>
       <section class="rec-book-page rec-book-right" aria-label="육아일기 본문">
         <div class="rec-book-running">육아일기</div>
+        <div class="rec-book-scroll">
         <h1 class="rec-book-title">${esc(d.title || '제목 없는 육아일기')}</h1>
         <div class="rec-book-byline"><span class="badge tone-${d.author === 'wife' ? 'wife' : 'me'}">${esc(authorName(st, d.author))}</span><span class="tiny muted">${esc(dotDate(d.date) || '날짜 미입력')}</span>${d.visibility === 'private' ? '<span class="badge tone-muted">🔒 나만 보기</span>' : ''}</div>
         ${(d.tags || []).length ? `<div class="row wrap mt6" style="gap:4px">${d.tags.map(t => `<span class="badge tone-muted">#${esc(t)}</span>`).join('')}</div>` : ''}
         ${d.body ? `<div class="rec-book-body">${esc(d.body).replace(/\n/g, '<br>')}</div>` : '<div class="rec-book-body rec-book-empty">본문이 없어요</div>'}
         <div class="rec-book-pageno" aria-hidden="true">— 1 —</div>
+        </div>
       </section>
     </div>
     <div class="tiny muted rec-foot">사진을 누르면 크게 볼 수 있어요 · 책 펼침 뷰는 펼친 화면(700px 이상)에서만 보여요</div>
@@ -1856,9 +1858,11 @@ function bookDetailHTML(g, st) {
       </section>
       <section class="rec-book-page rec-book-right" aria-label="리뷰">
         <div class="rec-book-running">${esc(latest.title || '')}${g.authors.size ? ` · ${esc(recAuthorsText(g, st))}` : ''}</div>
+        <div class="rec-book-scroll">
         <h1 class="rec-book-title">${esc(latest.title || '제목 없음')}</h1>
         ${reviews}
         <div class="rec-book-pageno" aria-hidden="true">— ${g.entries.length > 1 ? '1–' + g.entries.length : '1'} —</div>
+        </div>
       </section>
     </div>
     ${otherAuthor ? `<button type="button" class="btn ghost block rec-prefill" data-rec-prefill="${esc(latest.id)}" data-rec-author-next="${otherAuthor}">＋ ${esc(authorName(st, otherAuthor))} 이름으로 이 작품 기록 추가</button>` : ''}
@@ -1880,10 +1884,12 @@ function bookDiaryHTML(d, st) {
       </section>
       <section class="rec-book-page rec-book-right" aria-label="일기 본문">
         <div class="rec-book-running">일기</div>
+        <div class="rec-book-scroll">
         <h1 class="rec-book-title">${esc(d.title || '제목 없는 일기')}</h1>
         <div class="rec-book-byline"><span class="badge tone-${d.author === 'wife' ? 'wife' : 'me'}">${esc(authorName(st, d.author))}</span><span class="tiny muted">${esc(dotDate(d.date) || '날짜 미입력')}</span></div>
         ${d.body ? `<div class="rec-book-body">${esc(d.body).replace(/\n/g, '<br>')}</div>` : '<div class="rec-book-body rec-book-empty">본문이 없어요</div>'}
         <div class="rec-book-pageno" aria-hidden="true">— 1 —</div>
+        </div>
       </section>
     </div>
     <div class="tiny muted rec-foot">사진을 누르면 크게 볼 수 있어요 · 책 펼침 뷰는 펼친 화면(700px 이상)에서만 보여요</div>
