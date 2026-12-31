@@ -1,6 +1,6 @@
 // 로컬 저장소(기본 모드) — localStorage 단일 상태 + JSON 백업/초기 시드 불러오기
 // Supabase 연결 시에는 동일한 state 형태를 그대로 동기화 어댑터(lib/supabase-adapter.js)로 넘긴다.
-import { defaultCategories, CATEGORY_GROUP_RENAMES } from './categories.js';
+import { defaultCategories, CATEGORY_GROUP_RENAMES, simplifyCategories } from './categories.js';
 import { APP_VERSION, todayKST, nowKST, currentMonthKST, uid } from './util.js';
 
 export const STORAGE_KEY = 'rakhome_v1_state';
@@ -26,7 +26,7 @@ export function freshState() {
       calendar_filter: 'event', care_filter: 'appliance', assets_segment: 'month', fridge_filter: 'all',
       cal_week_collapsed: false, // v1.2.20: 선택한 날이 있는 주 한 줄만 접어 보기
       week_start: 'sun', // 달력 시작 요일: 'sun' | 'mon'
-      cal_theme: 'default', // v1.2.34: 달력 테마 5종 — 'default' | 'wall' | 'poster' | 'monoha' | 'gallery' (로컬+동기화 설정)
+      cal_theme: 'default', // v1.2.34: 달력 테마 5종 — v1.2.36부터 기기 로컬(localStorage) 전용 · 부부 동기화 제외
       calendar_month: currentMonthKST(), selected_date: todayKST(),
       supabase: { url: '', anon_key: '', connected: false },
       macro: null, // data/macro_ko.json 오버라이드(수동 수정)
@@ -278,6 +278,11 @@ export function normalizeState(raw) {
   for (const c of out.categories) {
     if (c && CATEGORY_GROUP_RENAMES[c.group_name]) c.group_name = CATEGORY_GROUP_RENAMES[c.group_name];
   }
+  // v1.2.36: 길고 잘게 쪼개진 소분류를 짧은 분류로 무손실 자동 매핑(합쳐진 분류의 내역은 대표 분류로 이동 · 사용자 지정 분류는 보존)
+  try {
+    const sm = simplifyCategories(out);
+    if (sm.renamed || sm.merged || sm.moved) out.meta.categories_simplified = 'v1.2.36';
+  } catch (e) { console.warn('[rakhome] category simplify failed', e); }
   out.version = APP_VERSION;
   return out;
 }

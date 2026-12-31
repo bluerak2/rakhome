@@ -1,5 +1,5 @@
 // ① 홈 대시보드 v1.2.17 「오늘 한 장」 — 날짜 제목 · 급여 알림 · 남은 생활비 Hero(40px) · 날짜순 목록(오늘·결제·케어) · 부부 사진 · 혜택/달력
-import { esc, fmtWon, fmtSignedMan, todayKST, prettyDate, ddayInfo, monthOf, diffDays, memberInitial, memberName, visibleAppliances, parseDate } from './util.js';
+import { esc, fmtWon, fmtSignedMan, todayKST, prettyDate, fmtKoDate, fmtKoDateNB, ddayInfo, monthOf, diffDays, memberInitial, memberName, visibleAppliances, parseDate } from './util.js';
 import { getHomeSummary, getUpcoming, getCareSummary, getMissingCount, getFixedSummary, getActivePlan, getLeaveSummary, isUpcomingCheckType, isUpcomingDone, setUpcomingDone } from './engine.js';
 import { openSheet, toast } from './ui.js';
 import { completeCare, toggleCareDone, undoCareComplete } from './tabs-care.js';
@@ -36,7 +36,7 @@ export function upcomingRow(u, today, profile, doneState = false) {
   const checked = checkable && !!doneState;
   // v1.2.8: 체크(✓) 상태에서는 D-day 배지를 숨기고 다음 일정만 보여 준다 (완료와 D-day가 충돌하지 않게)
   const d = checked ? '' : (u.dday ? `<span class="dday tone-${u.dday.tone}">${esc(u.dday.label)}</span>` : `<span class="chip-unknown">날짜 없음</span>`);
-  const dateStr = u.date ? prettyDate(u.date) : '';
+  const dateStr = u.date ? fmtKoDateNB(u.date) : '';
   // v1.2.7: 담당 표시가 raw 소유자 키(shared/me/wife)면 대칭 호칭(공동/이름)으로 바꿔 보여 준다.
   let sub = u.sub || '';
   if (u.type === 'care' && ['shared', 'me', 'wife'].includes(sub)) sub = memberName(profile || {}, sub);
@@ -44,7 +44,7 @@ export function upcomingRow(u, today, profile, doneState = false) {
   if (checked) {
     if (care) {
       // v1.2.8: 체크된 케어 카드는 오늘 완료임을 보여 주고 다음 예정일을 함께 적는다
-      const nextStr = u.date ? prettyDate(u.date) : '';
+      const nextStr = u.date ? fmtKoDateNB(u.date) : '';
       subLine = ['케어', '오늘 완료', nextStr ? `다음 ${nextStr}` : '', sub].filter(Boolean).join(' · ');
     } else {
       // v1.2.11: 관리비·결제·만기·해지·리마인더는 완료 문구와 원래 날짜를 보여 준다
@@ -199,7 +199,7 @@ export function render(state) {
   // v1.2.17 「오늘 한 장」 — 날짜 제목(마루부리 Bold 28px, v1.2.18)
   const dt = parseDate(today);
   const wdKR = dt ? '일월화수목금토'[dt.getUTCDay()] : '';
-  const dateTitle = `<div class="home-date"><small>${today.slice(0, 4)}년 ${+today.slice(5, 7)}월</small><h1 class="date-title">${+today.slice(8, 10)}일 ${wdKR}요일</h1></div>`;
+  const dateTitle = `<div class="home-date"><small>오늘</small><h1 class="date-title nw">${esc(fmtKoDate(today))}</h1></div>`;
 
   const cover = profile.cover_photo ? `<button type="button" class="couple-hero home-photo" data-act="photo-open" data-kind="cover" aria-label="부부 사진 변경 (이 기기에만 저장)">
     <img src="${esc(profile.cover_photo)}" alt="부부 사진" style="object-position:center 20%">

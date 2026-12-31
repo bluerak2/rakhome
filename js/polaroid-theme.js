@@ -63,7 +63,7 @@ export function polaroidDateText(date, time) {
     const y = Number(m[1]), mo = Number(m[2]), d = Number(m[3]);
     const dt = new Date(Date.UTC(y, mo - 1, d));
     const wd = ['일', '월', '화', '수', '목', '금', '토'][dt.getUTCDay()];
-    out = `${y}. ${mo}. ${d}. ${wd}요일`;
+    out = `${y}. ${mo}. ${d}.(${wd})`;
   } else if (raw) out = raw;
   const t = String(time || '').trim();
   if (t) out = out ? `${out} · ${t}` : t;

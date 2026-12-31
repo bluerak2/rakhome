@@ -1,6 +1,6 @@
 // 🍼 육아수첩 · 육아일기 (준비 단계 기본 접힘 · 홈 보조 서랍에서만 접근 · 부부 공유)
 // 아기 기본 정보(D-day/개월수) · 사진 육아일기(WebP 압축 로컬 저장) · 성장 기록 · 수유/수면/기저귀 빠른 기록 · 예방접종/검진 체크리스트
-import { esc, todayKST, uid, textOrNull, numOrNull, prettyDate, diffDays, processImageSquare, isLikelyImageFile, photoErrorMessage, addDays, dateInputHTML, timeInputHTML } from './util.js';
+import { esc, todayKST, uid, textOrNull, numOrNull, prettyDate, diffDays, processImageSquare, isLikelyImageFile, photoErrorMessage, addDays, dateInputHTML, timeInputHTML, fmtKoDate } from './util.js';
 import { openSheet, closeSheet, toast } from './ui.js';
 import { iconSvg } from './icons.js';
 
@@ -81,7 +81,7 @@ export async function openBabyJournalSheet() {
         <div class="row between"><span class="small muted">사진은 이 기기에만 압축 저장돼요</span><button type="button" class="btn primary sq" data-bj-diary-new>+ 육아일기</button></div>
         ${b.diaries.slice().sort((x, y) => (y.date || '').localeCompare(x.date || '')).map(d => `<div class="card tight">
           ${d.photo ? `<img src="${esc(d.photo)}" alt="육아일기 사진" style="width:100%;max-height:220px;object-fit:cover;border-radius:8px;margin-bottom:6px">` : ''}
-          <div class="row between wrap" style="gap:6px"><span class="bold small">${esc(d.title || '육아일기')}</span><span class="tiny muted">${esc(d.date)} ${d.tags && d.tags.length ? '· ' + d.tags.map(t => '#' + esc(t)).join(' ') : ''}</span></div>
+          <div class="row between wrap" style="gap:6px"><span class="bold small">${esc(d.title || '육아일기')}</span><span class="tiny muted"><span class="nw">${esc(fmtKoDate(d.date))}</span> ${d.tags && d.tags.length ? '· ' + d.tags.map(t => '#' + esc(t)).join(' ') : ''}</span></div>
           ${d.content ? `<div class="small mt4" style="white-space:pre-wrap">${esc(d.content)}</div>` : ''}
           <div class="row mt4"><button type="button" class="link-btn danger-link" data-bj-del-diary="${esc(d.id)}">삭제</button></div>
         </div>`).join('') || '<div class="empty">아직 육아일기가 없어요 — [+ 육아일기]로 첫 기록을 남겨 보세요</div>'}
@@ -95,7 +95,7 @@ export async function openBabyJournalSheet() {
           <div class="field"><label for="bg-head">머리둘레(cm)</label><input class="input" id="bg-head" inputmode="decimal" placeholder="예: 35"></div>
         </div>
         <button type="button" class="btn primary sq" data-bj-growth-save>성장 기록 저장</button>
-        <div class="card tight">${b.growth.slice().sort((x, y) => (y.date || '').localeCompare(x.date || '')).map(g => `<div class="row between" style="padding:4px 0;font-size:14px"><span class="bold">${esc(g.date)}</span><span class="num">키 ${g.height != null ? esc(String(g.height)) + 'cm' : '—'} · 몸무게 ${g.weight != null ? esc(String(g.weight)) + 'kg' : '—'} · 머리 ${g.head != null ? esc(String(g.head)) + 'cm' : '—'}</span></div>`).join('') || '<div class="tiny muted">성장 기록이 없어요</div>'}</div>
+        <div class="card tight">${b.growth.slice().sort((x, y) => (y.date || '').localeCompare(x.date || '')).map(g => `<div class="row between" style="padding:4px 0;font-size:14px"><span class="bold nw">${esc(fmtKoDate(g.date))}</span><span class="num">키 ${g.height != null ? esc(String(g.height)) + 'cm' : '—'} · 몸무게 ${g.weight != null ? esc(String(g.weight)) + 'kg' : '—'} · 머리 ${g.head != null ? esc(String(g.head)) + 'cm' : '—'}</span></div>`).join('') || '<div class="tiny muted">성장 기록이 없어요</div>'}</div>
       </div>`;
     } else if (tab === 'quick') {
       body = `<div class="stack">
@@ -105,7 +105,7 @@ export async function openBabyJournalSheet() {
           <div class="field full"><label for="bq-memo">메모</label><input class="input" id="bq-memo" placeholder="예: 120ml / 좌측 15분 / 대변 정상"></div>
         </div>
         <button type="button" class="btn primary sq" data-bj-quick-save>빠른 기록 저장</button>
-        <div class="card tight">${b.quick_logs.slice().reverse().slice(0, 30).map(q => `<div class="row between" style="padding:4px 0;font-size:14px"><span><b>${esc(q.type)}</b> ${esc(q.memo || '')}</span><span class="tiny muted">${esc(q.date)} ${esc(q.time || '')}</span></div>`).join('') || '<div class="tiny muted">빠른 기록이 없어요</div>'}</div>
+        <div class="card tight">${b.quick_logs.slice().reverse().slice(0, 30).map(q => `<div class="row between" style="padding:4px 0;font-size:14px"><span><b>${esc(q.type)}</b> ${esc(q.memo || '')}</span><span class="tiny muted"><span class="nw">${esc(fmtKoDate(q.date))}</span> ${esc(q.time || '')}</span></div>`).join('') || '<div class="tiny muted">빠른 기록이 없어요</div>'}</div>
       </div>`;
     } else if (tab === 'vacc') {
       const done = new Set(b.vaccines.map(v => v.key));

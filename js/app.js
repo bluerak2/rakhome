@@ -535,8 +535,36 @@ async function boot() {
   await loadBundledBenefits();
   if (uiStarted && currentTab === 'home') renderView();
 
+  // v1.2.36: iOS Safari·PWA 에서도 새 버전이 확실히 반영되게 — sw.js 를 캐시하지 않고(updateViaCache:'none') 열 때마다·화면으로 돌아올 때마다 update() 를 부른다.
+  //  · 새 SW 가 설치되면 SKIP_WAITING → controllerchange → (이전 컨트롤러가 있던 경우에만) 한 번 새로고침
+  //  · 첫 설치 때는 controllerchange 가 와도 새로고침하지 않는다(이중 로딩 방지)
   if ('serviceWorker' in navigator) {
-    try { navigator.serviceWorker.register('./sw.js'); } catch (e) { console.warn('SW register failed', e); }
+    try {
+      const hadController = !!navigator.serviceWorker.controller;
+      let swReloaded = false;
+      try {
+        navigator.serviceWorker.addEventListener('controllerchange', () => {
+          if (!hadController || swReloaded) return;
+          swReloaded = true;
+          try { window.location.reload(); } catch (e) {}
+        });
+      } catch (e) {}
+      navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then((reg) => {
+        const checkUpdate = () => { try { reg.update().catch(() => {}); } catch (e) {} };
+        checkUpdate();
+        try {
+          reg.addEventListener('updatefound', () => {
+            const nw = reg.installing;
+            if (!nw) return;
+            nw.addEventListener('statechange', () => {
+              if (nw.state === 'installed' && navigator.serviceWorker.controller) { try { nw.postMessage({ type: 'SKIP_WAITING' }); } catch (e) {} }
+            });
+          });
+        } catch (e) {}
+        document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkUpdate(); });
+        window.addEventListener('focus', checkUpdate);
+      }).catch(() => {});
+    } catch (e) { console.warn('SW register failed', e); }
   }
   // 앱을 열 때마다 예약 알림을 최신 데이터로 다시 맞춘다(Android 네이티브 · 권한 있을 때만).
   setTimeout(() => { try { syncReminders(store.state); } catch (e) {} }, 1200);

@@ -1,7 +1,7 @@
 // 보조 서랍(집 관리 수첩·경조사·혜택·계절·만기·합의 보드·진료 메모·목표) · 설정 · 혜택 매칭 · 경제지표 · PIN
 import {
   esc, fmtWon, fmtMan, todayKST, currentMonthKST, prettyDate, ddayInfo, ddayChip, uid, textOrNull, numOrNull,
-  sha256Hex, downloadText, readFileText, processImageSquare, processImageCover, isLikelyImageFile, photoErrorMessage, dateInputHTML, APP_VERSION, memberName, memberInitial,
+  sha256Hex, downloadText, readFileText, processImageSquare, processImageCover, isLikelyImageFile, photoErrorMessage, dateInputHTML, APP_VERSION, memberName, memberInitial, fmtKoDate,
   CAL_THEME_META, normalizeCalTheme,
 } from './util.js';
 import { computeAllocation, getFixedSummary, applyAllocation, getMacro, getLatestMacro, hasManualMacro, regimeOf, REGIME_LABEL, STAGE_LABEL, WORK_LABEL, HOUSING_LABEL } from './engine.js';
@@ -324,7 +324,7 @@ export async function openBenefitsSheet(state, ctx) {
     const html = `<div class="stack">
       ${pairTabsHTML('benefits')}
       <div class="row between wrap">
-        <div><span class="badge tone-accent">자료 기준일: ${esc(data.updated_at || '미확인')}</span> ${st.settings.benefits_override ? '<span class="badge tone-ok">최신 자료</span>' : '<span class="badge tone-muted">기본 자료</span>'}</div>
+        <div><span class="badge tone-accent">자료 기준일: ${esc(fmtKoDate(data.updated_at) || data.updated_at || '미확인')}</span> ${st.settings.benefits_override ? '<span class="badge tone-ok">최신 자료</span>' : '<span class="badge tone-muted">기본 자료</span>'}</div>
         <div class="row" style="gap:6px">
           <button class="btn ghost sq" type="button" data-bn="guide">❓ 조회하는 법</button>
           <button class="btn soft sq" type="button" data-bn="load-json">최신 자료 불러오기</button>
@@ -423,7 +423,7 @@ export async function openBenefitsSheet(state, ctx) {
             st.state.settings.benefits_override = json;
             st.save('benefits-json');
             if (sheet.isConnected) paint(sheet);
-            toast(`최신 자료 적용 · 기준일 ${json.updated_at || '미확인'}`);
+            toast(`최신 자료 적용 · 기준일 ${esc(fmtKoDate(json.updated_at) || json.updated_at || '미확인')}`);
           } catch (err) { toast('JSON을 읽지 못했어요: ' + (err.message || '')); }
           return;
         }
@@ -512,7 +512,7 @@ function openBenefitDetailSheet(r, bracket) {
       <ul style="margin:6px 0 0;padding-left:20px;font-size:14px;line-height:1.7">${(it.required_docs || []).map(s => `<li>${esc(s)}</li>`).join('')}</ul>
     </div>
     <a class="btn primary block big" href="${esc(it.official_url)}" target="_blank" rel="noopener noreferrer">공식 신청·안내 페이지 열기 ↗</a>
-    <div class="tiny muted">${esc(it.note || '')} · 정책 데이터 기준일 ${esc(it.updated_at || '미확인')}</div>
+    <div class="tiny muted">${esc(it.note || '')} · 정책 데이터 기준일 ${esc(fmtKoDate(it.updated_at) || it.updated_at || '미확인')}</div>
   </div>`;
   openSheet({ title: it.title, html, wide: true });
 }
@@ -578,7 +578,7 @@ function openGiftsSheet() {
     const totals = {};
     for (const g of list) { const t = totals[g.person] = totals[g.person] || { received: 0, given: 0 }; t[g.direction] += Number(g.amount || 0); }
     return `<div class="card tight"><div class="small bold">인물별 합계</div>${Object.entries(totals).map(([p, t]) => `<div class="row between small" style="padding:3px 0"><span>${esc(p)}</span><span class="num">받음 ${esc(fmtWon(t.received))} · 줌 ${esc(fmtWon(t.given))}</span></div>`).join('')}</div>` +
-      list.map(g => `<div class="card tight"><div class="row between"><span class="bold small">${esc(g.person)} · ${g.direction === 'received' ? '받음' : '줌'} ${g.occasion ? '· ' + esc(g.occasion) : ''}</span><button type="button" class="btn danger icon" data-sl-del="${esc(g.id)}" aria-label="삭제" title="삭제">🗑️</button></div><div class="tiny muted mt4">${esc(g.given_on || '날짜 미입력')}${g.kind ? ' · ' + esc(g.kind) : ''}${g.amount != null ? ' · ' + esc(fmtWon(g.amount)) : ''}${g.memo ? ' · ' + esc(g.memo) : ''}</div></div>`).join('');
+      list.map(g => `<div class="card tight"><div class="row between"><span class="bold small">${esc(g.person)} · ${g.direction === 'received' ? '받음' : '줌'} ${g.occasion ? '· ' + esc(g.occasion) : ''}</span><button type="button" class="btn danger icon" data-sl-del="${esc(g.id)}" aria-label="삭제" title="삭제">🗑️</button></div><div class="tiny muted mt4"><span class="nw">${esc(fmtKoDate(g.given_on) || '날짜 미입력')}</span>${g.kind ? ' · ' + esc(g.kind) : ''}${g.amount != null ? ' · ' + esc(fmtWon(g.amount)) : ''}${g.memo ? ' · ' + esc(g.memo) : ''}</div></div>`).join('');
   };
   const form = `<div class="form-grid">
     <div class="field"><label for="gf-person">인물</label><input class="input" id="gf-person" placeholder="예: 친구 이름"></div>
@@ -615,7 +615,7 @@ function openRemindersSheet(kindFilter) {
     return list.map(r => `<div class="card tight"><div class="row" style="gap:8px">
       <button type="button" class="check-circle${r.done ? ' done' : ''}" data-sl-toggle="${esc(r.id)}" aria-label="완료">${r.done ? '✓' : ''}</button>
       <div class="grow"><div class="bold small" ${r.done ? 'style="text-decoration:line-through;color:var(--muted)"' : ''}>${esc(r.title)}</div>
-        <div class="tiny muted">${r.due_date ? esc(r.due_date) + ' ' + (ddayInfo(r.due_date) ? `<span class="dday tone-${ddayInfo(r.due_date).tone}">${esc(ddayInfo(r.due_date).label)}</span>` : '') : ''}${r.repeat_rule ? ' · ' + esc(r.repeat_rule) : ''}${r.memo ? ' · ' + esc(r.memo) : ''}</div>
+        <div class="tiny muted">${r.due_date ? `<span class="nw">${esc(fmtKoDate(r.due_date))}</span> ` + (ddayInfo(r.due_date) ? `<span class="dday tone-${ddayInfo(r.due_date).tone}">${esc(ddayInfo(r.due_date).label)}</span>` : '') : ''}${r.repeat_rule ? ' · ' + esc(r.repeat_rule) : ''}${r.memo ? ' · ' + esc(r.memo) : ''}</div>
         ${r.link ? `<a class="tiny" href="${esc(r.link)}" target="_blank" rel="noopener noreferrer">공식 확인 링크 ↗</a>` : ''}</div>
       <button type="button" class="btn danger icon" data-sl-del="${esc(r.id)}" aria-label="삭제" title="삭제">🗑️</button>
     </div></div>`).join('');
@@ -691,7 +691,7 @@ function openGoalsSheet() {
     return list.map(g => {
       const pct = g.target_amount > 0 ? Math.min(100, Math.round((g.saved_amount || 0) / g.target_amount * 100)) : 0;
       return `<div class="card tight"><div class="row between"><span class="bold small">${esc(g.name)}</span><button type="button" class="btn danger icon" data-sl-del="${esc(g.id)}" aria-label="삭제" title="삭제">🗑️</button></div>
-        <div class="tiny muted mt4">${esc(fmtWon(g.saved_amount || 0))} / ${esc(fmtWon(g.target_amount))}${g.due_date ? ' · ' + esc(g.due_date) + ' ' + ddayChip(g.due_date) : ''}</div>
+        <div class="tiny muted mt4">${esc(fmtWon(g.saved_amount || 0))} / ${esc(fmtWon(g.target_amount))}${g.due_date ? ` · <span class="nw">${esc(fmtKoDate(g.due_date))}</span> ${ddayChip(g.due_date)}` : ''}</div>
         <div class="progress mt4"><i style="width:${pct}%"></i></div></div>`;
     }).join('');
   };
@@ -931,7 +931,7 @@ export function calThemeCardHTML(state) {
   const meta = CAL_THEME_META.find(x => x.id === cur) || CAL_THEME_META[0];
   return `<div class="card set-card set-cal-theme-card" id="set-cal-theme-card">
     <div class="set-title">달력 테마</div>
-    <div class="tiny muted">달력 탭의 종이·격자·숫자 분위기를 바꿔요 · 두 분 폰 같은 테마(동기화)</div>
+    <div class="tiny muted">종이·격자·숫자 분위기 — 이 기기에만 적용돼요</div>
     <div class="cth-row" role="group" aria-label="달력 테마 5종">
       ${CAL_THEME_META.map(t => { const p = prev[t.id]; return `<button type="button" class="cth-card${cur === t.id ? ' active' : ''}" data-set-cal-theme="${t.id}" data-cal-theme="${t.id}" aria-pressed="${cur === t.id ? 'true' : 'false'}">
         <span class="cth-name">${esc(t.name)}</span>

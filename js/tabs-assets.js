@@ -1,7 +1,7 @@
 // ③ 월급 · 자산 · 구독 — 급여 입력 · 2층 월급 나누기 추천/원탭 적용 · 고정·구독 레이더 · 타임라인
 import {
   esc, fmtWon, fmtMan, fmtSignedMan, balanceLabel, todayKST, currentMonthKST, prettyDate, ddayInfo, ddayChip, monthOf,
-  uid, numOrNull, textOrNull, addMonths, fmtPct, memberName, ownerName, dateInputHTML,
+  uid, numOrNull, textOrNull, addMonths, fmtPct, memberName, ownerName, dateInputHTML, fmtKoDate, fmtKoMonth,
 } from './util.js';
 import {
   computeAllocation, applyAllocation, getActivePlan, getFixedSummary, getSubscriptions, subscriptionTotals,
@@ -12,6 +12,7 @@ import {
 import { openSheet, closeSheet, toast, confirmSheet } from './ui.js';
 import { openBenefitsSheet } from './views-extra.js';
 import { iconSvg } from './icons.js';
+import { openSpendChartSheet } from './spend-chart.js';
 
 let subsFilter = 'all';
 let fixedOpen = false;
@@ -229,6 +230,7 @@ function renderMonthSeg(state) {
         </div>
         <div class="card soft tight mt8">${diagRows}</div>`}
         ` : '<div class="small muted mt4">급여를 입력하면 이번 달 예산을 계산해 드려요.</div>'}
+        <button class="btn soft block sc-open-btn mt10" type="button" data-act="open-spend-chart" data-month="${month}"><span class="sc-open-ico" aria-hidden="true">${iconSvg('chart', 18)}</span> 카테고리별 지출 다이어그램</button>
       </div>
     </div>
     <div class="stack">
@@ -307,7 +309,7 @@ function renderFixedSeg(state) {
       <div class="item-head"><div class="grow"><div class="item-title">${esc(KIND_ICON[r.kind] || '•')} ${esc(r.name)}</div>
         <div class="item-sub">${esc(r.institution || '은행·회사 미확인')} · ${esc(KIND_LABEL[r.kind] || r.kind)} · ${esc(ownerName(state, r.owner))}${r.budget_treatment === 'living' ? ' · 생활비 내 포함' : ''}</div></div>
         <div class="right">${amt}<div><span class="badge tone-${STATUS_TONE[r.status] || 'muted'}">${STATUS_LABEL[r.status] || r.status}</span></div></div></div>
-      <div class="item-line">${r.pay_day ? `매월 ${r.pay_day}일` : '이체일 <span class="chip-unknown">미확인</span>'}${r.date_kind && r.due_date ? ` · ${r.date_kind === 'maturity' ? '만기' : '갱신'} ${esc(r.due_date)} ${ddayChip(r.due_date)}` : (r.date_kind ? ` · ${r.date_kind === 'maturity' ? '만기' : '갱신'} <span class="chip-unknown">미확인</span>` : '')}${r.is_flexible === true ? ' · 자유적립식' : r.is_flexible === null || r.is_flexible === undefined ? ' · <span class="chip-unknown">자유적립식 확인 필요</span>' : ''}</div>
+      <div class="item-line">${r.pay_day ? `매월 ${r.pay_day}일` : '이체일 <span class="chip-unknown">미확인</span>'}${r.date_kind && r.due_date ? ` · ${r.date_kind === 'maturity' ? '만기' : '갱신'} <span class="nw">${esc(fmtKoDate(r.due_date))}</span> ${ddayChip(r.due_date)}` : (r.date_kind ? ` · ${r.date_kind === 'maturity' ? '만기' : '갱신'} <span class="chip-unknown">미확인</span>` : '')}${r.is_flexible === true ? ' · 자유적립식' : r.is_flexible === null || r.is_flexible === undefined ? ' · <span class="chip-unknown">자유적립식 확인 필요</span>' : ''}</div>
       ${r.memo ? `<div class="item-line">${esc(r.memo)}</div>` : ''}
       <div class="item-line" style="display:flex;justify-content:space-between;align-items:center;gap:6px">${miss.length ? `<span class="chip-unknown">빈 정보 ${miss.length}개 · 채우기</span>` : '<span></span>'}<span class="entry-edit-cue">수정 ›</span></div>
     </button>`;
@@ -357,7 +359,7 @@ function renderTimelineSeg(state) {
   const line = (x) => `<button type="button" class="entry-row" style="width:100%;border-left:0;border-right:0;border-top:0;background:transparent;text-align:left" data-act="edit-item" data-id="${esc(x.r.id)}">
     <span class="summary-ico">${KIND_ICON[x.r.kind] || '•'}</span>
     <div class="entry-main"><div class="entry-title">${esc(x.r.name)}</div><div class="entry-sub">${esc(x.label)} · ${esc(x.r.institution || '은행·회사 미확인')} · ${esc(ownerName(state, x.r.owner))}</div></div>
-    <div class="right"><div class="entry-amt">${x.r.amount != null ? esc(fmtWon(monthlyAmount(x.r))) : '<span class="chip-unknown">미확인</span>'}</div><div class="tiny muted">${esc(x.date)} ${ddayChip(x.date)}</div></div>
+    <div class="right"><div class="entry-amt">${x.r.amount != null ? esc(fmtWon(monthlyAmount(x.r))) : '<span class="chip-unknown">미확인</span>'}</div><div class="tiny muted"><span class="nw">${esc(fmtKoDate(x.date))}</span> ${ddayChip(x.date)}</div></div>
   </button>`;
   return `<div class="stack">
     <div class="chip-row">
@@ -365,10 +367,10 @@ function renderTimelineSeg(state) {
       <button type="button" class="chip${timelineFilter === 'd30' ? ' active' : ''}" data-act="timeline-filter" data-filter="d30">D-30 이내</button>
       <button type="button" class="chip${timelineFilter === 'year' ? ' active' : ''}" data-act="timeline-filter" data-filter="year">올해 안</button>
     </div>
-    ${Object.keys(byMonth).sort().map(m => `<div><div class="timeline-month">${esc(m.replace('-', '년 '))}월</div><div class="card tight" style="padding-top:0;padding-bottom:0">${byMonth[m].map(line).join('')}</div></div>`).join('')}
+    ${Object.keys(byMonth).sort().map(m => `<div><div class="timeline-month">${esc(fmtKoMonth(m))}</div><div class="card tight" style="padding-top:0;padding-bottom:0">${byMonth[m].map(line).join('')}</div></div>`).join('')}
     ${undated.length ? `<div><div class="timeline-month">날짜를 아직 안 넣었어요</div><div class="card tight" style="padding-top:0;padding-bottom:0">${undated.map(x => `<button type="button" class="entry-row" style="width:100%;border-left:0;border-right:0;border-top:0;background:transparent;text-align:left" data-act="edit-item" data-id="${esc(x.r.id)}"><span class="summary-ico">${KIND_ICON[x.r.kind] || '•'}</span><div class="entry-main"><div class="entry-title">${esc(x.r.name)}</div><div class="entry-sub">${esc(x.r.institution || '은행·회사 미확인')} · ${esc(ownerName(state, x.r.owner))}</div></div><span class="chip-unknown">${x.r.date_kind === 'renewal' ? '갱신일 미입력' : '만기일 미입력'}</span></button>`).join('')}</div></div>` : ''}
     ${!shown.length && !undated.length ? '<div class="empty">이 구간에 만기·갱신 예정 항목이 없어요</div>' : ''}
-    ${canceled.length ? `<div><button type="button" class="btn ghost block" data-act="timeline-canceled">해지됨 ${canceled.length}건 ${timelineCanceledOpen ? '접기' : '펼치기'}</button>${timelineCanceledOpen ? `<div class="card tight">${canceled.map(x => `<div class="entry-row"><div class="entry-main"><div class="entry-title">${esc(x.r.name)}</div><div class="entry-sub">${esc(x.label)} · ${esc(ownerName(state, x.r.owner))}${x.date ? ' · ' + esc(x.date) : ''}</div></div><span class="badge tone-muted">해지 완료</span></div>`).join('')}</div>` : ''}</div>` : ''}
+    ${canceled.length ? `<div><button type="button" class="btn ghost block" data-act="timeline-canceled">해지됨 ${canceled.length}건 ${timelineCanceledOpen ? '접기' : '펼치기'}</button>${timelineCanceledOpen ? `<div class="card tight">${canceled.map(x => `<div class="entry-row"><div class="entry-main"><div class="entry-title">${esc(x.r.name)}</div><div class="entry-sub">${esc(x.label)} · ${esc(ownerName(state, x.r.owner))}${x.date ? ` · <span class="nw">${esc(fmtKoDate(x.date))}</span>` : ''}</div></div><span class="badge tone-muted">해지 완료</span></div>`).join('')}</div>` : ''}</div>` : ''}
   </div>`;
 }
 
@@ -690,6 +692,7 @@ export const actions = {
   'timeline-canceled': () => { timelineCanceledOpen = !timelineCanceledOpen; rerender(); },
   'open-benefits': (ds, el, e, ctx) => openBenefitsSheet(store().state, ctx),
   'open-macro': (ds, el, e, ctx) => { import('./views-extra.js').then(m => m.openMacroSheet(ctx)); },
+  'open-spend-chart': (ds) => openSpendChartSheet({ month: ds.month || undefined, seg: 'expense' }),
 };
 
 // ── 📈 주식·투자 기록 — 접힘 카드 · 계좌·보유종목 · 누적 기록 · SVG 변화 · AI 투자 검토용 질문 복사 ──
@@ -714,9 +717,9 @@ function stockPnlColor(pnl) { return Number(pnl) >= 0 ? 'var(--ok-text)' : 'var(
 export function renderStockCard(state) {
   const snaps = stockSnaps(state);
   const latest = snaps.length ? snaps[snaps.length - 1] : null;
-  const sumLine = latest ? `총 평가 ${fmtWon(latest.total_value)} · 수익률 ${latest.return_pct != null ? (latest.return_pct >= 0 ? '+' : '') + latest.return_pct + '%' : '—'} · 최근 ${latest.date}` : '기록 없음 · 잔고 캡처 또는 직접 입력으로 시작';
+  const sumLine = latest ? `총 평가 ${fmtWon(latest.total_value)} · 수익률 ${latest.return_pct != null ? (latest.return_pct >= 0 ? '+' : '') + latest.return_pct + '%' : '—'} · 최근 ${fmtKoDate(latest.date)}` : '기록 없음 · 잔고 캡처 또는 직접 입력으로 시작';
   const histRows = snaps.slice().reverse().map(s => `<div class="row between" style="padding:5px 0;font-size:12px;border-bottom:1px solid var(--line);gap:6px">
-      <span class="grow"><b>${esc(s.date)}</b>${s.account_type ? ` · ${esc(s.account_type)}` : ''} <span class="tiny muted">예수금 ${s.cash != null ? esc(fmtWon(s.cash)) : '—'}</span></span>
+      <span class="grow"><b class="nw">${esc(fmtKoDate(s.date))}</b>${s.account_type ? ` · ${esc(s.account_type)}` : ''} <span class="tiny muted">예수금 ${s.cash != null ? esc(fmtWon(s.cash)) : '—'}</span></span>
       <span class="num bold">${esc(fmtWon(s.total_value))} ${s.return_pct != null ? `<span style="color:${s.return_pct >= 0 ? 'var(--ok-text)' : 'var(--danger-text)'}">${s.return_pct >= 0 ? '+' : ''}${s.return_pct}%</span>` : ''}</span>
       <button type="button" class="btn icon ghost" data-act="stock-edit" data-id="${esc(s.id)}" aria-label="수정">✏️</button>
       <button type="button" class="btn danger icon" data-act="stock-del" data-id="${esc(s.id)}" aria-label="삭제" title="삭제">🗑️</button>
@@ -749,7 +752,7 @@ export function renderStockCard(state) {
   return `<details class="card tight" id="stock-card">
     <summary class="bold small" style="cursor:pointer;min-height:44px;display:flex;align-items:center;gap:6px;flex-wrap:wrap"><span>📈 투자·주식 현황${brok}</span><span class="badge tone-muted" style="white-space:normal">${esc(sumLine)}</span></summary>
     <div class="mt4">
-      ${latest ? `<div class="kv-row"><div class="kv-k">최근 기록<small>${esc(latest.date)}${latest.account_type ? ' · ' + esc(latest.account_type) : ''}</small></div><div class="kv-v">${esc(fmtWon(latest.total_value))}</div></div>
+      ${latest ? `<div class="kv-row"><div class="kv-k">최근 기록<small>${esc(fmtKoDate(latest.date))}${latest.account_type ? ' · ' + esc(latest.account_type) : ''}</small></div><div class="kv-v">${esc(fmtWon(latest.total_value))}</div></div>
       <div class="kv-row"><div class="kv-k">예수금</div><div class="kv-v">${latest.cash != null ? esc(fmtWon(latest.cash)) : '—'}</div></div>
       <div class="kv-row"><div class="kv-k">매입·평가손익</div><div class="kv-v">${latest.principal != null ? esc(fmtWon(latest.principal)) : '—'} · <span style="color:${stockPnlColor(latest.pnl)}">${latest.pnl != null ? esc((latest.pnl >= 0 ? '+' : '−') + fmtWon(Math.abs(latest.pnl))) : '—'}${latest.return_pct != null ? ` (${latest.return_pct >= 0 ? '+' : ''}${latest.return_pct}%)` : ''}</span></div></div>
       ${acctRows ? `<div class="mt8"><div class="row between acct-head"><span class="tiny muted">계좌 ${accts.length}</span><span class="row" style="gap:2px"><span class="tiny muted" data-acct-state>${acctMasked ? '가림' : '전체 표시'}</span><button type="button" class="btn icon ghost acct-eye" data-act="stock-toggle-mask" data-masked="${acctMasked ? '1' : '0'}" aria-label="${acctMasked ? '계좌번호 보기' : '계좌번호 가리기'}" title="${acctMasked ? '계좌번호 보기' : '계좌번호 가리기'}" aria-pressed="${acctMasked ? 'true' : 'false'}">${iconSvg(acctMasked ? 'eye-off' : 'eye', 16)}</button></span></div>${acctRows}</div>` : ''}

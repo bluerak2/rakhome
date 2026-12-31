@@ -7,7 +7,7 @@
 //  · v1.2.31: 「목록 | 달력 | 분석」 3탭 — 분석(별점 분포 · 플랫폼/연도·재관람 분포 · 선호 태그 워드클라우드 · 취향 기반 추천 5개) · 목록 정렬(최근 수정/기록/입력순 · 별점 · 제목 · 장르) · 목록 상태 필터 제거 · 게임·책·드라마 시작일~종료일 연한 색 연결 바(종료일 없으면 시작일 '시작' 표시)
 import {
   esc, uid, todayKST, nowKST, textOrNull, memberName, dateInputHTML, timeInputHTML, currentMonthKST,
-  isLikelyImageFile, processRecordPhoto, photoErrorMessage, photoErrorShort,
+  isLikelyImageFile, processRecordPhoto, photoErrorMessage, photoErrorShort, fmtKoDate, fmtKoDateNB,
 } from './util.js';
 import { openSheet, closeSheet, toast, confirmSheet, resetSheetHistory } from './ui.js';
 import { putAsset, getAsset, resolveAsset, deleteAssetBlob, tryUploadAsset, tryRemoveUploadedAsset, markAssetsDeleted } from './media-store.js';
@@ -34,6 +34,61 @@ export function recTagChoices(kind) { return REC_TAGS.map(t => recTagLabel(kind,
 // 같은 카테고리의 태그 목록을 정리(중복 제거 · 비게임은 '액션/RPG' → '액션')
 export function recTagListForKind(kind, tags) { return [...new Set((Array.isArray(tags) ? tags : []).map(t => recTagLabel(kind, t)).filter(Boolean))]; }
 export const REC_SHOT_MAX = 6;
+// v1.2.36 — 일기·육아일기 사진 장수별(1~6장) 콜라주 레이아웃.
+//  · 장수마다 3가지 안팎(균등 그리드 · 비대칭 매거진 · 상하/좌우 분할) · 아이콘 썸네일 칩(rects: 0~100 정사각 좌표)으로 고른다.
+//  · 저장 키는 일기 항목의 shots_layout(선택한 레이아웃 id). 값이 없거나 장수가 바뀌면 그 장수의 기본(auto=첫 번째) 레이아웃으로 보여 준다.
+export const SHOT_LAYOUTS = {
+  1: [
+    { id: 'one', label: '한 장', rects: [[0, 10, 100, 80]] },
+  ],
+  2: [
+    { id: 'side', label: '나란히', rects: [[0, 10, 47, 80], [53, 10, 47, 80]] },
+    { id: 'stack', label: '위아래', rects: [[0, 4, 100, 43], [0, 53, 100, 43]] },
+    { id: 'feature2', label: '비대칭', rects: [[0, 4, 62, 92], [67, 4, 33, 42]] },
+  ],
+  3: [
+    { id: 'bigleft3', label: '좌 크게', rects: [[0, 4, 60, 92], [64, 4, 36, 43], [64, 53, 36, 43]] },
+    { id: 'trio', label: '세로 3장', rects: [[0, 10, 30, 80], [35, 10, 30, 80], [70, 10, 30, 80]] },
+    { id: 'bigtop3', label: '위 크게', rects: [[0, 4, 100, 46], [0, 54, 47, 42], [53, 54, 47, 42]] },
+  ],
+  4: [
+    { id: 'grid4', label: '2×2', rects: [[0, 4, 47, 43], [53, 4, 47, 43], [0, 53, 47, 43], [53, 53, 47, 43]] },
+    { id: 'feature4', label: '좌 크게', rects: [[0, 4, 52, 92], [57, 4, 43, 27], [57, 36.5, 43, 27], [57, 69, 43, 27]] },
+    { id: 'bigtop4', label: '위 크게', rects: [[0, 4, 100, 40], [0, 50, 30, 46], [35, 50, 30, 46], [70, 50, 30, 46]] },
+  ],
+  5: [
+    { id: 'mosaic5', label: '매거진', rects: [[0, 4, 47, 92], [53, 4, 22, 43], [78, 4, 22, 43], [53, 53, 22, 43], [78, 53, 22, 43]] },
+    { id: 'five23', label: '2 + 3', rects: [[0, 4, 47, 43], [53, 4, 47, 43], [0, 53, 30, 43], [35, 53, 30, 43], [70, 53, 30, 43]] },
+    { id: 'bigtop5', label: '위 크게', rects: [[0, 4, 100, 38], [0, 48, 22, 48], [26, 48, 22, 48], [52, 48, 22, 48], [78, 48, 22, 48]] },
+  ],
+  6: [
+    { id: 'grid6', label: '3 × 2', rects: [[0, 4, 30, 43], [35, 4, 30, 43], [70, 4, 30, 43], [0, 53, 30, 43], [35, 53, 30, 43], [70, 53, 30, 43]] },
+    { id: 'grid6v', label: '2 × 3', rects: [[0, 4, 47, 27], [53, 4, 47, 27], [0, 36.5, 47, 27], [53, 36.5, 47, 27], [0, 69, 47, 27], [53, 69, 47, 27]] },
+    { id: 'feature6', label: '매거진', rects: [[0, 4, 46, 92], [52, 4, 48, 27], [52, 36.5, 23, 27], [77, 36.5, 23, 27], [52, 69, 23, 27], [77, 69, 23, 27]] },
+  ],
+};
+export function shotLayoutList(n) { return SHOT_LAYOUTS[n] || []; }
+// 고른 id 가 그 장수의 레이아웃이면 그대로, 아니면(null·auto·다른 장수값) 기본(auto=첫 번째) 레이아웃을 돌려준다.
+export function resolveShotLayout(n, id) {
+  const list = SHOT_LAYOUTS[n] || [];
+  if (!list.length) return null;
+  const hit = list.find(l => l.id === id);
+  return hit || list[0];
+}
+// v1.2.36 — 일기·육아일기 사진 업로드 화질 기준: 소용량(≤1.5MB · 2560px 이하)은 재압축 없이 원본 보존, 고용량(>6MB)은 긴 변 2048px·품질 0.90, 그 밖은 긴 변 2560px·품질 0.92
+export const DIARY_PHOTO_SMALL_BYTES = 1.5 * 1024 * 1024;
+export function diaryPhotoOpts(file) {
+  const sz = Number(file && file.size) || 0;
+  const huge = sz > 6 * 1024 * 1024;
+  return { maxDim: huge ? 2048 : 2560, quality: huge ? 0.90 : 0.92, thumbDim: 240, thumbQuality: 0.62, preserveSmallBytes: DIARY_PHOTO_SMALL_BYTES };
+}
+export function shotsLayoutHTML(n, selectedId, opts = {}) {
+  const list = SHOT_LAYOUTS[n] || [];
+  if (!list.length) return '';
+  const cur = resolveShotLayout(n, selectedId);
+  const chips = list.map(l => `<button type="button" class="dl-chip${cur && cur.id === l.id ? ' active' : ''}" data-rec-dlayout="${esc(l.id)}" aria-pressed="${cur && cur.id === l.id ? 'true' : 'false'}" aria-label="${esc(l.label)} 레이아웃"><svg class="dl-ico" viewBox="0 0 100 100" aria-hidden="true">${l.rects.map(r => `<rect x="${r[0]}" y="${r[1]}" width="${r[2]}" height="${r[3]}" rx="6"/>`).join('')}</svg><span class="dl-lbl">${esc(l.label)}</span></button>`).join('');
+  return `<div class="dl-wrap" role="group" aria-label="사진 레이아웃">${opts.hint === false ? '' : '<div class="dl-title">사진 레이아웃</div>'}<div class="dl-chips">${chips}</div></div>`;
+}
 export const REC_KIND_TONE = { game: '#8A6A2E', book: '#56705A', drama: '#7A3B45', anime: '#2E5F8A', movie: '#8A4B3A', show: '#6A4C8A' }; // v1.2.27 문화 달력 리본 기본색 — v1.2.31부터 리본은 카테고리별 연한 파스텔(색은 styles.css `.rec-cal-rib.rec-k-*`)
 export const REC_CAL_WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
 // v1.2.31 — 목록 정렬 기준(localStorage 저장 · 기기 로컬) · 분석 추천
@@ -54,7 +109,8 @@ const PERIOD_KINDS = new Set(['game', 'drama', 'anime', 'book']); // 기간형(�
 
 function store() { return window.__rakhome.store; }
 function fmtRating(r) { return Number(r).toFixed(1); }
-function dotDate(s) { return /^\d{4}-\d{2}-\d{2}/.test(String(s || '')) ? String(s).slice(0, 10).replace(/-/g, '.') : ''; }
+// v1.2.36 전역 날짜 표기 통일 — 기록장의 날짜도 `2026. 12. 31.(목)` (저장 ISO 는 그대로)
+function dotDate(s) { return /^\d{4}-\d{2}-\d{2}/.test(String(s || '')) ? fmtKoDateNB(String(s).slice(0, 10)) : ''; }
 export function recNormTitle(t) { return String(t || '').toLowerCase().replace(/[\s·・.\-_:'"!?()[\]{}]/g, ''); }
 export function recManualKey(kind, title, year) {
   const n = recNormTitle(title);
@@ -1336,7 +1392,7 @@ function babyDiaryDetailHTML(st) {
         <div class="tiny muted mt4 rec-paper-byline">${esc(dotDate(d.date) || '날짜 미입력')} · ${esc(authorName(st, d.author))}${d.visibility === 'private' ? ' · 🔒 나만 보기' : ''}</div>
         ${(d.tags || []).length ? `<div class="row wrap mt6 rec-baby-tags" style="gap:4px">${d.tags.map(t => `<span class="badge tone-muted">#${esc(t)}</span>`).join('')}</div>` : ''}
       </div>
-      ${photos.length ? `<div class="rec-shots rec-diary-photos rec-paper-photos">${photos.map((p, i) => `<button type="button" class="rec-shot" data-rec-bshot="${i}" aria-label="육아일기 사진 ${i + 1} 크게 보기"><img src="${esc(p.thumb || '')}" alt=""><span class="rec-shot-ico" aria-hidden="true">⤢</span></button>`).join('')}</div>` : ''}
+      ${photos.length ? `<div class="rec-shots rec-diary-photos rec-paper-photos rec-collage" data-shots-layout="${esc((resolveShotLayout(photos.length, d.shots_layout) || {}).id || '')}">${photos.map((p, i) => `<button type="button" class="rec-shot" data-rec-bshot="${i}" aria-label="육아일기 사진 ${i + 1} 크게 보기"><img src="${esc(p.thumb || '')}" alt=""><span class="rec-shot-ico" aria-hidden="true">⤢</span></button>`).join('')}</div>` : ''}
       ${d.body ? `<div class="rec-review-text rec-paper-body">${esc(d.body).replace(/\n/g, '<br>')}</div>` : '<div class="rec-paper-body rec-paper-empty">본문이 없어요</div>'}
       <div class="rec-book-pageno rec-paper-pageno" aria-hidden="true">— 1 —</div>
     </article>
@@ -1350,10 +1406,11 @@ function bookBabyDiaryHTML(d, st) {
       <button type="button" class="btn ghost sq rec-back" data-rec-bback>‹ 목록</button>
       <span class="tiny muted grow rec-crumb">기록장 › 육아 › 육아일기</span>
       <button type="button" class="btn soft sq" data-rec-bedit="${esc(d.id)}">수정</button>
+      <button type="button" class="btn primary sq rec-add-top" data-rec-add="1" aria-label="새 기록">+ 기록</button>
     </div>
     <div class="rec-book rec-book-diary" data-rec-book>
       <section class="rec-book-page rec-book-left rec-book-left-photos" aria-label="사진">
-        ${photos.length ? `<div class="rec-book-photos${photos.length === 1 ? ' one' : ''}">${photos.map((p, i) => `<button type="button" class="rec-shot rec-book-photo" data-rec-bshot="${i}" aria-label="육아일기 사진 ${i + 1} 크게 보기"><img src="${esc(p.thumb || '')}" alt=""><span class="rec-shot-ico" aria-hidden="true">⤢</span></button>`).join('')}</div>` : `<div class="rec-book-nophoto">사진 없이 남긴 육아일기예요</div>`}
+        ${photos.length ? `<div class="rec-book-photos${photos.length === 1 ? ' one' : ''} rec-collage" data-shots-layout="${esc((resolveShotLayout(photos.length, d.shots_layout) || {}).id || '')}">${photos.map((p, i) => `<button type="button" class="rec-shot rec-book-photo" data-rec-bshot="${i}" aria-label="육아일기 사진 ${i + 1} 크게 보기"><img src="${esc(p.thumb || '')}" alt=""><span class="rec-shot-ico" aria-hidden="true">⤢</span></button>`).join('')}</div>` : `<div class="rec-book-nophoto">사진 없이 남긴 육아일기예요</div>`}
       </section>
       <section class="rec-book-page rec-book-right" aria-label="육아일기 본문">
         <div class="rec-book-running">육아일기</div>
@@ -1485,7 +1542,7 @@ function calDayCellHTML(d, sel) {
   const thumb = p0 && p0.cover ? recCoverThumb(p0.cover) : '';
   const pAuthors = p0 && p0.authors ? [...p0.authors] : [];
   const cls = `rec-cal-day${d.inMonth ? '' : ' out'}${d.isToday ? ' today' : ''}${sel === d.date ? ' sel' : ''}${p0 ? ' has-poster' : ''}`;
-  return `<button type="button" class="${cls}" data-rec-cal-day="${d.date}"${d.inMonth ? '' : ' disabled aria-hidden="true"'} aria-label="${d.date}${d.posters.length ? ` · ${d.posters.length}편` : ''}"${sel === d.date ? ' aria-pressed="true"' : ''}>
+  return `<button type="button" class="${cls}" data-rec-cal-day="${d.date}"${d.inMonth ? '' : ' disabled aria-hidden="true"'} aria-label="${fmtKoDateNB(d.date)}${d.posters.length ? ` · ${d.posters.length}편` : ''}"${sel === d.date ? ' aria-pressed="true"' : ''}>
     <span class="rec-cal-num">${d.n}</span>
     ${p0 ? `<span class="rec-cal-poster${thumb ? '' : ' rec-cover-empty'}" data-rec-fb><span class="rec-cal-poster-ph rec-k-${esc(p0.kind || 'movie')}">${esc(recKindShort(p0))}</span>${thumb ? `<img src="${esc(thumb)}" alt="" ${recImgAttrs()}>` : ''}${d.posters.length > 1 ? `<span class="rec-cal-pn">+${d.posters.length - 1}</span>` : ''}${pAuthors.map(a => `<i class="rec-cal-pdot ${a === 'wife' ? 'wife' : 'me'}" aria-hidden="true"></i>`).join('')}</span>` : ''}
   </button>`;
@@ -1547,7 +1604,7 @@ function calendarHTML(st, pcMode) {
       <div class="row between"><span class="small bold">${cal.monthNum}월 ${s.done}편 완료${s.avg != null ? ` · 평균 ★ ${s.avg.toFixed(1)}` : ''}</span><span class="tiny muted">이번 달 요약</span></div>
       ${badges ? `<div class="rec-cal-badges">${badges}</div>` : ''}
     </div>
-    ${sel ? `<div class="rec-cal-daylist"><div class="tiny muted rec-cal-daylbl">${esc(dotDate(sel))} (${REC_CAL_WEEKDAYS[new Date(sel + 'T00:00:00Z').getUTCDay()]})</div>${dayCards || '<div class="empty">이 날의 기록이 없어요</div>'}<button type="button" class="btn ghost block rec-cal-addstart" data-rec-cal-add-start="${esc(sel)}">＋ ${esc(dotDate(sel))}에 시작한 게임·책·드라마 기록</button></div>` : ''}
+    ${sel ? `<div class="rec-cal-daylist"><div class="tiny muted rec-cal-daylbl">${esc(dotDate(sel))}</div>${dayCards || '<div class="empty">이 날의 기록이 없어요</div>'}<button type="button" class="btn ghost block rec-cal-addstart" data-rec-cal-add-start="${esc(sel)}">＋ ${esc(dotDate(sel))}에 시작한 게임·책·드라마 기록</button></div>` : ''}
     <div class="tiny muted rec-foot">기간 바는 게임·책·드라마·애니메이션 — 시작일~종료일을 연한 색으로 이어요 · 종료일이 없으면 시작일 하루만 ‘시작’ · 하루 포스터는 영화·공연·뮤지컬</div>
   </div>`;
 }
@@ -1616,7 +1673,7 @@ function recsHTML(recs) {
 }
 function analysisKindText(kind) { return kind === 'all' ? '전체' : (REC_KIND_LABEL[kind] || kind); }
 function newReleaseItemHTML(it, kind, isRecorded) {
-  const metaBits = [it.date ? it.date.replace(/-/g, '.') : '', it.y ? String(it.y) : '', it.by].filter(Boolean).join(' · ');
+  const metaBits = [it.date ? fmtKoDate(it.date, false) : '', it.y ? String(it.y) : '', it.by].filter(Boolean).join(' · ');
   const tags = recDedupeTags(recTagListForKind(kind, it.tags || [])).slice(0, 4);
   const has = typeof isRecorded === 'function' ? isRecorded(it) : !!isRecorded;
   const btn = has ? '<button type="button" class="btn soft rec-rec-wish is-added" disabled>✓ 기록장에 있음</button>'
@@ -1634,7 +1691,7 @@ function newReleasesHTML(st) {
   const kinds = ui.kind === 'all' ? REC_NEW_RELEASE_KINDS : (REC_NEW_RELEASE_KINDS.includes(ui.kind) ? [ui.kind] : []);
   if (!kinds.length) return '';
   const nr = newReleases;
-  const head = `<div class="rec-an-recs-head"><h2 class="rec-an-title">이번 주 신작</h2><span class="tiny muted">${nr && nr.updated_at ? esc(nr.updated_at.replace(/-/g, '.')) + ' 기준 · ' : ''}영화 · 게임 · 책 — 새로 나온 작품</span></div>`;
+  const head = `<div class="rec-an-recs-head"><h2 class="rec-an-title">이번 주 신작</h2><span class="tiny muted">${nr && nr.updated_at ? esc(fmtKoDate(String(nr.updated_at).slice(0, 10), false)) + ' 기준 · ' : ''}영화 · 게임 · 책 — 새로 나온 작품</span></div>`;
   if (!nr) return `<section class="rec-an-new" data-rec-new-releases aria-label="이번 주 신작">${head}<div class="card rec-an-card"><div class="empty">${newReleasesFailed ? '신작 소식을 불러오지 못했어요' : '이번 주 신작을 불러오는 중…'}</div></div></section>`;
   const all = readEntries(st);
   const blocks = kinds.filter(k => nr.items[k] && nr.items[k].length).map(k => {
@@ -1780,7 +1837,7 @@ function diaryDetailHTML(st) {
         <h1 class="rec-diary-title rec-paper-title">${esc(d.title || '제목 없는 일기')}</h1>
         <div class="tiny muted mt4 rec-paper-byline">${esc(dotDate(d.date) || '날짜 미입력')} · ${esc(authorName(st, d.author))}</div>
       </div>
-      ${photos.length ? `<div class="rec-shots rec-diary-photos rec-paper-photos">${photos.map((p, i) => `<button type="button" class="rec-shot" data-rec-dshot="${i}" aria-label="일기 사진 ${i + 1} 크게 보기"><img src="${esc(p.thumb || '')}" alt=""><span class="rec-shot-ico" aria-hidden="true">⤢</span></button>`).join('')}</div>` : ''}
+      ${photos.length ? `<div class="rec-shots rec-diary-photos rec-paper-photos rec-collage" data-shots-layout="${esc((resolveShotLayout(photos.length, d.shots_layout) || {}).id || '')}">${photos.map((p, i) => `<button type="button" class="rec-shot" data-rec-dshot="${i}" aria-label="일기 사진 ${i + 1} 크게 보기"><img src="${esc(p.thumb || '')}" alt=""><span class="rec-shot-ico" aria-hidden="true">⤢</span></button>`).join('')}</div>` : ''}
       ${d.body ? `<div class="rec-review-text rec-paper-body">${esc(d.body).replace(/\n/g, '<br>')}</div>` : '<div class="rec-paper-body rec-paper-empty">본문이 없어요</div>'}
       <div class="rec-book-pageno rec-paper-pageno" aria-hidden="true">— 1 —</div>
     </article>
@@ -1838,6 +1895,7 @@ function bookDetailHTML(g, st) {
       <span class="tiny muted grow rec-crumb">기록장 › ${esc(REC_KIND_LABEL[latest.kind] || '기록')}</span>
       <button type="button" class="btn ghost sq rec-pdf-btn" data-rec-pdf="${esc(latest.id)}" aria-label="PDF로 내보내기" title="PDF로 내보내기">PDF</button>
       <button type="button" class="btn soft sq" data-rec-edit="${esc(latest.id)}">수정</button>
+      <button type="button" class="btn primary sq rec-add-top" data-rec-add="1" aria-label="새 기록">+ 기록</button>
     </div>
     <div class="rec-book" data-rec-book>
       <section class="rec-book-page rec-book-left" aria-label="표지와 작품 정보">
@@ -1877,10 +1935,11 @@ function bookDiaryHTML(d, st) {
       <span class="tiny muted grow rec-crumb">기록장 › 일기</span>
       <button type="button" class="btn ghost sq rec-pdf-btn" data-rec-dpdf="${esc(d.id)}" aria-label="PDF로 내보내기" title="PDF로 내보내기">PDF</button>
       <button type="button" class="btn soft sq" data-rec-dedit="${esc(d.id)}">수정</button>
+      <button type="button" class="btn primary sq rec-add-top" data-rec-add="1" aria-label="새 기록">+ 기록</button>
     </div>
     <div class="rec-book rec-book-diary" data-rec-book>
       <section class="rec-book-page rec-book-left rec-book-left-photos" aria-label="사진">
-        ${photos.length ? `<div class="rec-book-photos${photos.length === 1 ? ' one' : ''}">${photos.map((p, i) => `<button type="button" class="rec-shot rec-book-photo" data-rec-dshot="${i}" aria-label="일기 사진 ${i + 1} 크게 보기"><img src="${esc(p.thumb || '')}" alt=""><span class="rec-shot-ico" aria-hidden="true">⤢</span></button>`).join('')}</div>` : `<div class="rec-book-nophoto">사진 없이 남긴 글이에요</div>`}
+        ${photos.length ? `<div class="rec-book-photos${photos.length === 1 ? ' one' : ''} rec-collage" data-shots-layout="${esc((resolveShotLayout(photos.length, d.shots_layout) || {}).id || '')}">${photos.map((p, i) => `<button type="button" class="rec-shot rec-book-photo" data-rec-dshot="${i}" aria-label="일기 사진 ${i + 1} 크게 보기"><img src="${esc(p.thumb || '')}" alt=""><span class="rec-shot-ico" aria-hidden="true">⤢</span></button>`).join('')}</div>` : `<div class="rec-book-nophoto">사진 없이 남긴 글이에요</div>`}
       </section>
       <section class="rec-book-page rec-book-right" aria-label="일기 본문">
         <div class="rec-book-running">일기</div>
@@ -2942,6 +3001,7 @@ export function openDiaryEditor(diary, opts = {}) {
   if (existing) { if (draft.visibility !== 'private') draft.visibility = 'shared'; }
   else if (draft.visibility !== 'shared') draft.visibility = defaultVis;
   let photosDraft = draft.photos.map(p => ({ asset: p.asset || null, thumb: p.thumb || '', w: p.w || null, h: p.h || null }));
+  let shotsLayout = draft.shots_layout || null; // v1.2.36: 장수별 콜라주 레이아웃 선택 키(없으면 기본 auto)
   let photoBusy = false;
 
   openSheet({
@@ -2959,8 +3019,10 @@ export function openDiaryEditor(diary, opts = {}) {
         <div class="field">
           <div class="rec-field-lbl">사진 <span class="tiny muted">(선택 · 최대 ${REC_SHOT_MAX}장 · HEIC 자동 변환)</span></div>
           <div id="rec-dshots-box"></div>
+          <div id="rec-dlayout-box"></div>
           <input type="file" id="rec-dphotos-file" accept="image/*" multiple class="hidden">
           <div id="rec-dphoto-err" class="mem-photo-err" role="alert" hidden></div>
+          <div class="tiny muted mt4">고화질로 저장해요. 예전에 올린 사진은 화질이 낮아요 — 다시 넣으면 원본에 가까운 화질로 바뀌어요.</div>
         </div>
         <div class="card tight rec-author-box">
           <div class="row between wrap" style="gap:6px">
@@ -2983,6 +3045,8 @@ export function openDiaryEditor(diary, opts = {}) {
         const tiles = photosDraft.map((s, i) => `<span class="rec-shot-edit"><img src="${esc(s.thumb || '')}" alt="사진 ${i + 1}"><span class="rec-shot-n">${i + 1}</span><button type="button" class="rec-shot-del" data-rec-dshot-del="${i}" aria-label="사진 ${i + 1} 빼기">✕</button></span>`).join('');
         const add = photosDraft.length < REC_SHOT_MAX ? `<button type="button" class="rec-shot-add" data-rec-dphotos-pick aria-label="사진 추가"><span aria-hidden="true">＋</span><span class="tiny">추가</span></button>` : '';
         box.innerHTML = `<div class="rec-shots-edit">${tiles}${add}</div><div class="tiny muted mt4">${photosDraft.length}/${REC_SHOT_MAX}장</div>`;
+        const dlBox = q('#rec-dlayout-box');
+        if (dlBox) dlBox.innerHTML = photosDraft.length ? shotsLayoutHTML(photosDraft.length, shotsLayout) : '';
       };
       const setErr = (msg) => { const el = q('#rec-dphoto-err'); if (!el) return; if (msg) { el.textContent = msg; el.hidden = false; } else { el.textContent = ''; el.hidden = true; } };
       const collect = () => {
@@ -3029,6 +3093,7 @@ export function openDiaryEditor(diary, opts = {}) {
         }
         const dtg = t.closest('[data-rec-dtag]');
         if (dtg) { const v = dtg.dataset.recDtag; draft.tags = draft.tags.includes(v) ? draft.tags.filter(x => x !== v) : [...draft.tags, v]; dtg.classList.toggle('active', draft.tags.includes(v)); dtg.setAttribute('aria-pressed', draft.tags.includes(v) ? 'true' : 'false'); return; }
+        const dl = t.closest('[data-rec-dlayout]'); if (dl) { shotsLayout = dl.dataset.recDlayout; renderShots(); return; }
         if (t.closest('[data-rec-dphotos-pick]')) { const inp = q('#rec-dphotos-file'); if (inp) inp.click(); return; }
         const sd = t.closest('[data-rec-dshot-del]'); if (sd) { photosDraft.splice(Number(sd.dataset.recDshotDel), 1); renderShots(); return; }
         if (t.closest('[data-rec-dsave]')) { if (photoBusy) { toast('사진을 불러오는 중이에요'); return; } collect(); await save(); return; }
@@ -3065,7 +3130,7 @@ export function openDiaryEditor(diary, opts = {}) {
         for (const f of take) {
           if (!isLikelyImageFile(f)) { setErr('사진 파일만 추가할 수 있어요'); continue; }
           try {
-            const out = await processRecordPhoto(f, { maxDim: 1280, quality: 0.74, thumbDim: 240, thumbQuality: 0.62 });
+            const out = await processRecordPhoto(f, diaryPhotoOpts(f));
             photosDraft.push({ asset: null, thumb: out.thumb, full: out.full, w: out.w, h: out.h, pending: true });
             setErr('');
           } catch (err) { setErr(photoErrorMessage(err)); toast('사진을 불러오지 못했어요 · ' + photoErrorShort(err)); }
@@ -3129,6 +3194,7 @@ export function openDiaryEditor(diary, opts = {}) {
           const entry = {
             id: entryId, title, date: textOrNull(draft.date), body: textOrNull(draft.body), photos: photosRef,
             author: draft.author === 'wife' ? 'wife' : 'me', visibility: draft.visibility === 'private' ? 'private' : 'shared',
+            shots_layout: (resolveShotLayout(photosRef.length, shotsLayout) || {}).id || null,
             created_at: existing && existing.created_at ? existing.created_at : now, updated_at: now,
           };
           if (isBaby) {

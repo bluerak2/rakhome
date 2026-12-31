@@ -1,14 +1,14 @@
 // 공통 유틸 — 날짜(KST 기준), 금액 포맷, DOM/파일 도우미
 import { iconSvg } from './icons.js';
-export const APP_VERSION = '1.2.35';
+export const APP_VERSION = '1.2.36';
 
 // v1.2.34 달력 테마 5종 — 기본(깔끔 모던) · 옛날 벽걸이(한자 요일) · 에디토리얼 포스터(JAN./DEC.) · 모노하 레트로(2도 인쇄) · 미니멀 갤러리
 export const CAL_THEME_IDS = ['default', 'wall', 'poster', 'monoha', 'gallery'];
 export const CAL_THEME_META = [
   { id: 'default', name: '기본', desc: '깔끔한 모던 — 흰 바탕 · 선 없는 그리드 · Pretendard' },
   { id: 'wall', name: '옛날 벽걸이', desc: '동네 인쇄소 벽걸이 — 순백 종이 · 큰 붉은 달 숫자 · 日~土 한자 요일 · 고딕 볼드 숫자 · 음력·24절기' },
-  { id: 'poster', name: '에디토리얼', desc: '전시 포스터 — 큰 딥 레드 DEC. · Playfair Display · 정사각 박스 격자' },
-  { id: 'monoha', name: '모노하', desc: '2도 리소그래프 — 코발트 프레임·코랄 스탬프 · Space Mono · IBM Plex Sans KR' },
+  { id: 'poster', name: '에디토리얼', desc: '매거진 에디토리얼 — 아이보리 종이 · Playfair Display 이탤릭체 월 제목 · 딥 버건디 · 가로 헤어라인' },
+  { id: 'monoha', name: '모노하', desc: '2도 리소그래프 — 아이보리 종이 · 코발트 프레임 · 코랄 스탬프 · Space Mono' },
   { id: 'gallery', name: '갤러리', desc: '아트북 도록 — 쿨 화이트 · 격자선 없는 부양 그리드 · 얇은 Inter · 세이지 1색' },
 ];
 export function normalizeCalTheme(v) { return CAL_THEME_IDS.includes(v) ? v : 'default'; }
@@ -158,11 +158,34 @@ export function weekdayKR(dateStr) {
   const d = parseDate(dateStr);
   return d ? ['일', '월', '화', '수', '목', '금', '토'][d.getUTCDay()] : '';
 }
-export function prettyDate(dateStr, withWeekday = true) {
+// v1.2.36 전역 날짜 표기 통일 — 공문서 정석 `YYYY. M. D.(요일)` (예: 2026. 12. 31.(목)) · 내부 저장 ISO(YYYY-MM-DD)는 그대로 둔다
+export function fmtKoDate(dateStr, withWeekday = true) {
   const d = parseDate(dateStr);
-  if (!d) return '미입력';
-  const s = `${d.getUTCMonth() + 1}월 ${d.getUTCDate()}일`;
-  return withWeekday ? `${s} (${weekdayKR(dateStr)})` : s;
+  if (!d) return '';
+  const s = `${d.getUTCFullYear()}. ${d.getUTCMonth() + 1}. ${d.getUTCDate()}.`;
+  return withWeekday ? `${s}(${['일', '월', '화', '수', '목', '금', '토'][d.getUTCDay()]})` : s;
+}
+// 줄바꿈이 일어나면 안 되는 평문 문자열 안에 넣을 때 — 날짜 안의 공백을 줄바꿈 없는 공백(NBSP)으로 바꾼다
+export function fmtKoDateNB(dateStr, withWeekday = true) {
+  return fmtKoDate(dateStr, withWeekday).replace(/ /g, '\u00A0');
+}
+export function fmtKoRange(a, b, withWeekday = true) {
+  if (!a && !b) return '';
+  if (!b) return fmtKoDate(a, withWeekday);
+  if (!a) return fmtKoDate(b, withWeekday);
+  return `${fmtKoDate(a, withWeekday)} ~ ${fmtKoDate(b, withWeekday)}`;
+}
+export function fmtKoMonth(monthStr) {
+  const m = /^(\d{4})-(\d{1,2})/.exec(String(monthStr || ''));
+  return m ? `${+m[1]}년 ${+m[2]}월` : String(monthStr || '');
+}
+export function prettyDate(dateStr, withWeekday = true) {
+  return fmtKoDate(dateStr, withWeekday) || '미입력';
+}
+// HTML 조각 — 날짜가 중간에서 줄바꿈되지 않도록 nowrap span 으로 감싼다
+export function koDateSpan(dateStr, withWeekday = true, cls = '') {
+  const t = fmtKoDate(dateStr, withWeekday);
+  return t ? `<span class="nw${cls ? ' ' + cls : ''}">${esc(t)}</span>` : '';
 }
 export function ageFromBirth(birth, today) {
   const b = parseDate(birth), t = parseDate(today || todayKST());
@@ -637,6 +660,8 @@ export async function processRecordPhoto(file, opts = {}) {
   const quality = opts.quality != null ? Number(opts.quality) : 0.78;
   const thumbDim = Math.max(48, Math.round(Number(opts.thumbDim) || 240));
   const thumbQuality = opts.thumbQuality != null ? Number(opts.thumbQuality) : 0.62;
+  // v1.2.36: preserveSmallBytes > 0 이면 — 작은 JPEG/PNG/WebP(용량 ≤ 기준 · 긴 변 ≤ maxDim)는 재압축하지 않고 원본 바이트를 그대로 보존한다(일기 사진 원본 화질).
+  const keepBytes = opts.preserveSmallBytes != null ? Number(opts.preserveSmallBytes) || 0 : 0;
   const dec = await decodePhotoFile(file);
   try {
     const { w: iw, h: ih } = dec;
@@ -648,8 +673,18 @@ export async function processRecordPhoto(file, opts = {}) {
     const ctx = canvas.getContext('2d');
     if (!ctx) throw photoError('encode_failed', { typeTxt: dec.typeTxt, sizeTxt: dec.sizeTxt, stage: 'encode', steps: ['encode'] });
     ctx.drawImage(dec.src, 0, 0, w, h);
-    let full;
-    try { full = canvasDataUrl(canvas, quality); } catch (e) { throw photoEncodeError(e, dec); }
+    let full, keptOriginal = false;
+    const origMime = dec.kind === 'jpeg' ? 'image/jpeg' : dec.kind === 'png' ? 'image/png' : dec.kind === 'webp' ? 'image/webp' : '';
+    if (keepBytes > 0 && origMime && dec.kind !== 'heic' && Number(file && file.size) > 0 && Number(file.size) <= keepBytes && Math.max(iw, ih) <= maxDim) {
+      try {
+        const rd = await photoReadBytes(file);
+        if (rd && rd.buf && rd.buf.length && rd.buf.length <= keepBytes) {
+          full = `data:${origMime};base64,${photoBytesToB64(rd.buf)}`;
+          keptOriginal = true;
+        }
+      } catch (e0) { keptOriginal = false; }
+    }
+    if (!keptOriginal) { try { full = canvasDataUrl(canvas, quality); } catch (e) { throw photoEncodeError(e, dec); } }
     const tr = Math.min(1, thumbDim / Math.max(w, h));
     const tw = Math.max(1, Math.round(w * tr));
     const th = Math.max(1, Math.round(h * tr));
@@ -658,8 +693,11 @@ export async function processRecordPhoto(file, opts = {}) {
       const tc = document.createElement('canvas'); tc.width = tw; tc.height = th;
       tc.getContext('2d').drawImage(canvas, 0, 0, tw, th);
       thumb = canvasDataUrl(tc, thumbQuality);
-    } catch (e2) { thumb = full; }
-    return { full, thumb, w, h };
+    } catch (e2) {
+      // 원본을 그대로 쓴 큰 사진은 썸네일이 없으면 목록이 무거워지므로 썸네일을 full 로 두지 않고 캔버스 재시도
+      thumb = canvasDataUrl(canvas, quality);
+    }
+    return { full, thumb, w, h, keptOriginal };
   } finally { try { dec.release(); } catch (e3) {} }
 }
 
@@ -749,13 +787,32 @@ export function fmtMoneyDigits(raw) {
   return (neg ? '-' : '') + digits.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 }
 // v1.2.10 — 대한민국 공휴일 맵(앱 달력·일요일 빨간 날짜·4×4 월간 달력 위젯 공용). 키 YYYY-MM-DD → 이름
+// v1.2.36 전수 검증(우주항공청 2026·2027 월력요항 · 「관공서의 공휴일에 관한 규정」 2026-04-30 개정 대통령령 제36290호):
+//  · 2026-05-01부터 노동절(5/1) · 2026-05-11부터 제헌절(7/17, 국경일)이 관공서 공휴일로 새로 포함 · 2026-06-03 전국동시지방선거일(공휴일법 제2조10호)
+//  · 대체공휴일: 국경일(삼일절·제헌절·광복절·개천절·한글날)·부처님오신날·노동절·어린이날·기독탄신일이 주말과 겹치면 다음 첫 평일, 설·추석 연휴가 일요일과 겹치면 다음 첫 평일 (1/1 신정·현충일·선거일은 대체 없음)
 export const HOLIDAYS = {
-  '2026-01-01': '신정', '2026-02-16': '설 연휴', '2026-02-17': '설날', '2026-02-18': '설 연휴',
-  '2026-03-01': '삼일절', '2026-03-02': '대체공휴일', '2026-05-05': '어린이날', '2026-05-24': '부처님오신날', '2026-05-25': '대체공휴일',
-  '2026-06-06': '현충일', '2026-08-15': '광복절', '2026-08-17': '대체공휴일', '2026-09-24': '추석 연휴', '2026-09-25': '추석', '2026-09-26': '추석 연휴',
-  '2026-10-03': '개천절', '2026-10-05': '대체공휴일', '2026-10-09': '한글날', '2026-12-25': '기독탄신일',
-  '2027-01-01': '신정', '2027-03-01': '삼일절', '2027-05-05': '어린이날', '2027-06-06': '현충일', '2027-08-15': '광복절', '2027-08-16': '대체공휴일',
-  '2027-10-03': '개천절', '2027-10-04': '대체공휴일', '2027-10-09': '한글날', '2027-10-11': '대체공휴일', '2027-12-25': '기독탄신일', '2027-12-27': '대체공휴일',
+  // 2026년 (22일 · 대체 4)
+  '2026-01-01': '신정',
+  '2026-02-16': '설 연휴', '2026-02-17': '설날', '2026-02-18': '설 연휴',
+  '2026-03-01': '삼일절', '2026-03-02': '대체공휴일',
+  '2026-05-01': '노동절', '2026-05-05': '어린이날', '2026-05-24': '부처님오신날', '2026-05-25': '대체공휴일',
+  '2026-06-03': '지방선거일', '2026-06-06': '현충일',
+  '2026-07-17': '제헌절',
+  '2026-08-15': '광복절', '2026-08-17': '대체공휴일',
+  '2026-09-24': '추석 연휴', '2026-09-25': '추석', '2026-09-26': '추석 연휴',
+  '2026-10-03': '개천절', '2026-10-05': '대체공휴일', '2026-10-09': '한글날',
+  '2026-12-25': '기독탄신일',
+  // 2027년 (24일 · 대체 7)
+  '2027-01-01': '신정',
+  '2027-02-06': '설 연휴', '2027-02-07': '설날', '2027-02-08': '설 연휴', '2027-02-09': '대체공휴일',
+  '2027-03-01': '삼일절',
+  '2027-05-01': '노동절', '2027-05-03': '대체공휴일', '2027-05-05': '어린이날', '2027-05-13': '부처님오신날',
+  '2027-06-06': '현충일',
+  '2027-07-17': '제헌절', '2027-07-19': '대체공휴일',
+  '2027-08-15': '광복절', '2027-08-16': '대체공휴일',
+  '2027-09-14': '추석 연휴', '2027-09-15': '추석', '2027-09-16': '추석 연휴',
+  '2027-10-03': '개천절', '2027-10-04': '대체공휴일', '2027-10-09': '한글날', '2027-10-11': '대체공휴일',
+  '2027-12-25': '기독탄신일', '2027-12-27': '대체공휴일',
 };
 
 export function dateInputHTML(id, value = '', opts = {}) {

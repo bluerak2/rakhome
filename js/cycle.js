@@ -2,7 +2,7 @@
 // 의학 기준: 정자 생존 약 5일 + 난자 생존 약 24시간 → 가임기 = 배란일 −5일 ~ +1일, 황체기 기본 14일(11~17 조정)
 import { diffDays, addDays, todayKST } from './util.js';
 
-export const CYCLE_DISCLAIMER = '참고용 추정치이며 피임·임신 진단 및 의학적 판단을 대신하지 않습니다.';
+export const CYCLE_DISCLAIMER = '참고용 추정치입니다.';
 // v1.2.31 자동 보정: 실제 종료일이 기록된 완료 기록이 2회 이상이면 최근 최대 6주기로 평균 주기·평균 생리기간을 다시 계산한다
 //  · 이상치 방어 clamp — 생리 지속일 2~10일 · 주기 21~40일(그 밖은 평균에서 제외)
 export const CYCLE_DEFAULTS = { cycle: 28, period: 5, luteal: 14, lutealMin: 11, lutealMax: 17, minCycle: 21, maxCycle: 40, minPeriod: 2, maxPeriod: 10, recentCycles: 6, minCompleted: 2 };

@@ -239,30 +239,30 @@ function confirmLabel(parsed) {
 
 // 결제·영수증 → 카테고리 자동 추천 (가맹점 키워드)
 const MERCHANT_RULES = [
-  [/스타벅스|투썸|커피|카페|빽다방|메가커피|이디야|파스쿠찌|할리스|컴포즈/, '카페/음료/디저트'],
-  [/이마트24|이마트|홈플러스|롯데마트|컬리|마켓컬리|쿠팡(?!이츠)|하나로|농협\s*유통|식자재|청과/, '장보기/마트/식자재'],
-  [/GS25|CU|씨유|세븐일레븐|미니스톱|편의점/, '편의점/간식'],
-  [/배민|배달의민족|요기요|쿠팡이츠|배달/, '배달음식'],
-  [/주유|SK에너지|GS칼텍스|S-OIL|에쓰오일|현대오일|알뜰주유/, '주유/충전'],
-  [/카카오T|카카오T\s*택시|택시|대리운전/, '택시/대리운전'],
-  [/주차|하이패스|통행료/, '주차/통행료'],
-  [/KTX|코레일|SRT|기차|고속버스|시외버스/, 'KTX/기차/시외교통'],
-  [/지하철|버스|티머니|교통카드/, '대중교통/버스/지하철'],
-  [/약국|온누리|팜/, '약국/처방약'],
-  [/병원|의원|산부인과|치과|한의원|클리닉/, '병원 진료비'],
-  [/다이소|생활용품|주방/, '주방/식기/잡화'],
-  [/올리브영|화장품|스킨|미샤|이니스프리|토니모리/, '스킨케어/화장품'],
-  [/미용실|헤어|바버|살롱/, '미용실/헤어'],
-  [/CGV|메가박스|롯데시네마|시네마|영화/, '영화/공연/전시'],
-  [/헬스|짐|피트니스|PT|필라테스|요가/, '헬스장/PT/시설'],
-  [/넷플릭스|유튜브|티빙|왓챠|디즈니|쿠팡플레이|OTT/, 'OTT/스트리밍'],
-  [/아파트|관리비|관리사무소/, '아파트 관리비'],
-  [/전기|한국전력|가스|난방|수도|상수도/, '전기요금'],
-  [/정육|축산|수산|청과|과일|쌀/, '쌀·정육·수산·과일'],
-  [/식당|김밥|분식|국밥|치킨|피자|중국집|초밥|맥도날드|버거|롯데리아|레스토랑|백반|고기/, '외식/식당'],
-  [/기부|후원|구세군|유니세프/, '기부/후원'],
-  [/문구|오피스|필기/, '문구/학습용품'],
-  [/세탁|크리닝/, '세탁/드라이클리닝/수선'],
+  [/스타벅스|투썸|커피|카페|빽다방|메가커피|이디야|파스쿠찌|할리스|컴포즈/, '카페·간식'],
+  [/이마트24|이마트|홈플러스|롯데마트|컬리|마켓컬리|쿠팡(?!이츠)|하나로|농협\s*유통|식자재|청과/, '장보기'],
+  [/GS25|CU|씨유|세븐일레븐|미니스톱|편의점/, '카페·간식'],
+  [/배민|배달의민족|요기요|쿠팡이츠|배달/, '배달'],
+  [/주유|SK에너지|GS칼텍스|S-OIL|에쓰오일|현대오일|알뜰주유/, '주유·충전'],
+  [/카카오T|카카오T\s*택시|택시|대리운전/, '택시'],
+  [/주차|하이패스|통행료/, '주차·통행료'],
+  [/KTX|코레일|SRT|기차|고속버스|시외버스/, '대중교통'],
+  [/지하철|버스|티머니|교통카드/, '대중교통'],
+  [/약국|온누리|팜/, '약국'],
+  [/병원|의원|산부인과|치과|한의원|클리닉/, '병원'],
+  [/다이소|생활용품|주방/, '주방·침구'],
+  [/올리브영|화장품|스킨|미샤|이니스프리|토니모리/, '화장품'],
+  [/미용실|헤어|바버|살롱/, '미용'],
+  [/CGV|메가박스|롯데시네마|시네마|영화/, '영화·공연'],
+  [/헬스|짐|피트니스|PT|필라테스|요가/, '헬스장·PT'],
+  [/넷플릭스|유튜브|티빙|왓챠|디즈니|쿠팡플레이|OTT/, 'OTT·구독'],
+  [/아파트|관리비|관리사무소/, '관리비'],
+  [/전기|한국전력|가스|난방|수도|상수도/, '공과금'],
+  [/정육|축산|수산|청과|과일|쌀/, '장보기'],
+  [/식당|김밥|분식|국밥|치킨|피자|중국집|초밥|맥도날드|버거|롯데리아|레스토랑|백반|고기/, '외식'],
+  [/기부|후원|구세군|유니세프/, '기부'],
+  [/문구|오피스|필기/, '문구'],
+  [/세탁|크리닝/, '세탁·수선'],
 ];
 function recommendCategory(st, text) {
   const cats = st.categories.filter(c => c.type === 'expense' && c.is_active);
@@ -409,7 +409,7 @@ function confirmStock(parsed) {
 function confirmBill(parsed) {
   const flags = parsed.needs_check || [];
   const st = store().state;
-  const cat = st.categories.find(c => c.type === 'expense' && c.sub_name === '아파트 관리비');
+  const cat = st.categories.find(c => c.type === 'expense' && c.sub_name === '관리비');
   const items = parsed.items || [];
   const itemRows = items.map(it => `<div class="row between" style="padding:4px 0;border-bottom:1px solid var(--line);min-height:30px"><span class="small bold">${esc(it.name)}${it.usage != null ? `<span class="muted" style="font-weight:600"> ${esc(String(it.usage))}${esc(it.unit || '')}</span>` : ''}${it.conflict ? ' <span class="check-need">중복 값 불일치</span>' : ''}</span><span class="small num bold">${it.amount != null ? esc(fmtWon(it.amount)) : '<span class="check-need">확인 필요</span>'}</span></div>`).join('');
   const html = `<div class="form-stack">
@@ -452,7 +452,7 @@ function confirmBill(parsed) {
         };
         state.utility_bills.push(bill);
         // 가계부 지출 (납부 마감일 기준 · 수정 시 변경 가능)
-        const category = state.categories.find(c => c.type === 'expense' && c.sub_name === '아파트 관리비') || ensureCategory(state, 'expense', '주거·관리', '아파트 관리비');
+        const category = state.categories.find(c => c.type === 'expense' && c.sub_name === '관리비') || ensureCategory(state, 'expense', '주거·관리', '관리비');
         state.transactions.push({
           id: uid('tx'), created_at: new Date(Date.now() + 9 * 3600e3).toISOString().replace('T', ' ').slice(0, 16),
           entry_date: due || `${month}-${monthRange(month).days}`, kind: 'expense', amount: Math.round(total), category_id: category.id,

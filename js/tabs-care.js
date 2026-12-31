@@ -2,7 +2,7 @@
 import {
   esc, fmtWon, todayKST, ddayInfo, ddayChip, uid, textOrNull, numOrNull, addDays, monthOf, diffDays,
   memberName, ownerName, dateInputHTML, enableDragSort, reorderSubset,
-  visibleAppliances, isHiddenAppliance,
+  visibleAppliances, isHiddenAppliance, fmtKoDate, fmtKoRange,
 } from './util.js';
 import { getCareSummary, nextDueFrom, monthlyAmount } from './engine.js';
 import { openSheet, closeSheet, toast, confirmSheet } from './ui.js';
@@ -236,7 +236,7 @@ function renderAppliances(state) {
       return `<div class="task-row">
         <div class="task-main">
           <div class="task-name">${esc(tk.name)}</div>
-          <div class="task-meta">${tk.cycle_days ? `${tk.cycle_days}일마다${tk.season_month ? ` · ${tk.season_month}월 권장` : ''}` : '<span class="meta-warn">주기 미확인</span>'} · ${esc(SRC_LABEL[tk.cycle_source] || '표준')}${tk.last_done_on ? ' · 마지막 ' + esc(tk.last_done_on) : ''}</div>
+          <div class="task-meta">${tk.cycle_days ? `${tk.cycle_days}일마다${tk.season_month ? ` · ${tk.season_month}월 권장` : ''}` : '<span class="meta-warn">주기 미확인</span>'} · ${esc(SRC_LABEL[tk.cycle_source] || '표준')}${tk.last_done_on ? ` · 마지막 <span class="nw">${esc(fmtKoDate(tk.last_done_on))}</span>` : ''}</div>
         </div>
         <div class="task-actions">
           ${tk.next_due_on ? `<span class="dday tone-${info.tone}">${esc(info.label)}</span>` : ''}
@@ -250,12 +250,12 @@ function renderAppliances(state) {
         <div class="grow">
           <div class="item-title">${esc(ap.brand || '')} ${esc(ap.kind || '')}</div>
           <div class="item-sub">${esc(ap.model_name || '모델명 미입력')} · ${ap.model_confirmed ? '모델 확인' : '<span class="meta-warn">후보 · 라벨 확인</span>'}</div>
-          <div class="item-line">${ap.ownership_type === 'rental' ? '렌탈' : '구매'}${ap.location ? ` · ${esc(ap.location)}` : ''}${ap.installed_on ? ` · 설치 ${esc(ap.installed_on)}` : ''}${ap.filter_part_no ? ` · 품번 ${esc(ap.filter_part_no)}` : ''}</div>
+          <div class="item-line">${ap.ownership_type === 'rental' ? '렌탈' : '구매'}${ap.location ? ` · ${esc(ap.location)}` : ''}${ap.installed_on ? ` · 설치 <span class="nw">${esc(fmtKoDate(ap.installed_on))}</span>` : ''}${ap.filter_part_no ? ` · 품번 ${esc(ap.filter_part_no)}` : ''}</div>
         </div>
         <button type="button" class="btn soft sq" data-act="model-replace" data-id="${esc(ap.id)}">모델 교체</button>
       </div>
       ${linked ? `<button type="button" class="rental-box" style="width:100%;text-align:left" data-act="rental-view" data-id="${esc(linked.id)}">
-        <span>🔁 렌탈 계약: ${esc(linked.name)} · 월 렌탈료 ${linked.amount != null ? esc(fmtWon(linked.amount)) : '미확인'} · 결제일 ${linked.pay_day ? linked.pay_day + '일' : '미확인'}${linked.due_date ? ' · 만기 ' + esc(linked.due_date) : ''}</span><span style="flex:none">›</span></button>` : ''}
+        <span>🔁 렌탈 계약: ${esc(linked.name)} · 월 렌탈료 ${linked.amount != null ? esc(fmtWon(linked.amount)) : '미확인'} · 결제일 ${linked.pay_day ? linked.pay_day + '일' : '미확인'}${linked.due_date ? ` · 만기 <span class="nw">${esc(fmtKoDate(linked.due_date))}</span>` : ''}</span><span style="flex:none">›</span></button>` : ''}
       ${ap.memo ? `<div class="item-line">${esc(ap.memo)}</div>` : ''}
       ${tasks || '<div class="empty mt8">등록된 케어 작업이 없어요</div>'}
       <div class="row between mt8"><button type="button" class="link-btn" data-act="ap-task-add" data-ap="${esc(ap.id)}">+ 작업 추가</button>${replaced.some(r => r.kind === ap.kind) ? `<button type="button" class="link-btn" data-act="model-history" data-kind="${esc(ap.kind)}">교체 이력 보기 ›</button>` : ''}</div>
@@ -278,7 +278,7 @@ function renderFabric(state) {
       <div class="item-head">
         <div class="grow">
           <div class="item-title">${esc(c.name)}</div>
-          <div class="item-sub">${c.cycle_days ? `${c.cycle_days}일마다` : '주기 미입력'}${c.assignee ? ' · ' + esc(ownerName(state, c.assignee)) : ''} · 마지막 ${c.last_replaced_on ? esc(c.last_replaced_on) : '미입력'}</div>
+          <div class="item-sub">${c.cycle_days ? `${c.cycle_days}일마다` : '주기 미입력'}${c.assignee ? ' · ' + esc(ownerName(state, c.assignee)) : ''} · 마지막 ${c.last_replaced_on ? `<span class="nw">${esc(fmtKoDate(c.last_replaced_on))}</span>` : '미입력'}</div>
           ${c.season_note ? `<div class="item-line">${esc(c.season_note)}</div>` : ''}
         </div>
         <div class="right">${c.next_due_on ? ddayChip(c.next_due_on, today) : `<span class="chip-unknown">${c.cycle_days ? '완료일 미입력' : '예정일 없음'}</span>`}</div>
@@ -311,7 +311,7 @@ function renderClean(state) {
         const info = hc.next_due_on ? ddayInfo(hc.next_due_on, today) : null;
         return `<div class="task-row">
           <div class="task-main"><div class="task-name">${esc(hc.name)}</div>
-            <div class="task-meta">${hc.cycle_days}일마다 · 마지막 ${hc.last_done_on ? esc(hc.last_done_on) : '미입력'}${hc.assignee ? ' · ' + esc(ownerName(state, hc.assignee)) : ''}</div></div>
+            <div class="task-meta">${hc.cycle_days}일마다 · 마지막 ${hc.last_done_on ? `<span class="nw">${esc(fmtKoDate(hc.last_done_on))}</span>` : '미입력'}${hc.assignee ? ' · ' + esc(ownerName(state, hc.assignee)) : ''}</div></div>
           <div class="task-actions">${hc.next_due_on ? `<span class="dday tone-${info.tone}">${esc(info.label)}</span>` : '<span class="chip-unknown">완료일 미입력</span>'}
             <button type="button" class="btn ghost sq" data-act="hc-edit" data-id="${esc(hc.id)}" aria-label="수정">✏️</button>
             <button type="button" class="btn soft sq" data-act="hc-done" data-id="${esc(hc.id)}">청소 완료</button></div>
@@ -543,7 +543,7 @@ function openModelHistorySheet(state, kind) {
   const all = visibleAppliances(state).filter(a => a.kind === kind).sort((a, b) => (a.installed_on || '').localeCompare(b.installed_on || ''));
   const html = all.length ? `<div class="stack">${all.map(a => `<div class="card tight">
     <div class="row between"><span class="bold small">${esc(a.brand || '')} ${esc(a.model_name || '모델명 미입력')}</span><span class="badge tone-${a.status === 'active' ? 'ok' : 'muted'}">${a.status === 'active' ? '사용 중' : '교체됨'}</span></div>
-    <div class="tiny muted mt4">${a.installed_on ? '설치 ' + esc(a.installed_on) : '설치일 미입력'}${a.replaced_at ? ' · 교체 ' + esc(a.replaced_at) : ''} · 작업 ${(a.tasks || []).length}개</div>
+    <div class="tiny muted mt4">${a.installed_on ? '설치 ' + esc(fmtKoDate(a.installed_on)) : '설치일 미입력'}${a.replaced_at ? ' · 교체 ' + esc(fmtKoDate(a.replaced_at)) : ''} · 작업 ${(a.tasks || []).length}개</div>
     <div class="item-line">${(a.tasks || []).map(t => esc(t.name) + (t.cycle_days ? ` ${t.cycle_days}일` : '')).join(' · ')}</div>
   </div>`).join('')}</div>` : '<div class="empty">이력이 없어요</div>';
   openSheet({ title: `${kind} 교체 이력`, html, wide: true });
@@ -679,8 +679,8 @@ function renderHealth(state) {
         <span class="row" style="gap:6px"><span class="small num bold">${esc(x.value)}</span>${x.delta != null && x.delta !== 0 ? `<span class="tiny bold muted">${x.delta > 0 ? '▲' : '▼'}${Math.abs(x.delta)}</span>` : ''}<span class="badge tone-${hStatusTone(x.status)}">${hStatusLabel(x.status)}</span></span></div>`).join('');
       const tips = [...new Set(an.abnormal.map(x => x.tip).filter(Boolean))];
       return `<div class="sub-panel mt8">
-        <div class="row between"><span class="bold small">🩺 ${esc(r.date)}${r.overall ? ` · ${esc(r.overall)}` : ''}</span><button type="button" class="link-btn" data-act="health-edit-record" data-member="${m.member}" data-id="${esc(r.id)}">수정</button></div>
-        ${prev ? `<div class="tiny muted">직전 검진(${esc(prev.date)}) 대비 변화 표시</div>` : '<div class="tiny muted">직전 검진 기록 없음 — 첫 분석</div>'}
+        <div class="row between"><span class="bold small">🩺 <span class="nw">${esc(fmtKoDate(r.date))}</span>${r.overall ? ` · ${esc(r.overall)}` : ''}</span><button type="button" class="link-btn" data-act="health-edit-record" data-member="${m.member}" data-id="${esc(r.id)}">수정</button></div>
+        ${prev ? `<div class="tiny muted">직전 검진(<span class="nw">${esc(fmtKoDate(prev.date))}</span>) 대비 변화 표시</div>` : '<div class="tiny muted">직전 검진 기록 없음 — 첫 분석</div>'}
         <div class="mt4">${rows || '<div class="empty">저장된 검사 수치가 없어요</div>'}</div>
         ${tips.length ? `<div class="small mt8"><b>생활 관리 팁</b><br>${tips.map(t2 => `· ${esc(t2)}`).join('<br>')}</div>` : ''}
         <div class="tiny muted mt8">${esc(HEALTH_DISCLAIMER)}</div>
@@ -692,7 +692,7 @@ function renderHealth(state) {
           <div class="item-sub">${m.age != null ? `만 ${m.age}세 · ${m.sex === 'female' ? '여성' : '남성'}` : '출생연도·성별 미확인 — 프로필에서 입력'} · ${m.work_type === 'field' ? '비사무직(매년)' : m.work_type === 'office' ? '사무직(2년)' : '근무형태 미확인'}</div></div>
         <button type="button" class="btn ghost sq" data-act="health-profile" data-member="${m.member}">프로필</button>
       </div>
-      <div class="kv-row"><div class="kv-k">마지막 검진일<small>${lastRec && lastRec.overall ? '종합판정 ' + esc(lastRec.overall) : ''}</small></div><div class="kv-v">${lastRec ? esc(lastRec.date) : '<span class="chip-unknown">미확인 — 입력 필요</span>'}</div></div>
+      <div class="kv-row"><div class="kv-k">마지막 검진일<small>${lastRec && lastRec.overall ? '종합판정 ' + esc(lastRec.overall) : ''}</small></div><div class="kv-v">${lastRec ? `<span class="nw">${esc(fmtKoDate(lastRec.date))}</span>` : '<span class="chip-unknown">미확인 — 입력 필요</span>'}</div></div>
       <div class="kv-row"><div class="kv-k">일반건강검진<small>${esc(g.note)}</small></div><div class="kv-v">${g.dueYear ? `${g.dueYear}년 대상 ${ddayChip(g.deadline, today)}` : '<span class="chip-unknown">확인 필요</span>'}</div></div>
       <div class="kv-row"><div class="kv-k">국가암검진<small>${m.cancer.ageUnknown ? '출생연도 입력 시 자동 대상 판단' : m.cancer.items.length ? m.cancer.items.map(i => `${i.name} ${i.cycle}`).join(' · ') : '현재 나이 기준 해당 항목 없음'}</small></div><div class="kv-v">${m.cancer.items.length ? `${m.cancer.items.length}항목` : '—'}</div></div>
       <div class="kv-row"><div class="kv-k">치과 스케일링<small>연 1회 · 매년 12/31 소멸${d.doneThisYear ? ' · 올해 완료' : ' · 올해 미완료'}</small></div><div class="kv-v">${ddayChip(d.deadline, today)}</div></div>
@@ -718,7 +718,7 @@ function renderCycle(state) {
   const periodsSorted = [...(c.periods || [])].sort((x, y) => (y.start || '').localeCompare(x.start || ''));
   const intercourseSorted = [...(c.intercourse || [])].filter(x => x && x.date).sort((x, y) => y.date.localeCompare(x.date));
   const PROT_LABEL = { none: '피임 미사용', used: '피임 사용', unknown: '피임 미입력' };
-  const dstr = (d) => d ? `${esc(d)}` : '—';
+  const dstr = (d) => d ? `<span class="nw">${esc(fmtKoDate(d))}</span>` : '—';
   let summary = '';
   if (a.recordCount === 0) {
     summary = `<div class="empty">생리 기록이 없어요 — [생리 시작 (오늘)]을 누르면 다음 예정일·가임기를 계산해요.</div>`;
@@ -731,34 +731,34 @@ function renderCycle(state) {
         <span class="badge tone-muted">변동 ±${a.variability.range}일</span>
         ${a.irregular ? '<span class="badge tone-warn">변동이 커요 — 산부인과 상담 권장</span>' : ''}
       </div>
-      <div class="kv-row"><div class="kv-k">다음 생리 예정일<small>${a.overdueDays != null ? `${a.overdueDays}일 지연 중` : `생리 예정 기간 ${a.nextStart} ~ ${a.nextEnd}`}</small></div><div class="kv-v">${a.nextStart ? `${dstr(a.nextStart)} ${dd ? `<span class="dday tone-${dd.tone}">${esc(dd.label)}</span>` : ''}` : '—'}</div></div>
+      <div class="kv-row"><div class="kv-k">다음 생리 예정일<small>${a.overdueDays != null ? `${a.overdueDays}일 지연` : `예정 <span class="nw">${esc(fmtKoDate(a.nextStart, false))}</span> ~ <span class="nw">${esc(fmtKoDate(a.nextEnd, false))}</span>`}</small></div><div class="kv-v">${a.nextStart ? `${dstr(a.nextStart)} ${dd ? `<span class="dday tone-${dd.tone}">${esc(dd.label)}</span>` : ''}` : '—'}</div></div>
       <div class="kv-row"><div class="kv-k">현재 주기</div><div class="kv-v">${a.dayOfCycle != null ? `주기 ${a.dayOfCycle}일차` : '—'}</div></div>
-      ${a.pill && a.pill.active ? `<div class="kv-row"><div class="kv-k">피임약<small>${a.pill.pattern} · ${a.pill.pattern === 'continuous' ? '연속 복용' : `${a.pill.packDays}+${a.pill.offDays}`}${a.pill.nextPackDate ? ' · 다음 팩 ' + esc(a.pill.nextPackDate) : ''}</small></div><div class="kv-v"><span class="badge tone-ok">${esc(a.pill.phase)} ${a.pill.dayInPack}일차</span></div></div>
+      ${a.pill && a.pill.active ? `<div class="kv-row"><div class="kv-k">피임약<small>${a.pill.pattern} · ${a.pill.pattern === 'continuous' ? '연속 복용' : `${a.pill.packDays}+${a.pill.offDays}`}${a.pill.nextPackDate ? ' · 다음 팩 ' + esc(fmtKoDate(a.pill.nextPackDate)) : ''}</small></div><div class="kv-v"><span class="badge tone-ok">${esc(a.pill.phase)} ${a.pill.dayInPack}일차</span></div></div>
         <div class="check-need mt4">피임약 복용 기간 — 자연 배란일·가임기 추정을 숨김</div>` : `
-      <div class="kv-row"><div class="kv-k">배란일<small>${a.ovulationSource === 'confirmed' ? '확인된 배란일(LH/초음파) 최우선 반영' : '예상 — 다음 생리 시작일 − 황체기 ' + a.adjustedLuteal + '일'}</small></div><div class="kv-v">${dstr(a.ovulationDate)} ${a.ovulationDate ? ddayChip(a.ovulationDate, today) : ''}</div></div>
-      <div class="kv-row"><div class="kv-k">가임기<small>배란일 −5일 ~ +1일 (정자 생존 5일 + 난자 생존 24시간 기준)${a.irregular ? ' · 변동 폭이 커 예측이 어려울 수 있어요' : ''}</small></div><div class="kv-v">${a.fertileStart ? `${esc(a.fertileStart)} ~ ${esc(a.fertileEnd)}` : '—'}</div></div>`}
+      <div class="kv-row"><div class="kv-k">배란일<small>${a.ovulationSource === 'confirmed' ? '확인 (LH·초음파)' : `예상 (황체기 ${a.adjustedLuteal}일)`}</small></div><div class="kv-v">${dstr(a.ovulationDate)} ${a.ovulationDate ? ddayChip(a.ovulationDate, today) : ''}</div></div>
+      <div class="kv-row"><div class="kv-k">가임기<small>배란일 -5 ~ +1일${a.irregular ? ' · 변동 큼' : ''}</small></div><div class="kv-v">${a.fertileStart ? `<span class="nw">${esc(fmtKoDate(a.fertileStart))}</span> ~ <span class="nw">${esc(fmtKoDate(a.fertileEnd))}</span>` : '—'}</div></div>`}
       ${a.lutealNote ? `<div class="tiny muted">${esc(a.lutealNote)}</div>` : ''}
-      ${a.recordCount ? `<div class="tiny muted">${a.autoAdjusted ? `최근 기록으로 자동 보정됨 — 주기 ${a.avgCycle}일 · 생리 ${a.periodAdjusted ? a.avgPeriod + '일' : '5일(기본)'}` : '기본값 기준(주기 28일 · 생리 5일) — 기록이 쌓이면 자동 보정돼요'}</div>` : ''}
-      ${a.cycles.length ? `<div class="tiny muted mt4">실제 주기: ${a.cycles.map(x => `${esc(x.from)}→${esc(x.to)} ${x.length}일${x.excluded ? ` <span class="check-need">빼고 계산(${esc(x.reason)})</span>` : ''}`).join(' · ')}</div>` : ''}
+      ${a.recordCount ? `<div class="tiny muted">${a.autoAdjusted ? `최근 기록 기준 (주기 ${a.avgCycle}일 · 생리 ${a.periodAdjusted ? a.avgPeriod + '일' : '5일'})` : '기본값 · 기록 시 자동 보정'}</div>` : ''}
+      ${a.cycles.length ? `<div class="tiny muted mt4">실제 주기: ${a.cycles.map(x => `<span class="nw">${esc(fmtKoDate(x.from, false))} → ${esc(fmtKoDate(x.to, false))}</span> (${x.length}일)${x.excluded ? ` <span class="check-need">빼고 계산(${esc(x.reason)})</span>` : ''}`).join(' · ')}</div>` : ''}
     `;
   }
   const periodRows = periodsSorted.map(p => `<div class="card tight">
-    <div class="row between"><span class="bold small">${esc(p.start)} ~ ${p.end ? esc(p.end) : '<span class="badge tone-warn">진행 중</span>'}</span><button type="button" class="link-btn" data-act="cycle-period-edit" data-id="${esc(p.id)}">수정</button></div>
+    <div class="row between"><span class="bold small"><span class="nw">${esc(fmtKoDate(p.start))}</span> ~ ${p.end ? `<span class="nw">${esc(fmtKoDate(p.end))}</span>` : '<span class="badge tone-warn">진행 중</span>'}</span><button type="button" class="link-btn" data-act="cycle-period-edit" data-id="${esc(p.id)}">수정</button></div>
     <div class="tiny muted mt4">출혈량 ${flowLabel(p.flow)} · 통증 ${p.pain != null && p.pain !== '' ? painLabel(p.pain) + ' (' + p.pain + ')' : '미입력'}${(p.symptoms || []).length ? ' · ' + p.symptoms.map(esc).join(', ') : ''}${p.memo ? ' · ' + esc(p.memo) : ''}</div>
   </div>`).join('');
-  const ovulRows = (c.ovulations || []).slice().sort((x, y) => (y.date || '').localeCompare(x.date || '')).map(o => `<div class="card tight"><div class="row between"><span class="bold small">${esc(o.date)} · ${o.source === 'ultrasound' ? '초음파 확인' : '배란 테스트기(LH) 양성'}</span><button type="button" class="btn danger icon" data-act="cycle-ovul-del" data-id="${esc(o.id)}" aria-label="삭제" title="삭제">🗑️</button></div>${o.note ? `<div class="tiny muted mt4">${esc(o.note)}</div>` : ''}</div>`).join('');
+  const ovulRows = (c.ovulations || []).slice().sort((x, y) => (y.date || '').localeCompare(x.date || '')).map(o => `<div class="card tight"><div class="row between"><span class="bold small"><span class="nw">${esc(fmtKoDate(o.date))}</span> · ${o.source === 'ultrasound' ? '초음파 확인' : '배란 테스트기(LH) 양성'}</span><button type="button" class="btn danger icon" data-act="cycle-ovul-del" data-id="${esc(o.id)}" aria-label="삭제" title="삭제">🗑️</button></div>${o.note ? `<div class="tiny muted mt4">${esc(o.note)}</div>` : ''}</div>`).join('');
   const pillRows = (c.pills || []).slice().sort((x, y) => (y.start || '').localeCompare(x.start || '')).map(p => {
     const st = pillStatusOne(p, today);
     const takenToday = Array.isArray(p.taken_dates) && p.taken_dates.includes(today);
-    return `<div class="card tight"><div class="row between"><span class="bold small">${esc(p.start)} ~ ${p.end ? esc(p.end) : '<span class="badge tone-ok">진행 중</span>'} · ${p.pattern || '21+7'}</span><span class="row" style="gap:4px"><button type="button" class="link-btn" data-act="cycle-pill-edit" data-id="${esc(p.id)}">수정</button></span></div>
-      ${st.active ? `<div class="tiny muted mt4">오늘: ${esc(st.phase)} ${st.dayInPack}일차${st.nextPackDate ? ' · 다음 팩 ' + esc(st.nextPackDate) : ''}</div><button type="button" class="btn ${takenToday ? 'ok' : 'soft'} block mt4" data-act="cycle-pill-taken" data-id="${esc(p.id)}">${takenToday ? '✓ 오늘 복용 완료' : '오늘 복용 체크'}</button>` : ''}
+    return `<div class="card tight"><div class="row between"><span class="bold small"><span class="nw">${esc(fmtKoDate(p.start))}</span> ~ ${p.end ? `<span class="nw">${esc(fmtKoDate(p.end))}</span>` : '<span class="badge tone-ok">진행 중</span>'} · ${p.pattern || '21+7'}</span><span class="row" style="gap:4px"><button type="button" class="link-btn" data-act="cycle-pill-edit" data-id="${esc(p.id)}">수정</button></span></div>
+      ${st.active ? `<div class="tiny muted mt4">오늘: ${esc(st.phase)} ${st.dayInPack}일차${st.nextPackDate ? ' · 다음 팩 ' + esc(fmtKoDate(st.nextPackDate)) : ''}</div><button type="button" class="btn ${takenToday ? 'ok' : 'soft'} block mt4" data-act="cycle-pill-taken" data-id="${esc(p.id)}">${takenToday ? '✓ 오늘 복용 완료' : '오늘 복용 체크'}</button>` : ''}
     </div>`;
   }).join('');
   const intimacyRows = intercourseSorted.map(x => `<div class="card tight">
-    <div class="row between"><span class="bold small">💗 ${esc(x.date)} · ${esc(PROT_LABEL[x.protection || 'unknown'] || '피임 미입력')}</span><span class="row" style="gap:4px"><button type="button" class="link-btn" data-act="cycle-intimacy-edit" data-id="${esc(x.id)}">수정</button><button type="button" class="btn danger icon" data-act="cycle-intimacy-del" data-id="${esc(x.id)}" aria-label="삭제" title="삭제">🗑️</button></span></div>
+    <div class="row between"><span class="bold small">💗 <span class="nw">${esc(fmtKoDate(x.date))}</span> · ${esc(PROT_LABEL[x.protection || 'unknown'] || '피임 미입력')}</span><span class="row" style="gap:4px"><button type="button" class="link-btn" data-act="cycle-intimacy-edit" data-id="${esc(x.id)}">수정</button><button type="button" class="btn danger icon" data-act="cycle-intimacy-del" data-id="${esc(x.id)}" aria-label="삭제" title="삭제">🗑️</button></span></div>
     ${x.memo ? `<div class="tiny muted mt4">${esc(x.memo)}</div>` : ''}
   </div>`).join('');
-  return `<div class="stack">
+  return `<div class="stack care-cycle-stack">
     <div class="card tight">
       <div class="row wrap between" style="gap:6px">
         <div class="row" style="gap:6px">
@@ -770,7 +770,7 @@ function renderCycle(state) {
           <button type="button" class="chip${(state.settings.show_cycle_home !== false) ? ' active' : ''}" data-act="cycle-home-toggle">홈 요약 ${(state.settings.show_cycle_home !== false) ? 'ON' : 'OFF'}</button>
         </div>
       </div>
-      ${ongoing ? `<div class="small mt8">🩸 생리 중 — ${esc(ongoing.start)} 시작 (${diffDays(ongoing.start, today) + 1}일째)</div>` : ''}
+      ${ongoing ? `<div class="small mt8">🩸 생리 중 · <span class="nw">${esc(fmtKoDate(ongoing.start))}</span> 시작 (${diffDays(ongoing.start, today) + 1}일째)</div>` : ''}
     </div>
     <div class="card">
       <div class="row between"><div class="section-title" style="font-size:16px">주기 요약</div><button type="button" class="link-btn" data-act="cycle-luteal">황체기 ${a.adjustedLuteal}일 변경</button></div>

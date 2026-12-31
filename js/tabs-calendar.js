@@ -4,7 +4,7 @@ import {
   monthRange, addMonths, monthOf, parseDate, diffDays, ddayInfo, fmtDateUTC, uid, numOrNull, textOrNull, fmtPct,
   memberName, ownerName, processImageSquare, isLikelyImageFile, photoErrorMessage, photoErrorShort, dateInputHTML, timeInputHTML, enableDragSort, reorderSubset,
   addDays, eventSpanDays, eventCovers, eventEndDate, HOLIDAYS, visibleAppliances,
-  CAL_THEME_IDS, normalizeCalTheme, ganjiYear, lunarDate, solarTerm,
+  CAL_THEME_IDS, normalizeCalTheme, ganjiYear, lunarDate, solarTerm, fmtKoDate, fmtKoDateNB, fmtKoRange, fmtKoMonth,
 } from './util.js';
 import { renderPolaroid, exportPolaroidPng } from './polaroid.js';
 import { openLightbox } from './lightbox.js';
@@ -19,6 +19,7 @@ import { iconSvg } from './icons.js';
 import { KEYWORD_ALIASES, GROUP_KEYWORDS, KEYWORD_SUB_FILTERS } from './categories.js';
 import { openScanModal } from './scan.js';
 import { openBenefitsSheet } from './views-extra.js';
+import { openSpendChartSheet } from './spend-chart.js';
 import { computeCycleAnalysis, cycleCalendarMap } from './cycle.js';
 import { LEAVE_KIND_LABEL } from './engine.js';
 import { calendarCellTitle, LONG_PERIOD_MIN_DAYS, leaveSpanDays, longLeaveBadges, isMultiDayEvent, isLongEvent, longEventBadges } from './widgets.js';
@@ -383,7 +384,7 @@ function renderDetail(state, date, sums, opt = {}) {
   const cycHTML = (cycleOnlyItems.length ? `<div class="cal-row cal-cycle-row"><span class="cal-vbar cyc"><i></i></span><span class="cal-rmain"><span class="cal-rtitle">${cycDotsHTML}${cycleOnlyItems.map(c => esc(cycLabel[c.type] || c.label)).filter((v, i, arr) => arr.indexOf(v) === i).join(' · ')}</span><span class="cal-rsub">${esc(cycSub)}</span></span></div>` : '')
     + (intimacyItems.length ? intimacyItems.map(c => `<div class="cal-row cal-cycle-row"><span class="cal-vbar cyc"><i></i></span><span class="cal-rmain"><span class="cal-rtitle"><span class="dot entry-dot intimacy" aria-hidden="true"></span>관계일</span><span class="cal-rsub">${esc(PROTC_LABEL[c.protection || 'unknown'] || '피임 미입력')}${c.memo ? ' · ' + esc(c.memo) : ''}</span></span></div>`).join('') : '');
 
-  const mdw = (ds) => { const d = parseDate(ds); return d ? `${d.getUTCMonth() + 1}/${d.getUTCDate()} (${weekdayKR(ds)})` : ds; };
+  const mdw = (ds) => fmtKoDateNB(ds) || ds;
   const evRows = evs.map(ev => {
     const ocls = OWNER_CLASS[ev.owner] || 'shared';
     const span = eventSpanDays(ev);
@@ -408,7 +409,7 @@ function renderDetail(state, date, sums, opt = {}) {
     else if (l.start_date === date) note = ' · 시작';
     return `<button type="button" class="cal-row cal-row-btn cal-leave-row" data-act="edit-leave" data-id="${esc(l.id)}" aria-label="${esc(ml)} ${esc(kl)} 기간 수정">
       <span class="cal-vbar leave"><i></i></span>
-      <span class="cal-rmain"><span class="cal-rtitle"><span class="dot entry-dot leave" aria-hidden="true"></span>${esc(ml)} ${esc(kl)}</span><span class="cal-rsub">${esc(l.start_date || '시작일 미입력')} ~ ${esc(l.end_date || '종료일 미정')}${esc(note)}</span></span>
+      <span class="cal-rmain"><span class="cal-rtitle"><span class="dot entry-dot leave" aria-hidden="true"></span>${esc(ml)} ${esc(kl)}</span><span class="cal-rsub"><span class="nw">${esc(fmtKoDate(l.start_date) || '시작일 미입력')}</span> ~ <span class="nw">${esc(fmtKoDate(l.end_date) || '종료일 미정')}</span>${esc(note)}</span></span>
       <span class="cal-redit">수정 ›</span>
     </button>`;
   }).join('');
@@ -434,7 +435,7 @@ function renderDetail(state, date, sums, opt = {}) {
   }).join('');
   // v1.2.26: 추억 썸네일을 누르면 추억 수정 폼 대신 읽기 전용 뷰어(openLightbox, kind:'polaroid')가 열린다. 수정은 뷰어의 [수정]에서만.
   const memHTML = memories.length ? `<div class="mem-list cal-mem-list">${memories.map(m => `<div class="mem-card" data-memory-id="${esc(m.id)}">
-      <button type="button" class="mem-thumb" data-act="memory-view" data-id="${esc(m.id)}" aria-label="${esc(m.title || '추억')} · ${esc(prettyDate(m.date))} 크게 보기"><img src="${esc(m.photo)}" alt="${esc(m.title || '추억')} · ${esc(m.date || '')}"></button>
+      <button type="button" class="mem-thumb" data-act="memory-view" data-id="${esc(m.id)}" aria-label="${esc(m.title || '추억')} · ${esc(prettyDate(m.date))} 크게 보기"><img src="${esc(m.photo)}" alt="${esc(m.title || '추억')} · ${esc(fmtKoDate(m.date))}"></button>
       <div class="grow" style="min-width:0">
         <button type="button" class="mem-title-btn small bold ellipsis" data-act="memory-view" data-id="${esc(m.id)}"><span class="dot entry-dot memory" aria-hidden="true"></span>${esc(m.title || '추억')}</button>
         ${m.note ? `<div class="tiny muted" style="overflow-wrap:anywhere">${esc(m.note)}</div>` : ''}
@@ -585,10 +586,10 @@ function renderBillAnalysis(state, ctx) {
   const itemRow = (t, tone) => `<div class="row between" style="padding:4px 0;min-height:32px"><span class="small bold">${esc(t.name)}</span><span class="small num bold" style="color:${tone === 'up' ? 'var(--danger-text)' : 'var(--ok-text)'}">${t.diff_prev > 0 ? '+' : '−'}${esc(fmtWon(Math.abs(t.diff_prev)))}</span></div>`;
   return `<div class="card" id="bill-analysis-card">
     <div class="row between">
-      <div><div class="section-title">관리비 분석</div><div class="section-sub">${esc(b.billing_month)}분 · 총 ${esc(fmtWon(b.total_amount))}${b.mom_diff != null ? ` · 전월 대비 ${b.mom_diff >= 0 ? '+' : '−'}${esc(fmtWon(Math.abs(b.mom_diff)))}` : ''}</div></div>
+      <div><div class="section-title">관리비 분석</div><div class="section-sub">${esc(fmtKoMonth(b.billing_month))}분 · 총 ${esc(fmtWon(b.total_amount))}${b.mom_diff != null ? ` · 전월 대비 ${b.mom_diff >= 0 ? '+' : '−'}${esc(fmtWon(Math.abs(b.mom_diff)))}` : ''}</div></div>
       <button class="btn ghost sq" type="button" data-act="bill-detail">상세</button>
     </div>
-    <div class="item-line">${b.due_date ? `<span class="dday tone-${dday ? dday.tone : 'muted'}">${dday ? esc(dday.label) : '미확인'}</span><span>납부 마감 ${esc(b.due_date)}</span>` : '<span class="chip-unknown">납부 마감일 미확인</span>'}${b.payment_method ? `<span class="badge tone-muted">${esc(b.payment_method)}</span>` : ''}</div>
+    <div class="item-line">${b.due_date ? `<span class="dday tone-${dday ? dday.tone : 'muted'}">${dday ? esc(dday.label) : '미확인'}</span><span>납부 마감 <span class="nw">${esc(fmtKoDate(b.due_date))}</span></span>` : '<span class="chip-unknown">납부 마감일 미확인</span>'}${b.payment_method ? `<span class="badge tone-muted">${esc(b.payment_method)}</span>` : ''}</div>
     <div class="row wrap mt8" style="gap:6px">
       ${rollover != null ? `<span class="badge ${rollover >= 0 ? 'tone-ok' : 'tone-danger'}">관리비 예산 ${esc(fmtMan(budget))} 대비 ${rollover >= 0 ? '+' : '−'}${esc(fmtMan(Math.abs(rollover)))} ${rollover >= 0 ? '이월' : '초과'}</span>` : ''}
       ${longTerm && longTerm.amount != null ? `<span class="badge tone-muted">장기수선충당금 ${esc(fmtWon(longTerm.amount))}${bills.length > 1 ? ` · 누적 ${esc(fmtWon(cumLong))}` : ''}</span>` : ''}
@@ -737,7 +738,7 @@ export function render(state) {
   // 가계부 모드 1줄 요약 — 입금 | 지출·예산 N% | 잔액
   const summaryHTML = mode === 'ledger' ? `<div class="summary-bar" role="group" aria-label="이번 달 요약">
       <div class="sb-cell sb-l"><div class="sb-label">입금</div><div class="sb-val num">${esc(fmtWon(totalIn))}</div><div class="sb-sub">${inc.total ? '급여' : ''}${inc.total && sums.income ? '+' : ''}${sums.income ? '수입' : ''}${!inc.total && !sums.income ? '없음' : ''}</div></div>
-      <div class="sb-cell sb-c"><div class="sb-label${budgetPct > 100 ? ' over' : ''}">${budgetPct > 100 ? '지출 · 예산 초과' : `지출 · 예산 ${budgetPct}%`}</div><div class="sb-val num"${budgetPct > 100 ? ' style="color:var(--danger-text)"' : ''}>${esc(fmtWon(expense))}</div><div class="sb-sub">${budgetPct > 100 ? '예산 초과' : `예산 ${budgetPct}%`}</div></div>
+      <button type="button" class="sb-cell sb-c sb-c-btn" data-act="open-spend-chart" data-month="${month}" aria-label="${y}년 ${m}월 카테고리별 지출 다이어그램 보기"><div class="sb-label${budgetPct > 100 ? ' over' : ''}">${budgetPct > 100 ? '지출 · 예산 초과' : `지출 · 예산 ${budgetPct}%`}</div><div class="sb-val num"${budgetPct > 100 ? ' style="color:var(--danger-text)"' : ''}>${esc(fmtWon(expense))}</div><div class="sb-sub">${budgetPct > 100 ? '예산 초과' : `예산 ${budgetPct}%`}</div></button>
       <div class="sb-cell sb-r"><div class="sb-label">잔액</div><div class="sb-val num" style="${balance < 0 ? 'color:var(--danger-text)' : ''}">${esc(fmtWon(balance))}</div><div class="sb-sub">입금−지출</div></div>
     </div>` : '';
 
@@ -746,8 +747,9 @@ export function render(state) {
   // v1.2.34 테마별 월 표기 — 벽걸이 12月 · 에디토리얼 DEC. · 모노하 12 / 기본·갤러리는 기존 '2026년 12월'
   const MON_EN = ['JAN.', 'FEB.', 'MAR.', 'APR.', 'MAY', 'JUN.', 'JUL.', 'AUG.', 'SEP.', 'OCT.', 'NOV.', 'DEC.'];
   const MON_EN_FULL = ['JANUARY', 'FEBRUARY', 'MARCH', 'APRIL', 'MAY', 'JUNE', 'JULY', 'AUGUST', 'SEPTEMBER', 'OCTOBER', 'NOVEMBER', 'DECEMBER'];
+  const MON_EN_TITLE = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   // v1.2.35: 옛날 벽걸이는 거대한 숫자(1 / 12)만 — 月 생략, 옆에 2027 JANUARY 丁未年
-  const themedMonth = calTheme === 'wall' ? String(m) : calTheme === 'poster' ? MON_EN[m - 1] : calTheme === 'monoha' ? String(m).padStart(2, '0') : '';
+  const themedMonth = calTheme === 'wall' ? String(m) : calTheme === 'poster' ? MON_EN_TITLE[m - 1] : calTheme === 'monoha' ? String(m) : '';
   // v1.2.34: 옛날 벽걸이 헤더 — 丙午年 간지 + 음력 범위(이 달 1일~마지막 날의 음력)
   const lastInMonth = `${month}-${String(curInfo.cells.filter(c => c.inMonth).length).padStart(2, '0')}`;
   const lFirst = calTheme === 'wall' ? lunarDate(`${month}-01`) : null;
@@ -1180,8 +1182,8 @@ export function openBillDetailSheet(state, ctx, billId) {
   const items = [...(b.items || [])].sort((a, b2) => (b2.amount || 0) - (a.amount || 0));
   const html = `<div class="stack">
     <div class="card soft tight">
-      <div class="row between"><span class="bold">${esc(b.billing_month)}분</span><span class="item-amt">${esc(fmtWon(b.total_amount))}</span></div>
-      <div class="small muted mt4">납부 마감 ${esc(b.due_date || '미확인')}${b.payment_method ? ' · ' + esc(b.payment_method) : ''}${b.mom_diff != null ? ` · 전월 대비 ${b.mom_diff >= 0 ? '+' : '−'}${esc(fmtWon(Math.abs(b.mom_diff)))}` : ''}</div>
+      <div class="row between"><span class="bold">${esc(fmtKoMonth(b.billing_month))}분</span><span class="item-amt">${esc(fmtWon(b.total_amount))}</span></div>
+      <div class="small muted mt4">납부 마감 <span class="nw">${esc(fmtKoDate(b.due_date) || '미확인')}</span>${b.payment_method ? ' · ' + esc(b.payment_method) : ''}${b.mom_diff != null ? ` · 전월 대비 ${b.mom_diff >= 0 ? '+' : '−'}${esc(fmtWon(Math.abs(b.mom_diff)))}` : ''}</div>
     </div>
     <div class="card tight">
       <div class="small bold muted" style="margin-bottom:4px">항목 ${items.length}</div>
@@ -1433,6 +1435,7 @@ export const actions = {
   'cal-year-next': () => { const st = import_store().store; if (!st) return; const mm = st.state.settings.calendar_month || currentMonthKST(); calPickerYear = (calPickerYear == null ? Number(mm.slice(0, 4)) : calPickerYear) + 1; if (document.querySelector('#cal-menu-sheet')) refreshCalMenuSheet(st.state); else openCalMenuSheet(st.state); },
   'cal-month-set': (ds) => { swipeCancel(); const st = import_store().store; if (!st) return; calPickerYear = null; closeSheet(true); setCalMonth(st.state, ds.month); st.save('month'); },
   'open-stats': () => openStatsSheet(),
+  'open-spend-chart': (ds) => openSpendChartSheet({ month: ds.month || undefined, seg: 'expense' }),
   'open-bill': () => openBillAnalysisSheet(),
   'memory-add': (ds, el, e, ctx) => openMemorySheet(import_store().state, ctx, ds.date, null),
   // v1.2.26: 읽기 전용 추억 뷰어 → [수정]을 눌렀을 때만 수정 폼
@@ -1484,7 +1487,7 @@ function openSubListSheet(state, group, sub) {
     const c = catById(state, t.category_id);
     return c && c.group_name === group && c.sub_name === sub;
   }).sort((a, b) => b.entry_date.localeCompare(a.entry_date));
-  const html = txs.length ? txs.map(t => `<div class="entry-row"><div class="entry-main"><div class="entry-title">${esc(t.memo || sub)}</div><div class="entry-sub">${esc(t.entry_date)} · ${esc(ownerName(state, t.member))}${t.payment_method ? ' · ' + esc(t.payment_method) : ''}</div></div><span class="entry-amt">${esc(fmtWon(t.amount))}</span></div>`).join('') : '<div class="empty">내역이 없어요</div>';
+  const html = txs.length ? txs.map(t => `<div class="entry-row"><div class="entry-main"><div class="entry-title">${esc(t.memo || sub)}</div><div class="entry-sub"><span class="nw">${esc(fmtKoDate(t.entry_date))}</span> · ${esc(ownerName(state, t.member))}${t.payment_method ? ' · ' + esc(t.payment_method) : ''}</div></div><span class="entry-amt">${esc(fmtWon(t.amount))}</span></div>`).join('') : '<div class="empty">내역이 없어요</div>';
   openSheet({ title: `${sub} 내역`, html });
 }
 
