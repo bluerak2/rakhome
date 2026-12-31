@@ -300,55 +300,149 @@ function findGroup(st, key) {
 }
 
 // ── 화면 상태 ───────────────────────────────
-const ui = { seg: 'culture', kind: 'all', author: 'all', status: 'all', mode: 'list', view: 'list', detailKey: null, diaryId: null, calMonth: null, calDay: null };
-let activeSheet = null;
-let activePaint = null;
+//  v1.2.30: 「기록」 탭(전체 화면)이 기본 진입 — 같은 기록장 UI 를 탭 뿌리([data-rec-root])에 그린다.
+//  openRecordsSheet(ctx) 는 ctx.switchTab('records') 로 탭을 열고, switchTab 이 없는 환경(레거시)에서만 시트로 연다.
+const ui = { seg: 'culture', kind: 'all', author: 'all', status: 'all', mode: 'list', view: 'list', detailKey: null, diaryId: null, calMonth: null, calDay: null, q: '', _focusSearch: false };
+let activeRoot = null;      // 지금 기록장 UI 가 그려진 뿌리(탭 루트 또는 시트)
+let activeIsTab = false;
 let activeCtx = null;
 let mqWide = null;
 let mqWideHandler = null;
+let mqPc = null;
+let mqPcHandler = null;
+let recordsShortcutInstalled = false;
 
-function repaint() { try { if (activePaint) activePaint(); } catch (e) { console.error('[rakhome] records repaint', e); } }
+function ensureUiDefaults() {
+  if (!ui.calMonth) ui.calMonth = currentMonthKST();
+  if (!ui.calDay) ui.calDay = todayKST();
+  if (typeof ui.q !== 'string') ui.q = '';
+}
+export function resetRecordsUi() {
+  ui.mode = 'list'; ui.seg = 'culture'; ui.kind = 'all'; ui.author = 'all'; ui.status = 'all'; ui.detailKey = null; ui.diaryId = null;
+  ui.view = 'list'; ui.calMonth = currentMonthKST(); ui.calDay = todayKST(); ui.q = ''; ui._focusSearch = false;
+}
+// 데스크톱(≥1024px) 3단 레이아웃 — 좌측 사이드바 · 목록 · 책 펼침/상세
+export function isPcWide() {
+  try { return !!(window.matchMedia && window.matchMedia('(min-width: 1024px)').matches); } catch (e) { return false; }
+}
+function recBodyEl(root) { return root ? (root.querySelector('.sheet-body') || root) : null; }
+function repaint() { try { if (activeRoot && activeRoot.isConnected) paint(activeRoot); } catch (e) { console.error('[rakhome] records repaint', e); } }
+
+// ── 검색(제목·후기·태그·메타) ───────────────────
+function recQNorm(v) { return String(v || '').toLowerCase().replace(/\s+/g, ' ').trim(); }
+function entryMatchesQ(e, q) {
+  if (!q) return true;
+  const m = e.meta || {};
+  const hay = [e.title, e.review, e.progress_note, e.venue, m.creator, m.genre, m.year, ...(e.tags || [])].filter(Boolean).join(' ');
+  return recQNorm(hay).includes(q);
+}
+function diaryMatchesQ(d, q) {
+  if (!q) return true;
+  return recQNorm([d.title, d.body, d.date].filter(Boolean).join(' ')).includes(q);
+}
+
+// ── 이벤트 연결(탭 루트·시트 공용) ─────────────
+function bindRecordsRoot(root) {
+  root.addEventListener('click', onRecordsClick);
+  root.addEventListener('change', onRecordsChange);
+  root.addEventListener('input', onRecordsInput);
+  // v1.2.29: 원격 표지(img)가 실패하면 깨진 이미지 아이콘 대신 카테고리 색 박스로 fallback
+  root.addEventListener('error', onRecordsImgError, true);
+  root.addEventListener('compositionend', (e) => { if (e.target && e.target.id === 'rec-search') { ui.q = e.target.value || ''; updateSearchResults(); } });
+}
+function ensureMediaListeners() {
+  try {
+    if (!mqWide && window.matchMedia) {
+      // v1.2.27: 폴드 접기↔펼치기(≥700px 경계) · v1.2.30: ≥1024px PC 3단 — 경계가 바뀌면 다시 그린다
+      mqWide = window.matchMedia('(min-width: 700px)');
+      mqWideHandler = () => repaint();
+      if (mqWide.addEventListener) mqWide.addEventListener('change', mqWideHandler);
+      else if (mqWide.addListener) mqWide.addListener(mqWideHandler);
+      mqPc = window.matchMedia('(min-width: 1024px)');
+      mqPcHandler = () => repaint();
+      if (mqPc.addEventListener) mqPc.addEventListener('change', mqPcHandler);
+      else if (mqPc.addListener) mqPc.addListener(mqPcHandler);
+    }
+  } catch (e) {}
+}
+
+// ── 「기록」 탭 모듈 계약(app.js) ──
+//  render(state, ctx) : #view 안에 들어갈 껍데기(헤더 + 본문 자리) — app.js 가 innerHTML 로 넣는다
+//  afterRender(view, ctx) : DOM 이 붙은 뒤 paint() 로 내용을 그리고 이벤트를 연결한다
+//  onEnter(ctx) : 탭에 처음 들어올 때 한 번 — 내 🔒 나만 보기 기록 pull
+export function render(state, ctx) {
+  activeCtx = ctx || activeCtx;
+  ensureUiDefaults();
+  return `<div class="rec-tab-root" id="records-sheet" data-rec-root>
+    <div class="rec-tab-head">
+      <h1 class="sheet-title rec-tab-title">기록장</h1>
+      <button type="button" class="btn primary sq rec-add-top" data-rec-add="1" aria-label="새 기록">+ 기록</button>
+    </div>
+    <div class="sheet-body rec-tab-body" data-rec-body></div>
+  </div>`;
+}
+export function afterRender(view, ctx) {
+  activeCtx = ctx || activeCtx;
+  const root = view && view.querySelector ? view.querySelector('[data-rec-root]') : null;
+  if (!root) return;
+  activeRoot = root; activeIsTab = true;
+  ensureMediaListeners();
+  bindRecordsRoot(root);
+  paint(root);
+}
+let keepUiOnEnter = false; // 방금 저장해서 상세로 들어가는 경우 — 탭 진입 초기화를 건너뛴다
+export function onEnter(ctx) {
+  activeCtx = ctx || activeCtx;
+  if (keepUiOnEnter) keepUiOnEnter = false;
+  else resetRecordsUi();      // 탭에 새로 들어오면 기록장 첫 화면(문화 목록)으로 — 예전 「기록장」 시트를 새로 열던 동작과 같다
+  repaint();
+  pullPrivateRecords();
+}
+// 저장 후 상세로: 기록 탭에 있으면 바로 repaint, 다른 탭이면 기록 탭으로 옮기며 방금 저장한 상세를 유지한다
+function showSavedDetailOnTab() {
+  const onRecTab = !!(window.__rakhome && window.__rakhome.tab === 'records');
+  if (activeIsTab && onRecTab) { repaint(); return; }
+  if (activeCtx && typeof activeCtx.switchTab === 'function') { keepUiOnEnter = true; activeCtx.switchTab('records'); repaint(); return; }
+  repaint();
+}
+export function resetTransient() { resetRecordsUi(); } // 기록 탭을 떠나거나 같은 탭을 다시 누르면 첫 화면으로
+function pullPrivateRecords() {
+  // v1.2.28: 연결된 본인 계정의 '나만 보기' 비공개 기록을 조용히 내려받는다(테이블 없으면 0 · 무영향)
+  // v1.2.29: await 동안 동기화 적용(store.replace)으로 상태 객체가 바뀌어도 최신 상태에 병합하도록 getter 를 넘긴다
+  import('./private-sync.js').then(m => m.pullPrivate(() => store().state, () => { try { store().save('private-pull'); repaint(); } catch (e) {} })).catch(() => {});
+}
 
 export function openRecordsSheet(ctx, opts = {}) {
   activeCtx = ctx || null;
-  if (!opts.keepView) {
-    ui.mode = 'list'; ui.seg = 'culture'; ui.kind = 'all'; ui.author = 'all'; ui.status = 'all'; ui.detailKey = null; ui.diaryId = null;
-    ui.view = 'list'; ui.calMonth = currentMonthKST(); ui.calDay = todayKST();
-  }
-  if (!ui.calMonth) ui.calMonth = currentMonthKST();
-  if (!ui.calDay) ui.calDay = todayKST();
+  if (!opts.keepView) resetRecordsUi();
+  ensureUiDefaults();
+  // v1.2.30: 기록장은 시트가 아니라 전체 화면 「기록」 탭이다
+  if (ctx && typeof ctx.switchTab === 'function') { ctx.switchTab('records'); return null; }
+  // 폴백(switchTab 이 없는 환경): 예전처럼 시트로 연다
   resetSheetHistory();
   return openSheet({
     title: '기록장', html: '', wide: true, id: 'records-sheet',
     onMount(sheet) {
-      activeSheet = sheet;
+      activeRoot = sheet; activeIsTab = false;
       const head = sheet.querySelector('.sheet-head');
       if (head && !head.querySelector('[data-rec-add]')) {
         const b = document.createElement('button');
         b.type = 'button'; b.className = 'btn primary sq rec-add-top'; b.dataset.recAdd = '1'; b.textContent = '+ 기록';
         head.appendChild(b);
       }
-      sheet.addEventListener('click', onRecordsClick);
-      sheet.addEventListener('change', onRecordsChange);
-      sheet.addEventListener('input', onRecordsInput);
-      activePaint = () => paint(sheet);
-      // v1.2.29: 원격 표지(img)가 실패하면 깨진 이미지 아이콘 대신 카테고리 색 박스로 fallback
-      sheet.addEventListener('error', onRecordsImgError, true);
-      // v1.2.28: 연결된 본인 계정의 '나만 보기' 비공개 기록을 조용히 내려받는다(테이블 없으면 0 · 무영향)
-      // v1.2.29: await 동안 동기화 적용(store.replace)으로 상태 객체가 바뀌어도 최신 상태에 병합하도록 getter 를 넘긴다
-      import('./private-sync.js').then(m => m.pullPrivate(() => store().state, () => { try { store().save('private-pull'); repaint(); } catch (e) {} })).catch(() => {});
-      // v1.2.27: 폴드 접기↔펼치기(≥700px 경계)에 따라 모바일 상세 ↔ 책 펼침 뷰를 자동 전환
-      try {
-        if (!mqWide && window.matchMedia) {
-          mqWide = window.matchMedia('(min-width: 700px)');
-          mqWideHandler = () => { if (activeSheet && activeSheet.isConnected) paint(activeSheet); };
-          if (mqWide.addEventListener) mqWide.addEventListener('change', mqWideHandler);
-          else if (mqWide.addListener) mqWide.addListener(mqWideHandler);
-        }
-      } catch (e) {}
+      ensureMediaListeners();
+      bindRecordsRoot(sheet);
+      pullPrivateRecords();
       paint(sheet);
     },
   });
+}
+
+function reopenAfterDelete() {
+  if (activeIsTab && activeRoot && activeRoot.isConnected) { paint(activeRoot); return; }
+  resetSheetHistory();
+  if (activeCtx && typeof activeCtx.switchTab === 'function') { activeCtx.switchTab('records'); return; }
+  openRecordsSheet(activeCtx, { keepView: true });
 }
 
 // v1.2.29: 표지·포스터 img 로드 실패 → 컨테이너에 fallback 클래스(rec-cover-empty · rec-img-fail)
@@ -361,20 +455,34 @@ function onRecordsImgError(ev) {
   else box.classList.add('rec-cover-empty');
 }
 
-function paint(sheet) {
-  if (!sheet || !sheet.isConnected) return;
-  const body = sheet.querySelector('.sheet-body');
+function paint(root) {
+  if (!root || !root.isConnected) return;
+  const body = recBodyEl(root);
   if (!body) return;
   const st = store().state;
-  if (ui.mode === 'detail' && ui.detailKey) { body.innerHTML = detailHTML(st); afterDetailPaint(sheet); return; }
+  ensureUiDefaults();
+  const pc = activeIsTab && isPcWide();
+  body.classList.toggle('rec-pc-on', pc);
+  if (pc) { body.innerHTML = pcHTML(st); restoreSearchFocus(root); return; }
+  if (ui.mode === 'detail' && ui.detailKey) { body.innerHTML = detailHTML(st); afterDetailPaint(root); return; }
   if (ui.mode === 'diary' && ui.diaryId) { body.innerHTML = diaryDetailHTML(st); return; }
-  if (ui.seg === 'diary') { body.innerHTML = diaryListHTML(st); return; }
-  if (ui.view === 'calendar') { body.innerHTML = calendarHTML(st); return; }
+  if (ui.seg === 'diary') { body.innerHTML = diaryListHTML(st); restoreSearchFocus(root); return; }
+  if (ui.view === 'calendar') { body.innerHTML = calendarHTML(st); restoreSearchFocus(root); return; }
   body.innerHTML = listHTML(st);
+  restoreSearchFocus(root);
+}
+// 검색 입력 중에는 다시 그린 뒤에도 포커스·커서를 검색창 끝에 둔다
+function restoreSearchFocus(root) {
+  if (!ui._focusSearch) return;
+  ui._focusSearch = false;
+  try {
+    const inp = root.querySelector('#rec-search');
+    if (inp) { inp.focus(); const n = inp.value.length; if (inp.setSelectionRange) inp.setSelectionRange(n, n); }
+  } catch (e) {}
 }
 
-function afterDetailPaint(sheet) {
-  const img = sheet.querySelector('[data-rec-hero-img]');
+function afterDetailPaint(root) {
+  const img = root.querySelector('[data-rec-hero-img]');
   const aid = img && img.dataset.asset;
   if (img && aid) {
     resolveAsset(store().state, aid).then(full => { if (full && img.isConnected) img.src = full; }).catch(() => {});
@@ -400,26 +508,40 @@ function viewSegHTML() {
   </div>`;
 }
 
-function listHTML(st) {
-  const entries = readEntries(st);
-  const allGroups = groupEntries(entries);
-  const groups = groupEntries(entries.filter(e => (ui.kind === 'all' || e.kind === ui.kind) && (ui.author === 'all' || e.author === ui.author) && (ui.status === 'all' || e.status === ui.status)));
-  const rated = entries.filter(e => e.rating >= 0.5);
-  const avg = rated.length ? (rated.reduce((a, e) => a + e.rating, 0) / rated.length).toFixed(1) : null;
-  const together = allGroups.filter(g => g.authors.size >= 2).length;
-  const stats = [`${allGroups.length}편`, together ? `함께 본 작품 ${together}` : '', avg ? `평균 ★ ${avg}` : ''].filter(Boolean).join(' · ');
-  return `<div class="rec-wrap">
-    <div class="rec-top">${segHTML()}${viewSegHTML()}</div>
-    <div class="rec-stats tiny muted">${esc(stats)}</div>
-    <div class="chip-row chip-scroll rec-kinds" role="group" aria-label="카테고리">
+function searchBoxHTML() {
+  return `<div class="rec-searchbox"><input class="input rec-search" id="rec-search" type="search" value="${esc(ui.q)}" placeholder="제목·후기 검색 (Ctrl+K)" aria-label="기록 검색" autocomplete="off" enterkeyhint="search"><button type="button" class="rec-search-clear" data-rec-qclear aria-label="검색어 지우기"${ui.q ? '' : ' hidden'}>✕</button></div>`;
+}
+function filterControlsHTML(st) {
+  return `<div class="chip-row chip-scroll rec-kinds" role="group" aria-label="카테고리">
       ${[['all', '전체'], ...REC_KINDS].map(([k, l]) => `<button type="button" class="chip${ui.kind === k ? ' active' : ''}" aria-pressed="${ui.kind === k ? 'true' : 'false'}" data-rec-kind="${k}">${esc(l)}</button>`).join('')}
     </div>
     <div class="rec-filter-row">${authorSegHTML(st)}</div>
     <div class="chip-row chip-scroll rec-status" role="group" aria-label="상태 필터">
       ${[['all', '전체'], ...REC_STATUS].map(([k, l]) => `<button type="button" class="chip${ui.status === k ? ' active' : ''}" aria-pressed="${ui.status === k ? 'true' : 'false'}" data-rec-status="${k}">${esc(l)}</button>`).join('')}
-    </div>
-    <div class="rec-list">${groups.map(g => cardHTML(g, st)).join('') || '<div class="empty">기록이 없어요 — [+ 기록]으로 게임·영화·드라마·책·공연을 남겨 보세요</div>'}</div>
-    <div class="tiny muted rec-foot">같은 작품은 한 카드로 묶여요 · 카드를 누르면 리뷰를 자세히 볼 수 있어요</div>
+    </div>`;
+}
+function listStatsText(st) {
+  const entries = readEntries(st);
+  const allGroups = groupEntries(entries);
+  const rated = entries.filter(e => e.rating >= 0.5);
+  const avg = rated.length ? (rated.reduce((a, e) => a + e.rating, 0) / rated.length).toFixed(1) : null;
+  const together = allGroups.filter(g => g.authors.size >= 2).length;
+  return [`${allGroups.length}편`, together ? `함께 본 작품 ${together}` : '', avg ? `평균 ★ ${avg}` : ''].filter(Boolean).join(' · ');
+}
+function listBodyHTML(st) {
+  const entries = readEntries(st);
+  const q = recQNorm(ui.q);
+  const groups = groupEntries(entries.filter(e => (ui.kind === 'all' || e.kind === ui.kind) && (ui.author === 'all' || e.author === ui.author) && (ui.status === 'all' || e.status === ui.status) && entryMatchesQ(e, q)));
+  return `<div class="rec-list">${groups.map(g => cardHTML(g, st)).join('') || `<div class="empty">${q ? '검색 결과가 없어요' : '기록이 없어요 — [+ 기록]으로 게임·영화·드라마·책·공연을 남겨 보세요'}</div>`}</div>
+    <div class="tiny muted rec-foot">같은 작품은 한 카드로 묶여요 · 카드를 누르면 리뷰를 자세히 볼 수 있어요</div>`;
+}
+function listHTML(st) {
+  return `<div class="rec-wrap">
+    <div class="rec-top">${segHTML()}${viewSegHTML()}</div>
+    <div class="rec-stats tiny muted">${esc(listStatsText(st))}</div>
+    ${activeIsTab ? searchBoxHTML() : ''}
+    ${filterControlsHTML(st)}
+    <div data-rec-results>${listBodyHTML(st)}</div>
   </div>`;
 }
 
@@ -448,13 +570,11 @@ function cardHTML(g, st) {
   </button>`;
 }
 
-function diaryListHTML(st) {
+function diaryBodyHTML(st) {
   const all = readDiary(st);
-  const list = all.filter(d => ui.author === 'all' || d.author === ui.author).sort((a, b) => String(b.date || b.updated_at || '').localeCompare(String(a.date || a.updated_at || '')));
-  return `<div class="rec-wrap">
-    <div class="rec-top">${segHTML()}<div class="rec-stats tiny muted">${all.length}편</div></div>
-    <div class="rec-filter-row">${authorSegHTML(st)}</div>
-    <div class="rec-list">${list.map(d => {
+  const q = recQNorm(ui.q);
+  const list = all.filter(d => (ui.author === 'all' || d.author === ui.author) && diaryMatchesQ(d, q)).sort((a, b) => String(b.date || b.updated_at || '').localeCompare(String(a.date || a.updated_at || '')));
+  return `<div class="rec-list">${list.map(d => {
       const p0 = (d.photos || []).find(p => p && p.thumb);
       const excerpt = d.body ? (d.body.length > 70 ? d.body.slice(0, 70) + '…' : d.body) : '';
       const dpriv = d.visibility === 'private';
@@ -467,8 +587,44 @@ function diaryListHTML(st) {
           ${excerpt ? `<span class="rec-excerpt">${esc(excerpt)}</span>` : ''}
         </span>
       </button>`;
-    }).join('') || '<div class="empty">일기가 없어요 — [+ 기록]으로 오늘의 일기를 남겨 보세요</div>'}</div>
-    <div class="tiny muted rec-foot">일기는 제목·날짜·본문·사진만 담아요(별점·상태·표지 없음)</div>
+    }).join('') || `<div class="empty">${q ? '검색 결과가 없어요' : '일기가 없어요 — [+ 기록]으로 오늘의 일기를 남겨 보세요'}</div>`}</div>
+    <div class="tiny muted rec-foot">일기는 제목·날짜·본문·사진만 담아요(별점·상태·표지 없음)</div>`;
+}
+function diaryListHTML(st) {
+  const all = readDiary(st);
+  return `<div class="rec-wrap">
+    <div class="rec-top">${segHTML()}<div class="rec-stats tiny muted">${all.length}편</div></div>
+    ${activeIsTab ? searchBoxHTML() : ''}
+    <div class="rec-filter-row">${authorSegHTML(st)}</div>
+    <div data-rec-results>${diaryBodyHTML(st)}</div>
+  </div>`;
+}
+
+// ── v1.2.30 PC 넓은 화면(≥1024px) 3단 — 좌측 사이드바 · 목록 · 책 펼침/상세 ──
+function pcHTML(st) {
+  let right = '';
+  if (ui.mode === 'detail' && ui.detailKey) {
+    const g = findGroup(st, ui.detailKey);
+    right = g ? bookDetailHTML(g, st) : '<div class="empty">기록을 찾을 수 없어요</div>';
+  } else if (ui.mode === 'diary' && ui.diaryId) {
+    const d = readDiary(st).find(x => x.id === ui.diaryId);
+    right = d ? bookDiaryHTML(d, st) : '<div class="empty">일기를 찾을 수 없어요</div>';
+  } else {
+    right = `<div class="rec-pc-empty"><div class="bold">기록을 골라 주세요</div><div class="tiny muted mt4">가운데 목록에서 작품을 누르면 여기에 펼쳐 보여요.<br>Ctrl+K 검색 · Alt+N 새 기록</div></div>`;
+  }
+  let mid;
+  if (ui.seg === 'diary') mid = `<div class="rec-wrap rec-pc-listwrap"><div class="rec-stats tiny muted">${readDiary(st).length}편</div><div data-rec-results>${diaryBodyHTML(st)}</div></div>`;
+  else if (ui.view === 'calendar') mid = calendarHTML(st, true);
+  else mid = `<div class="rec-wrap rec-pc-listwrap"><div class="rec-stats tiny muted">${esc(listStatsText(st))}</div><div data-rec-results>${listBodyHTML(st)}</div></div>`;
+  return `<div class="rec-pc">
+    <aside class="rec-pc-side" aria-label="기록장 메뉴">
+      <div class="rec-pc-sidebox">${segHTML()}${viewSegHTML()}</div>
+      ${searchBoxHTML()}
+      ${ui.seg === 'culture' ? filterControlsHTML(st) : `<div class="rec-filter-row">${authorSegHTML(st)}</div>`}
+      <div class="tiny muted rec-pc-tip">Ctrl+K 검색 · Alt+N 새 기록</div>
+    </aside>
+    <section class="rec-pc-mid" aria-label="기록 목록">${mid}</section>
+    <section class="rec-pc-right" aria-label="선택한 기록">${right}</section>
   </div>`;
 }
 
@@ -511,7 +667,7 @@ function calDayEntries(st, date) {
   }
   return out;
 }
-function calendarHTML(st) {
+function calendarHTML(st, pcMode) {
   const cal = buildCultureCalendar(readEntries(st), ui.calMonth, { author: ui.author, today: todayKST() });
   const sel = ui.calDay && cal.weeks.some(w => w.days.some(d => d.inMonth && d.date === ui.calDay)) ? ui.calDay : null;
   const dayGroups = sel ? groupEntries(calDayEntries(st, sel)) : [];
@@ -544,7 +700,7 @@ function calendarHTML(st) {
     </button>`;
   }).join('');
   return `<div class="rec-wrap rec-cal-wrap">
-    <div class="rec-top">${segHTML()}${viewSegHTML()}</div>
+    ${pcMode ? '' : `<div class="rec-top">${segHTML()}${viewSegHTML()}</div>`}
     <div class="rec-cal-head">
       <div class="rec-cal-title"><span class="rec-cal-year">${cal.year}</span><span class="rec-cal-month">${cal.monthNum}월</span></div>
       <div class="rec-cal-nav"><button type="button" class="rec-cal-arrow" data-rec-cal-prev aria-label="이전 달">‹</button><button type="button" class="rec-cal-arrow" data-rec-cal-next aria-label="다음 달">›</button></div>
@@ -582,10 +738,14 @@ function reviewCardHTML(e, st) {
   </div>`;
 }
 
+function recAuthorsText(g, st) {
+  return [...g.authors].map(a => authorName(st, a)).join(' · ');
+}
 function detailHTML(st) {
   const g = findGroup(st, ui.detailKey);
   if (!g) return '<div class="empty">기록을 찾을 수 없어요</div>';
   if (isWideBook()) return bookDetailHTML(g, st);
+  // v1.2.30: 접은 화면(<700px) — 1쪽짜리 책 읽기 뷰(아이보리 종이 · 머리말 · 제목 마루부리 · 본문 손글씨 18px · 세로 스크롤)
   const latest = g.latest;
   const cover = g.entries.map(e => e.cover).find(c => recCoverOf(c)) || null;
   const heroThumb = cover ? recCoverFull(cover) : '';
@@ -599,23 +759,32 @@ function detailHTML(st) {
   const shotsN = g.entries.reduce((a, e) => a + ((e.shots || []).length), 0); if (shotsN) stats.push(`스크린샷 ${shotsN}장`);
   if (g.authors.size >= 2) stats.push('둘 다 봤어요');
   const otherAuthor = g.authors.has('me') ? (g.authors.has('wife') ? null : 'wife') : 'me';
-  return `<div class="rec-wrap rec-detail">
-    <div class="rec-detail-bar">
+  const latestDate = recEntryDateText(latest) || g.entries.map(e => recEntryDateText(e)).find(Boolean) || '';
+  const headLine = [latest.title || '제목 없음', recAuthorsText(g, st), latestDate].filter(Boolean).join(' · ');
+  const badgeTxt = `${g.authors.size >= 2 ? '둘 다 봄 · ' : ''}리뷰 ${g.entries.length}`;
+  const reviews = g.entries.map(e => reviewCardHTML(e, st)).join('<div class="rec-book-sep rec-paper-sep" aria-hidden="true">◦ ◦ ◦</div>');
+  return `<div class="rec-wrap rec-detail rec-read">
+    <div class="rec-detail-bar rec-read-bar">
       <button type="button" class="btn ghost sq rec-back" data-rec-back>‹ 목록</button>
       <span class="tiny muted grow rec-crumb">기록장 › ${esc(REC_KIND_LABEL[latest.kind] || '기록')}</span>
+      <button type="button" class="btn ghost sq rec-pdf-btn" data-rec-pdf="${esc(latest.id)}" aria-label="PDF로 내보내기" title="PDF로 내보내기">PDF</button>
       <button type="button" class="btn soft sq" data-rec-edit="${esc(latest.id)}">수정</button>
     </div>
-    <div class="rec-hero ${heroThumb ? '' : 'rec-hero-empty rec-k-' + esc(latest.kind || 'game')}" data-rec-fb data-rec-hero="${esc(latest.id)}" role="button" tabindex="0" aria-label="${esc(latest.title || '기록')} 표지 크게 보기">
-      ${heroThumb ? `<img data-rec-hero-img data-asset="${esc(cover.asset || '')}" src="${esc(heroThumb)}" alt="${esc(latest.title || '')} 표지" decoding="async" referrerpolicy="no-referrer" data-rec-img>` : ''}
-      <span class="rec-hero-badge">${g.authors.size >= 2 ? '둘 다 봄 · ' : ''}리뷰 ${g.entries.length}</span>
-      <div class="rec-hero-overlay">
-        <div class="rec-hero-title">${esc(latest.title || '제목 없음')}</div>
-        <div class="rec-hero-meta">${esc(metaBits.join(' · '))}</div>
+    <article class="rec-paper" aria-label="${esc(latest.title || '기록')} 읽기">
+      <header class="rec-paper-head"><span class="rec-paper-run">${esc(headLine)}</span></header>
+      <div class="rec-hero ${heroThumb ? 'rec-paper-cover' : 'rec-hero-low rec-hero-empty rec-k-' + esc(latest.kind || 'game')} rec-paper-hero" data-rec-fb data-rec-hero="${esc(latest.id)}" role="button" tabindex="0" aria-label="${esc(latest.title || '기록')} 표지 크게 보기">
+        ${heroThumb ? `<img data-rec-hero-img data-asset="${esc(cover.asset || '')}" src="${esc(heroThumb)}" alt="${esc(latest.title || '')} 표지" decoding="async" referrerpolicy="no-referrer" data-rec-img>` : ''}
+        <span class="rec-hero-badge">${badgeTxt}</span>
+        <div class="rec-hero-overlay">
+          <div class="rec-hero-title">${esc(latest.title || '제목 없음')}</div>
+          <div class="rec-hero-meta">${esc(metaBits.join(' · '))}</div>
+        </div>
       </div>
-    </div>
-    ${stats.length ? `<div class="rec-dstats tiny muted">${esc(stats.join(' · '))}</div>` : ''}
-    <div class="rec-reviews">${g.entries.map(e => reviewCardHTML(e, st)).join('')}</div>
-    ${otherAuthor ? `<button type="button" class="btn ghost block rec-prefill" data-rec-prefill="${esc(latest.id)}" data-rec-author-next="${otherAuthor}">＋ ${esc(authorName(st, otherAuthor))} 이름으로 이 작품 기록 추가</button>` : ''}
+      ${stats.length ? `<div class="rec-dstats tiny muted">${esc(stats.join(' · '))}</div>` : ''}
+      <div class="rec-reviews">${reviews}</div>
+      ${otherAuthor ? `<button type="button" class="btn ghost block rec-prefill" data-rec-prefill="${esc(latest.id)}" data-rec-author-next="${otherAuthor}">＋ ${esc(authorName(st, otherAuthor))} 이름으로 이 작품 기록 추가</button>` : ''}
+      <div class="rec-book-pageno rec-paper-pageno" aria-hidden="true">— ${g.entries.length > 1 ? '1–' + g.entries.length : '1'} —</div>
+    </article>
     <div class="tiny muted rec-foot">스크린샷·표지를 누르면 크게 볼 수 있어요 · 공개 범위는 기록마다 고를 수 있어요(부부 공개 · 🔒 나만 보기)</div>
   </div>`;
 }
@@ -624,19 +793,26 @@ function diaryDetailHTML(st) {
   const d = readDiary(st).find(x => x.id === ui.diaryId);
   if (!d) return '<div class="empty">일기를 찾을 수 없어요</div>';
   if (isWideBook()) return bookDiaryHTML(d, st);
+  // v1.2.30: 접은 화면 일기 — 같은 1쪽 책 읽기 뷰(두꺼운 표지 대신 머리말과 종이)
   const photos = d.photos || [];
-  return `<div class="rec-wrap rec-detail">
-    <div class="rec-detail-bar">
+  const headLine = [d.title || '제목 없는 일기', authorName(st, d.author), dotDate(d.date) || '날짜 미입력'].join(' · ');
+  return `<div class="rec-wrap rec-detail rec-read">
+    <div class="rec-detail-bar rec-read-bar">
       <button type="button" class="btn ghost sq rec-back" data-rec-dback>‹ 목록</button>
       <span class="tiny muted grow rec-crumb">기록장 › 일기</span>
+      <button type="button" class="btn ghost sq rec-pdf-btn" data-rec-dpdf="${esc(d.id)}" aria-label="PDF로 내보내기" title="PDF로 내보내기">PDF</button>
       <button type="button" class="btn soft sq" data-rec-dedit="${esc(d.id)}">수정</button>
     </div>
-    <div class="rec-diary-head">
-      <div class="rec-diary-title">${esc(d.title || '제목 없는 일기')}</div>
-      <div class="tiny muted mt4">${esc(dotDate(d.date) || '날짜 미입력')} · ${esc(authorName(st, d.author))}</div>
-    </div>
-    ${photos.length ? `<div class="rec-shots rec-diary-photos">${photos.map((p, i) => `<button type="button" class="rec-shot" data-rec-dshot="${i}" aria-label="일기 사진 ${i + 1} 크게 보기"><img src="${esc(p.thumb || '')}" alt=""><span class="rec-shot-ico" aria-hidden="true">⤢</span></button>`).join('')}</div>` : ''}
-    ${d.body ? `<div class="rec-review-text mt8">${esc(d.body).replace(/\n/g, '<br>')}</div>` : '<div class="empty">본문이 없어요</div>'}
+    <article class="rec-paper rec-paper-diary" aria-label="일기 읽기">
+      <header class="rec-paper-head"><span class="rec-paper-run">${esc(headLine)}</span></header>
+      <div class="rec-diary-head">
+        <h1 class="rec-diary-title rec-paper-title">${esc(d.title || '제목 없는 일기')}</h1>
+        <div class="tiny muted mt4 rec-paper-byline">${esc(dotDate(d.date) || '날짜 미입력')} · ${esc(authorName(st, d.author))}</div>
+      </div>
+      ${photos.length ? `<div class="rec-shots rec-diary-photos rec-paper-photos">${photos.map((p, i) => `<button type="button" class="rec-shot" data-rec-dshot="${i}" aria-label="일기 사진 ${i + 1} 크게 보기"><img src="${esc(p.thumb || '')}" alt=""><span class="rec-shot-ico" aria-hidden="true">⤢</span></button>`).join('')}</div>` : ''}
+      ${d.body ? `<div class="rec-review-text rec-paper-body">${esc(d.body).replace(/\n/g, '<br>')}</div>` : '<div class="rec-paper-body rec-paper-empty">본문이 없어요</div>'}
+      <div class="rec-book-pageno rec-paper-pageno" aria-hidden="true">— 1 —</div>
+    </article>
     <div class="tiny muted rec-foot">사진을 누르면 크게 볼 수 있어요</div>
   </div>`;
 }
@@ -652,6 +828,7 @@ function bookStatsText(g) {
   return stats;
 }
 function bookDetailHTML(g, st) {
+  // v1.2.30: 펼친 화면 — 좌4:우6 · 표지 위 제목 오버레이 제거(머리말과 큰 제목만) · 표지 없는 작품은 낮은 머리말
   const latest = g.latest;
   const cover = g.entries.map(e => e.cover).find(c => recCoverOf(c)) || null;
   const heroThumb = cover ? recCoverFull(cover) : '';
@@ -662,6 +839,7 @@ function bookDetailHTML(g, st) {
   const metaBits = [recKindShort(latest), ...infoBits];
   const stats = bookStatsText(g);
   const otherAuthor = g.authors.has('me') ? (g.authors.has('wife') ? null : 'wife') : 'me';
+  const badgeTxt = `${g.authors.size >= 2 ? '둘 다 봄 · ' : ''}리뷰 ${g.entries.length}`;
   const shotBtns = [];
   for (const e of g.entries) (e.shots || []).forEach((s, i) => shotBtns.push(`<button type="button" class="rec-shot rec-book-shot" data-rec-shot="${esc(e.id)}:${i}" aria-label="${esc(e.title || '')} 스크린샷 ${i + 1} 크게 보기"><img src="${esc(s.thumb || '')}" alt=""><span class="rec-shot-ico" aria-hidden="true">⤢</span></button>`));
   const reviews = g.entries.map(e => {
@@ -676,28 +854,37 @@ function bookDetailHTML(g, st) {
       ${(e.tags || []).length ? `<div class="rec-book-tags">${e.tags.map(t => `<span class="badge tone-muted">#${esc(t)}</span>`).join('')}</div>` : ''}
     </article>`;
   }).join('<div class="rec-book-sep" aria-hidden="true">◦ ◦ ◦</div>');
+  const infoBlock = `<div class="rec-book-info">
+          <div class="rec-book-kicker">${esc(recKindShort(latest))}</div>
+          <div class="rec-book-metaline">${esc(infoBits.join(' · ') || '정보 없음')}</div>
+          ${stats.length ? `<div class="tiny muted mt4">${esc(stats.join(' · '))}</div>` : ''}
+        </div>`;
   return `<div class="rec-wrap rec-detail rec-detail-book">
-    <div class="rec-detail-bar">
+    <div class="rec-detail-bar rec-book-bar">
       <button type="button" class="btn ghost sq rec-back" data-rec-back>‹ 목록</button>
       <span class="tiny muted grow rec-crumb">기록장 › ${esc(REC_KIND_LABEL[latest.kind] || '기록')}</span>
+      <button type="button" class="btn ghost sq rec-pdf-btn" data-rec-pdf="${esc(latest.id)}" aria-label="PDF로 내보내기" title="PDF로 내보내기">PDF</button>
       <button type="button" class="btn soft sq" data-rec-edit="${esc(latest.id)}">수정</button>
     </div>
     <div class="rec-book" data-rec-book>
       <section class="rec-book-page rec-book-left" aria-label="표지와 작품 정보">
-        <div class="rec-book-cover ${heroThumb ? '' : 'rec-hero-empty rec-k-' + esc(latest.kind || 'game')}" data-rec-fb data-rec-hero="${esc(latest.id)}" role="button" tabindex="0" aria-label="${esc(latest.title || '기록')} 표지 크게 보기">
-          ${heroThumb ? `<img data-rec-hero-img data-asset="${esc(cover.asset || '')}" src="${esc(heroThumb)}" alt="${esc(latest.title || '')} 표지" decoding="async" referrerpolicy="no-referrer" data-rec-img>` : ''}
-          <span class="rec-hero-badge">${g.authors.size >= 2 ? '둘 다 봄 · ' : ''}리뷰 ${g.entries.length}</span>
-          <div class="rec-hero-overlay"><div class="rec-hero-title">${esc(latest.title || '제목 없음')}</div><div class="rec-hero-meta">${esc(metaBits.join(' · '))}</div></div>
-        </div>
-        <div class="rec-book-info">
-          <div class="rec-book-kicker">${esc(recKindShort(latest))}</div>
-          <div class="rec-book-metaline">${esc(infoBits.join(' · ') || '정보 없음')}</div>
-          ${stats.length ? `<div class="tiny muted mt4">${esc(stats.join(' · '))}</div>` : ''}
-        </div>
+        ${heroThumb
+          ? `<div class="rec-book-cover" data-rec-fb data-rec-hero="${esc(latest.id)}" role="button" tabindex="0" aria-label="${esc(latest.title || '기록')} 표지 크게 보기">
+          <img data-rec-hero-img data-asset="${esc(cover.asset || '')}" src="${esc(heroThumb)}" alt="${esc(latest.title || '')} 표지" decoding="async" referrerpolicy="no-referrer" data-rec-img>
+          <span class="rec-hero-badge">${badgeTxt}</span>
+        </div>`
+          : `<div class="rec-book-lowhead rec-hero-empty rec-k-${esc(latest.kind || 'game')}" data-rec-fb data-rec-hero="${esc(latest.id)}" role="button" tabindex="0" aria-label="${esc(latest.title || '기록')} 표지 크게 보기">
+          <div class="rec-book-lowhead-tx">
+            <div class="rec-book-kicker">${esc(recKindShort(latest))}</div>
+            <div class="rec-book-metaline">${esc(infoBits.join(' · ') || '정보 없음')}</div>
+          </div>
+          <span class="rec-hero-badge rec-book-badge">${badgeTxt}</span>
+        </div>`}
+        ${heroThumb ? infoBlock : (stats.length ? `<div class="tiny muted rec-book-stats">${esc(stats.join(' · '))}</div>` : '')}
         ${shotBtns.length ? `<div class="rec-book-shots" aria-label="스크린샷">${shotBtns.join('')}</div>` : ''}
       </section>
       <section class="rec-book-page rec-book-right" aria-label="리뷰">
-        <div class="rec-book-running">${esc(latest.title || '')}</div>
+        <div class="rec-book-running">${esc(latest.title || '')}${g.authors.size ? ` · ${esc(recAuthorsText(g, st))}` : ''}</div>
         <h1 class="rec-book-title">${esc(latest.title || '제목 없음')}</h1>
         ${reviews}
         <div class="rec-book-pageno" aria-hidden="true">— ${g.entries.length > 1 ? '1–' + g.entries.length : '1'} —</div>
@@ -710,9 +897,10 @@ function bookDetailHTML(g, st) {
 function bookDiaryHTML(d, st) {
   const photos = d.photos || [];
   return `<div class="rec-wrap rec-detail rec-detail-book">
-    <div class="rec-detail-bar">
+    <div class="rec-detail-bar rec-book-bar">
       <button type="button" class="btn ghost sq rec-back" data-rec-dback>‹ 목록</button>
       <span class="tiny muted grow rec-crumb">기록장 › 일기</span>
+      <button type="button" class="btn ghost sq rec-pdf-btn" data-rec-dpdf="${esc(d.id)}" aria-label="PDF로 내보내기" title="PDF로 내보내기">PDF</button>
       <button type="button" class="btn soft sq" data-rec-dedit="${esc(d.id)}">수정</button>
     </div>
     <div class="rec-book rec-book-diary" data-rec-book>
@@ -736,6 +924,9 @@ function onRecordsClick(e) {
   const t = e.target;
   if (!t || !t.closest) return;
   const add = t.closest('[data-rec-add]'); if (add) { if (ui.seg === 'diary') openDiaryEditor(); else openRecordEditor({}); return; }
+  const qclr = t.closest('[data-rec-qclear]'); if (qclr) { ui.q = ''; ui._focusSearch = true; repaint(); return; }
+  const pdf = t.closest('[data-rec-pdf]'); if (pdf) { startPrintForEntry(pdf.dataset.recPdf); return; }
+  const dpdf = t.closest('[data-rec-dpdf]'); if (dpdf) { startPrintForDiary(dpdf.dataset.recDpdf); return; }
   const seg = t.closest('[data-rec-seg]'); if (seg) { ui.seg = seg.dataset.recSeg === 'diary' ? 'diary' : 'culture'; ui.mode = 'list'; repaint(); return; }
   const vw = t.closest('[data-rec-view]'); if (vw) { ui.view = vw.dataset.recView === 'calendar' ? 'calendar' : 'list'; repaint(); return; }
   const cp = t.closest('[data-rec-cal-prev]'); if (cp) { ui.calMonth = calShiftMonth(ui.calMonth, -1); ui.calDay = null; repaint(); return; }
@@ -776,7 +967,210 @@ function onRecordsClick(e) {
   }
 }
 function onRecordsChange() {}
-function onRecordsInput() {}
+// v1.2.30 (제미나이 [높음] 반영): 검색 입력은 입력창 DOM 을 유지한 채 결과 컨테이너([data-rec-results])만 바꾼다.
+//  · 매 글자 전체 재렌더(paint)는 한글 IME 조합을 끊고 모바일 키보드를 닫을 수 있어 하지 않는다
+//  · 조합 중(input.isComposing)에는 결과 갱신을 미루고 compositionend 에서 한 번 갱신한다
+function updateSearchResults() {
+  if (!activeRoot || !activeRoot.isConnected) return;
+  const st = store().state;
+  const boxes = [...activeRoot.querySelectorAll('[data-rec-results]')];
+  if (boxes.length) {
+    const html = ui.seg === 'diary' ? diaryBodyHTML(st) : (ui.view === 'calendar' ? null : listBodyHTML(st));
+    if (html != null) boxes.forEach(b => { b.innerHTML = html; });
+  }
+  activeRoot.querySelectorAll('[data-rec-qclear]').forEach(b => { b.hidden = !ui.q; });
+}
+function onRecordsInput(e) {
+  const t = e && e.target;
+  if (!t || t.id !== 'rec-search') return;
+  if (e.isComposing) return;
+  ui.q = t.value || '';
+  updateSearchResults();
+}
+
+// ── v1.2.30 PDF 내보내기 — A4 1단 인쇄 전용 화면(한 편 기준) · 글꼴·사진 로드 후 인쇄 · 비공개 기본 제외 ──
+const PRINT_ROOT_ID = 'rec-print-root';
+function printLines(text) { return esc(text || '').replace(/\n/g, '<br>'); }
+async function resolvePrintSrc(st, assetId, fallback) {
+  if (assetId) { try { const full = await resolveAsset(st, assetId); if (full) return full; } catch (e) {} }
+  return fallback || '';
+}
+async function printShotsHTML(st, shots) {
+  const out = [];
+  for (const s of (shots || [])) {
+    const src = await resolvePrintSrc(st, s.asset, s.thumb || '');
+    if (src) out.push(`<img src="${esc(src)}" alt="">`);
+  }
+  return out.length ? `<div class="rec-print-shots">${out.join('')}</div>` : '';
+}
+async function buildPrintGroupHTML(st, g, includePrivate) {
+  const latest = g.latest;
+  const list = g.entries.filter(e => includePrivate || e.visibility !== 'private');
+  const cover = list.map(e => e.cover).find(c => recCoverOf(c)) || null;
+  const coverSrc = cover ? await resolvePrintSrc(st, cover.asset, recCoverFull(cover)) : '';
+  const metaBits = [recKindShort(latest)];
+  if (latest.meta && latest.meta.year) metaBits.push(String(latest.meta.year));
+  if (latest.meta && latest.meta.creator) metaBits.push(latest.meta.creator);
+  if (latest.meta && latest.meta.genre) metaBits.push(latest.meta.genre);
+  // 제미나이 [낮음] 반영: 통계도 실제로 담기는 리뷰(list) 기준으로 계산 — 부분 비공개 제외 시 상단 메타와 푸터 수 일치
+  metaBits.push(...bookStatsText({ entries: list, authors: new Set(list.map(e => e.author === 'wife' ? 'wife' : 'me')) }));
+  const parts = [];
+  for (const e of list) {
+    const bits = [authorName(st, e.author)];
+    if (e.rating >= 0.5) bits.push(`★ ${fmtRating(e.rating)}`);
+    bits.push(REC_STATUS_LABEL[e.status] || e.status);
+    const dt = recEntryDateText(e); if (dt) bits.push(dt);
+    if (e.venue) bits.push(e.venue);
+    if (e.progress_note) bits.push(e.progress_note);
+    const shots = await printShotsHTML(st, e.shots);
+    parts.push(`<article class="rec-print-review">`
+      + `<div class="rec-print-byline">${esc(bits.join(' · '))}</div>`
+      + (e.review ? `<div class="rec-print-body">${printLines(e.review)}</div>` : '')
+      + shots + `</article>`);
+  }
+  const today = dotDate(todayKST());
+  return `<section class="rec-print-doc" data-print-kind="group">
+    <header class="rec-print-head">락홈 기록장 · ${esc(REC_KIND_LABEL[latest.kind] || '기록')} · ${esc(today)}</header>
+    <h1 class="rec-print-title">${esc(latest.title || '제목 없음')}</h1>
+    <div class="rec-print-meta">${esc(metaBits.join(' · '))}</div>
+    ${coverSrc ? `<img class="rec-print-cover" src="${esc(coverSrc)}" alt="표지">` : ''}
+    ${parts.join('<div class="rec-print-sep" aria-hidden="true">◦ ◦ ◦</div>')}
+    <footer class="rec-print-foot">락홈 기록장 · ${esc(today)} · 리뷰 ${list.length}편${includePrivate ? '' : ' · 🔒 나만 보기 제외'}</footer>
+  </section>`;
+}
+async function buildPrintDiaryHTML(st, d) {
+  const photos = [];
+  for (const p of (d.photos || [])) {
+    const src = await resolvePrintSrc(st, p.asset, p.thumb || '');
+    if (src) photos.push(`<img src="${esc(src)}" alt="">`);
+  }
+  const today = dotDate(todayKST());
+  return `<section class="rec-print-doc" data-print-kind="diary">
+    <header class="rec-print-head">락홈 기록장 · 일기 · ${esc(today)}</header>
+    <h1 class="rec-print-title">${esc(d.title || '제목 없는 일기')}</h1>
+    <div class="rec-print-meta">${esc([authorName(st, d.author), dotDate(d.date) || '날짜 미입력'].join(' · '))}</div>
+    ${d.body ? `<div class="rec-print-body">${printLines(d.body)}</div>` : ''}
+    ${photos.length ? `<div class="rec-print-shots">${photos.join('')}</div>` : ''}
+    <footer class="rec-print-foot">락홈 기록장 · ${esc(today)}</footer>
+  </section>`;
+}
+function mountPrintRoot(html) {
+  let root = document.getElementById(PRINT_ROOT_ID);
+  if (!root) { root = document.createElement('div'); root.id = PRINT_ROOT_ID; root.setAttribute('aria-hidden', 'true'); document.body.appendChild(root); }
+  root.innerHTML = html;
+  return root;
+}
+async function waitPrintReady(root) {
+  try { if (document.fonts && document.fonts.ready) await document.fonts.ready; } catch (e) {}
+  const imgs = [...root.querySelectorAll('img')];
+  await Promise.all(imgs.map(im => new Promise(res => {
+    if (!im.getAttribute('src')) return res();
+    if (im.complete && im.naturalWidth) return res();
+    let done = false; const fin = () => { if (done) return; done = true; res(); };
+    im.addEventListener('load', fin, { once: true });
+    im.addEventListener('error', fin, { once: true });
+    setTimeout(fin, 2500);
+  })));
+}
+// Android 앱은 WebView window.print() 대신 네이티브 PrintManager(window.RakHomePrint.print) 로 'PDF로 저장'을 연다
+export function invokePrint(title) {
+  try { if (window.RakHomePrint && typeof window.RakHomePrint.print === 'function') { window.RakHomePrint.print(title || '락홈 기록장'); return 'native'; } } catch (e) {}
+  const isNativeApp = !!(window.RakHomeSave || window.RakHomeWidget || window.RakHomePhoto || window.RakHomeNotify);
+  if (isNativeApp) return 'need-native';
+  try { window.print(); return 'web'; } catch (e) { return 'fail'; }
+}
+async function firePrint(html, title) {
+  const root = mountPrintRoot(html);
+  await waitPrintReady(root);
+  await new Promise(r => setTimeout(r, 40));
+  const how = invokePrint(title);
+  if (how === 'need-native') {
+    root.innerHTML = '';
+    toast('Android 앱에서는 PDF 저장을 바로 열 수 없어요 — PC 브라우저에서 인쇄 → PDF로 저장을 이용해 주세요');
+    return how;
+  }
+  if (how === 'fail') { root.innerHTML = ''; toast('인쇄 화면을 열지 못했어요'); return how; }
+  try { window.addEventListener('afterprint', () => { try { root.innerHTML = ''; } catch (e) {} }, { once: true }); } catch (e) {}
+  // 제미나이 [낮음] 반영: Android 네이티브 인쇄는 afterprint 가 오지 않으므로 — 인쇄 창이 충분히 닫힌 뒤(180초) 숨은 인쇄 DOM 을 정리한다(그 전엔 다음 인쇄가 덮어씀)
+  if (how === 'native') {
+    try { const mine = root.firstElementChild; setTimeout(() => { try { if (root.firstElementChild === mine) root.innerHTML = ''; } catch (e) {} }, 180000); } catch (e) {}
+  }
+  return how;
+}
+async function startPrintForEntry(entryId) {
+  const st = store().state;
+  const e = readEntries(st).find(x => x.id === entryId);
+  if (!e) return;
+  const g = findGroup(st, e.content_key ? 'ck:' + e.content_key : 'id:' + e.id) || groupEntries([e])[0];
+  const shared = g.entries.filter(x => x.visibility !== 'private');
+  const priv = g.entries.filter(x => x.visibility === 'private');
+  const title = g.latest.title || '락홈 기록장';
+  if (!shared.length && priv.length) {
+    confirmSheet({
+      title: 'PDF로 내보내기',
+      lines: ['이 작품의 리뷰는 모두 <b>🔒 나만 보기</b>예요.', '나만 보기 기록은 기본으로 빼요 — 이 기기에서만 PDF로 만들까요?'],
+      confirmText: '나만 보기 포함',
+      onConfirm: async () => { const html = await buildPrintGroupHTML(store().state, g, true); firePrint(html, title); },
+    });
+    return;
+  }
+  if (priv.length) toast(`🔒 나만 보기 리뷰 ${priv.length}개는 빼고 PDF로 내보내요`);
+  const html = await buildPrintGroupHTML(st, g, false);
+  firePrint(html, title);
+}
+async function startPrintForDiary(diaryId) {
+  const st = store().state;
+  const d = readDiary(st).find(x => x.id === diaryId);
+  if (!d) return;
+  const title = d.title || '락홈 기록장';
+  if (d.visibility === 'private') {
+    confirmSheet({
+      title: 'PDF로 내보내기',
+      lines: ['🔒 <b>나만 보기</b> 일기예요.', '이 기기에서만 PDF로 만들까요?'],
+      confirmText: 'PDF로 내보내기',
+      onConfirm: async () => { const html = await buildPrintDiaryHTML(store().state, d); firePrint(html, title); },
+    });
+    return;
+  }
+  const html = await buildPrintDiaryHTML(st, d);
+  firePrint(html, title);
+}
+
+// ── v1.2.30 단축키 — Ctrl+K 검색 · Alt+N(또는 기록 탭에서 N) 새 기록 ──
+function openQuickNewRecord() {
+  if (document.querySelector('.sheet-backdrop, .lock-screen')) return false;
+  const onRecords = (window.__rakhome && window.__rakhome.tab === 'records') || document.documentElement.dataset.tab === 'records';
+  if (!onRecords && activeCtx && typeof activeCtx.switchTab === 'function') { activeCtx.switchTab('records'); }
+  if (ui.seg === 'diary' && onRecords) openDiaryEditor(); else openRecordEditor({});
+  return true;
+}
+export function installRecordsShortcuts(ctx) {
+  if (recordsShortcutInstalled) return;
+  recordsShortcutInstalled = true;
+  activeCtx = ctx || activeCtx;
+  document.addEventListener('keydown', (e) => {
+    if (!e || e.isComposing) return;
+    const key = String(e.key || '').toLowerCase();
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && key === 'k') {
+      // 제미나이 [낮음] 반영: 잠금 화면·모달 시트(편집 등)가 열려 있으면 가로채지 않는다
+      if (document.querySelector('.sheet-backdrop, .lock-screen')) return;
+      e.preventDefault();
+      const onRecords = (window.__rakhome && window.__rakhome.tab === 'records');
+      if (!onRecords && ctx && typeof ctx.switchTab === 'function') { try { ctx.switchTab('records'); } catch (err) {} }
+      setTimeout(() => { try { const inp = document.getElementById('rec-search'); if (inp) { inp.focus(); if (inp.select) inp.select(); } } catch (err) {} }, 90);
+      return;
+    }
+    if (e.altKey && !e.ctrlKey && !e.metaKey && key === 'n') { e.preventDefault(); openQuickNewRecord(); return; }
+    if (!e.ctrlKey && !e.metaKey && !e.altKey && key === 'n') {
+      if (document.querySelector('.sheet-backdrop, .lock-screen')) return;
+      const tabNow = (window.__rakhome && window.__rakhome.tab) || document.documentElement.dataset.tab || '';
+      if (tabNow !== 'records') return;
+      const a = document.activeElement;
+      if (a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.tagName === 'SELECT' || a.isContentEditable)) return;
+      e.preventDefault(); openQuickNewRecord();
+    }
+  });
+}
 
 async function openEntryPhotos(entry, shotIdx) {
   const refs = [];
@@ -912,16 +1306,11 @@ export function openRecordEditor(opts = {}) {
         sheetEl.querySelector('.sheet-body').innerHTML = editorHTML();
         paintRating(); renderCoverBox(); renderShotsBox(); renderMetaChips();
       };
+      // v1.2.30: 핵심 입력(제목·상태·별점·후기)을 먼저 — 나머지(날짜·회차·태그·표지·스크린샷·표지 정보 찾기)는 접어 둔다
       const editorHTML = () => `<div class="rec-edit stack">
         <div class="chip-row chip-scroll rec-ekinds" role="group" aria-label="카테고리">${REC_KINDS.map(([k, l]) => `<button type="button" class="chip${draft.kind === k ? ' active' : ''}" aria-pressed="${draft.kind === k ? 'true' : 'false'}" data-rec-ekind="${k}">${esc(l)}</button>`).join('')}</div>
         <div class="chip-row rec-esub" role="group" aria-label="공연 종류" ${draft.kind === 'show' ? '' : 'hidden'}>${['공연', '뮤지컬'].map(s => `<button type="button" class="chip${draft.subtype === s ? ' active' : ''}" aria-pressed="${draft.subtype === s ? 'true' : 'false'}" data-rec-esubopt="${s}">${s}</button>`).join('')}</div>
         <div class="field"><label for="rec-title">제목</label><input class="input" id="rec-title" value="${esc(draft.title || '')}" placeholder="예: 엘든 링 · 인터스텔라" maxlength="80" autocomplete="off"></div>
-        <div class="field rec-meta-field">
-          <div class="rec-field-lbl">표지·정보 찾기 <span class="tiny muted">(선택 · 제목으로 표지·연도·제작사·장르)</span></div>
-          <div class="row" style="gap:6px"><input class="input" id="rec-meta-q" placeholder="작품 제목으로 찾기" autocomplete="off"><button type="button" class="btn soft sq" data-rec-meta-search>찾기</button></div>
-          <div id="rec-meta-res" class="rec-meta-res"></div>
-          <div id="rec-meta-chips" class="rec-meta-chips"></div>
-        </div>
         <div>
           <div class="rec-field-lbl">상태</div>
           <div class="chip-row rec-estats" role="group" aria-label="상태">${REC_STATUS.map(([k, l]) => `<button type="button" class="chip${draft.status === k ? ' active' : ''}" aria-pressed="${draft.status === k ? 'true' : 'false'}" data-rec-estat="${k}">${esc(l)}</button>`).join('')}</div>
@@ -934,25 +1323,36 @@ export function openRecordEditor(opts = {}) {
             <div class="row between"><span class="tiny muted">0.5 단위</span><button type="button" class="link-btn" data-rec-rating-clear>지우기</button></div>
           </div>
         </div>
-        <div id="rec-date-box">${dateFieldsHTML(draft.kind, draft)}</div>
-        <div class="form-grid">
-          <div class="field"><label for="rec-session">회차 <span class="tiny muted">(재관람이면 2 이상)</span></label><input class="input" id="rec-session" type="number" inputmode="numeric" min="1" max="99" value="${Math.max(1, Number(draft.session_no) || 1)}"></div>
-          <div class="field"><label for="rec-progress">진행 메모 <span class="tiny muted">(선택)</span></label><input class="input" id="rec-progress" value="${esc(draft.progress_note || '')}" placeholder="${esc(progressPlaceholder(draft.kind))}" maxlength="40"></div>
-        </div>
         <div class="field"><label for="rec-review">후기 <span class="tiny muted">(선택 · 한 줄이어도 좋아요)</span></label><textarea class="input" id="rec-review" rows="4" placeholder="좋았던 점·기억하고 싶은 장면">${esc(draft.review || '')}</textarea></div>
-        <div class="field"><label>태그 <span class="tiny muted">(선택)</span></label><div class="chip-row rec-etags" role="group" aria-label="태그">${REC_TAGS.map(t => `<button type="button" class="chip${draft.tags.includes(t) ? ' active' : ''}" aria-pressed="${draft.tags.includes(t) ? 'true' : 'false'}" data-rec-etag="${esc(t)}">${esc(t)}</button>`).join('')}</div></div>
-        <div class="field rec-cover-field">
-          <div class="rec-field-lbl">표지 <span class="tiny muted">(선택 · 상세 상단에 크게 보여요 · 제목을 넣으면 표지를 찾아 드려요)</span></div>
-          <div id="rec-cover-suggest" class="rec-cover-suggest" aria-live="polite"></div>
-          <div id="rec-cover-box"></div>
-          <input type="file" id="rec-cover-file" accept="image/*" class="hidden">
-        </div>
-        <div class="field rec-shots-field">
-          <div class="rec-field-lbl">스크린샷 <span class="tiny muted">(선택 · 최대 ${REC_SHOT_MAX}장 · HEIC 자동 변환)</span></div>
-          <div id="rec-shots-box"></div>
-          <input type="file" id="rec-shots-file" accept="image/*" multiple class="hidden">
-          <div id="rec-photo-err" class="mem-photo-err" role="alert" hidden></div>
-        </div>
+        <details class="rec-edit-more" data-rec-more>
+          <summary class="rec-edit-more-sum">나머지 입력 — 날짜 · 회차 · 태그 · 표지 · 스크린샷</summary>
+          <div class="rec-edit-morebody stack">
+            <div id="rec-date-box">${dateFieldsHTML(draft.kind, draft)}</div>
+            <div class="form-grid">
+              <div class="field"><label for="rec-session">회차 <span class="tiny muted">(재관람이면 2 이상)</span></label><input class="input" id="rec-session" type="number" inputmode="numeric" min="1" max="99" value="${Math.max(1, Number(draft.session_no) || 1)}"></div>
+              <div class="field"><label for="rec-progress">진행 메모 <span class="tiny muted">(선택)</span></label><input class="input" id="rec-progress" value="${esc(draft.progress_note || '')}" placeholder="${esc(progressPlaceholder(draft.kind))}" maxlength="40"></div>
+            </div>
+            <div class="field rec-meta-field">
+              <div class="rec-field-lbl">표지·정보 찾기 <span class="tiny muted">(선택 · 제목으로 표지·연도·제작사·장르)</span></div>
+              <div class="row" style="gap:6px"><input class="input" id="rec-meta-q" placeholder="작품 제목으로 찾기" autocomplete="off"><button type="button" class="btn soft sq" data-rec-meta-search>찾기</button></div>
+              <div id="rec-meta-res" class="rec-meta-res"></div>
+              <div id="rec-meta-chips" class="rec-meta-chips"></div>
+            </div>
+            <div class="field"><label>태그 <span class="tiny muted">(선택)</span></label><div class="chip-row rec-etags" role="group" aria-label="태그">${REC_TAGS.map(t => `<button type="button" class="chip${draft.tags.includes(t) ? ' active' : ''}" aria-pressed="${draft.tags.includes(t) ? 'true' : 'false'}" data-rec-etag="${esc(t)}">${esc(t)}</button>`).join('')}</div></div>
+            <div class="field rec-cover-field">
+              <div class="rec-field-lbl">표지 <span class="tiny muted">(선택 · 상세 상단에 크게 보여요 · 제목을 넣으면 표지를 찾아 드려요)</span></div>
+              <div id="rec-cover-suggest" class="rec-cover-suggest" aria-live="polite"></div>
+              <div id="rec-cover-box"></div>
+              <input type="file" id="rec-cover-file" accept="image/*" class="hidden">
+            </div>
+            <div class="field rec-shots-field">
+              <div class="rec-field-lbl">스크린샷 <span class="tiny muted">(선택 · 최대 ${REC_SHOT_MAX}장 · HEIC 자동 변환)</span></div>
+              <div id="rec-shots-box"></div>
+              <input type="file" id="rec-shots-file" accept="image/*" multiple class="hidden">
+              <div id="rec-photo-err" class="mem-photo-err" role="alert" hidden></div>
+            </div>
+          </div>
+        </details>
         <div class="card tight rec-author-box">
           <div class="row between wrap" style="gap:6px">
             <span class="small bold">작성자</span>
@@ -1185,7 +1585,7 @@ export function openRecordEditor(opts = {}) {
                 if (ex.visibility === 'private') { try { import('./private-sync.js').then(m => m.deletePrivateItem(st, 'entry', ex.id)).catch(() => {}); } catch (e) {} }
               }
               ui.mode = 'list'; ui.detailKey = null;
-              setTimeout(() => { resetSheetHistory(); openRecordsSheet(activeCtx, { keepView: true }); }, 40);
+              setTimeout(() => { reopenAfterDelete(); }, 40);
             },
           });
         }
@@ -1356,7 +1756,7 @@ export function openRecordEditor(opts = {}) {
           }
           ui.seg = 'culture'; ui.mode = 'detail'; ui.detailKey = content_key ? 'ck:' + content_key : 'id:' + entryId;
           closeSheet(); // 편집 시트만 닫고 기록장 상세로 돌아간다
-          repaint();
+          showSavedDetailOnTab();
           toast(existing ? '기록을 수정했어요' : '기록을 저장했어요');
           // v1.2.29 (클로드 2차 검수 반영): 비공개이거나 직전에 비공개였을 때만 서버 비공개 행을 갱신/삭제 표식한다 — 공개 저장은 비공개 테이블을 건드리지 않는다
           if (entry.visibility === 'private' || (prevEntry && prevEntry.visibility === 'private')) {
@@ -1504,7 +1904,7 @@ export function openDiaryEditor(diary) {
                 if (ex.visibility === 'private') { try { import('./private-sync.js').then(m => m.deletePrivateItem(st, 'diary', ex.id)).catch(() => {}); } catch (e) {} }
               }
               ui.mode = 'list'; ui.diaryId = null; ui.seg = 'diary';
-              setTimeout(() => { resetSheetHistory(); openRecordsSheet(activeCtx, { keepView: true }); }, 40);
+              setTimeout(() => { reopenAfterDelete(); }, 40);
             },
           });
         }
@@ -1613,7 +2013,7 @@ export function openDiaryEditor(diary) {
           }
           ui.seg = 'diary'; ui.mode = 'diary'; ui.diaryId = entryId;
           closeSheet();
-          repaint();
+          showSavedDetailOnTab();
           toast(existing ? '일기를 수정했어요' : '일기를 저장했어요');
           // v1.2.29 (클로드 2차 검수 반영): 비공개이거나 직전에 비공개였을 때만 서버 비공개 행을 갱신/삭제 표식한다
           if (entry.visibility === 'private' || (prevEntry && prevEntry.visibility === 'private')) {

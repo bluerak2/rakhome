@@ -402,7 +402,7 @@ html[data-theme="dark"] .toast .toast-btn { color: #B43F48; }
 
 /* ── 하단 탭/FAB ─────────────────────────────── */
 .bottomnav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; background: var(--card); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom, 0px); }
-.bottomnav-inner { max-width: 1120px; margin: 0 auto; display: grid; grid-template-columns: repeat(4, 1fr); height: var(--tabbar); } /* v1.2.16: 하단 4탭 균등 배치 */
+.bottomnav-inner { max-width: 1120px; margin: 0 auto; display: grid; grid-template-columns: repeat(5, 1fr); height: var(--tabbar); } /* v1.2.30: 하단 5탭(홈·달력·자산·케어·기록) 균등 배치 */
 .nav-btn { border: 0; background: transparent; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 48px; color: var(--muted); font-size: 12px; font-weight: 700; padding: 0; }
 .nav-btn .nav-ico { font-size: 20px; line-height: 1; filter: grayscale(1); opacity: .65; }
 .nav-btn.active { color: var(--accent-text); }
@@ -830,7 +830,7 @@ img.brand-logo { background: var(--s1); padding: 0; object-fit: cover; }
 html[data-theme="dark"] .fab { box-shadow: 0 6px 18px rgba(0, 0, 0, .5); }
 .fab small { font-size: 12px; }
 .bottomnav { background: var(--bg); border-top: 1px solid var(--line); }
-.bottomnav-inner { height: var(--tabbar); grid-template-columns: repeat(4, 1fr); }
+.bottomnav-inner { height: var(--tabbar); grid-template-columns: repeat(5, 1fr); }
 .nav-btn { gap: 4px; min-height: 48px; color: var(--text-sub); font-size: 12px; font-weight: 600; }
 .nav-btn.active { color: var(--accent-text); font-weight: 700; }
 .nav-btn .nav-ico .rk-ico { width: 24px; height: 24px; }
@@ -1483,6 +1483,7 @@ html[data-tab="calendar"] .cal-empty-add:active { opacity: .7; }
 /* ══ v1.2.26 기록장 · 공용 라이트박스 · 폴라로이드 인화지 질감 · 더보기 개편 ═════════════════════ */
 /* 홈 하단 3버튼(기록장 · 혜택 · 달력 보기) */
 .home-actions { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.home-actions.home-actions-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); } /* v1.2.30: 기록장은 하단 「기록」 탭으로 — 홈 버튼 2개 */
 .home-actions .btn { padding: 0 8px; gap: 5px; white-space: nowrap; }
 @media (max-width: 360px) {
   .home-actions .btn { font-size: 12px; padding: 0 4px; gap: 3px; }
@@ -1714,9 +1715,9 @@ html[data-theme="dark"] .rec-cal-rib.priv { background: #2A2518; color: #E4D3A8;
 
 /* ─ 폴드 내부 디스플레이(≥700px) 책 펼침 읽기 뷰 — 왼쪽 표지·메타·스크린샷 / 오른쪽 아이보리 종이 ─ */
 .rec-detail-book { gap: 8px; }
-.rec-book { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); border-radius: 14px; overflow: hidden; background: var(--card); box-shadow: 0 2px 4px rgba(40, 30, 10, .10), 0 14px 30px rgba(40, 30, 10, .16); }
-.rec-book::after { content: ''; position: absolute; top: 0; bottom: 0; left: 50%; width: 44px; transform: translateX(-50%); pointer-events: none; z-index: 3; background: linear-gradient(90deg, rgba(60, 45, 20, 0), rgba(60, 45, 20, .10) 38%, rgba(40, 28, 10, .24) 50%, rgba(60, 45, 20, .10) 62%, rgba(60, 45, 20, 0)); }
-.rec-book-page { padding: 26px 30px 22px; min-height: 620px; display: flex; flex-direction: column; min-width: 0; }
+.rec-book { position: relative; display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 6fr); height: 92dvh; min-height: 520px; border-radius: 14px; overflow: hidden; background: var(--card); box-shadow: 0 2px 4px rgba(40, 30, 10, .10), 0 14px 30px rgba(40, 30, 10, .16); }
+.rec-book::after { content: ''; position: absolute; top: 0; bottom: 0; left: 40%; width: 44px; transform: translateX(-50%); pointer-events: none; z-index: 3; background: linear-gradient(90deg, rgba(60, 45, 20, 0), rgba(60, 45, 20, .10) 38%, rgba(40, 28, 10, .24) 50%, rgba(60, 45, 20, .10) 62%, rgba(60, 45, 20, 0)); }
+.rec-book-page { padding: 26px 30px 22px; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; min-width: 0; }
 .rec-book-left { background: var(--card2); gap: 12px; }
 .rec-book-cover { position: relative; width: 100%; aspect-ratio: 3 / 2; max-height: 300px; border-radius: 10px; overflow: hidden; background: var(--s2); }
 .rec-book-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
@@ -1725,7 +1726,7 @@ html[data-theme="dark"] .rec-cal-rib.priv { background: #2A2518; color: #E4D3A8;
 .rec-book-metaline { font-size: 15px; font-weight: 700; color: var(--text); }
 .rec-book-shots { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 2px; }
 .rec-book-shot { aspect-ratio: 4 / 3; }
-.rec-book-right { position: relative; overflow: hidden; background: linear-gradient(180deg, #FBF7EE 0%, #F7F1E3 55%, #F1E9D6 100%); color: #2A2620; }
+.rec-book-right { position: relative; overflow-y: auto; background: linear-gradient(180deg, #FBF7EE 0%, #F7F1E3 55%, #F1E9D6 100%); color: #2A2620; }
 html[data-theme="dark"] .rec-book-right { background: linear-gradient(180deg, #201E1A 0%, #1B1916 60%, #171512 100%); color: #E9E2D4; }
 .rec-book-running { font-size: 12px; font-weight: 700; letter-spacing: .06em; color: #8A7C64; padding-bottom: 10px; margin-bottom: 18px; border-bottom: 1px solid rgba(120, 100, 60, .22); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 html[data-theme="dark"] .rec-book-running { color: #A99C82; border-bottom-color: rgba(200, 180, 140, .18); }
@@ -1734,7 +1735,7 @@ html[data-theme="dark"] .rec-book-running { color: #A99C82; border-bottom-color:
 .rec-book-review { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
 .rec-book-review-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .rec-book-review-meta { flex: 1 1 auto; min-width: 0; }
-.rec-book-body { font-family: "omyu_pretty", "MaruBuri", "Wanted Sans", -apple-system, "Noto Sans KR", sans-serif; font-size: 17px; line-height: 2.05; letter-spacing: .01em; color: #332E25; overflow-wrap: anywhere; }
+.rec-book-body { font-family: "KyoboHandwriting2020A", "MaruBuri", "Wanted Sans", -apple-system, "Noto Sans KR", sans-serif; font-size: 17px; line-height: 2.0; letter-spacing: .01em; color: #332E25; word-break: keep-all; overflow-wrap: anywhere; }
 html[data-theme="dark"] .rec-book-body { color: #E3DCCB; }
 .rec-book-body.rec-book-empty { color: #8A7C64; }
 .rec-book-tags { display: flex; flex-wrap: wrap; gap: 4px; }
@@ -1781,3 +1782,118 @@ html[data-theme="dark"] .rec-book-pageno { color: #A99C82; }
 .rec-suggest-tx .bold { overflow-wrap: anywhere; }
 .rec-suggest-cta { color: var(--accent-text); font-weight: 800; }
 .rec-cover-fail { padding: 6px 0; }
+
+/* ══ v1.2.30 「기록」 탭(전체 화면) · 1쪽 책 읽기 뷰 · 펼침 4:6 · PC 3단 · PDF 인쇄 ═══════════════════ */
+html[data-tab="records"] .fab { display: none; }
+html[data-tab="records"] body { padding-bottom: calc(var(--tabbar) + env(safe-area-inset-bottom, 0px) + 24px); }
+.rec-tab-root { max-width: 1120px; margin: 0 auto; }
+.rec-tab-head { display: flex; align-items: center; gap: 8px; padding: 4px 2px 8px; }
+.rec-tab-title { font-family: var(--serif); font-size: 24px; font-weight: 700; margin: 0; }
+.rec-tab-root .sheet-body { padding: 6px 2px 16px; overflow: visible; }
+.rec-add-top { min-height: 44px; padding: 0 14px; font-size: 14px; }
+.rec-searchbox { position: relative; }
+.rec-search { width: 100%; padding-right: 40px; }
+.rec-search-clear { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); width: 36px; height: 36px; border: 0; border-radius: 8px; background: transparent; color: var(--text-sub); font-size: 14px; }
+.rec-search-clear[hidden] { display: none !important; }
+
+/* 편집창 — 핵심 입력(제목·상태·별점·후기) 먼저 · 나머지는 접기 */
+.rec-edit-more { border: 1px solid var(--line); border-radius: 10px; background: var(--card2); }
+.rec-edit-more-sum { cursor: pointer; list-style: none; min-height: 44px; display: flex; align-items: center; gap: 6px; padding: 0 12px; font-size: 13px; font-weight: 700; color: var(--text-sub); }
+.rec-edit-more-sum::-webkit-details-marker { display: none; }
+.rec-edit-more-sum::after { content: '⌄'; margin-left: auto; font-size: 16px; }
+.rec-edit-more[open] .rec-edit-more-sum::after { transform: rotate(180deg); }
+.rec-edit-morebody { padding: 4px 10px 12px; }
+
+/* 1쪽 책 읽기 뷰(<700px 접은 화면) — 아이보리 종이(다크는 야간 독서 톤) · 테두리·그림자 없이 종이색과 여백만 */
+.rec-read { max-width: 720px; margin: 0 auto; gap: 8px; }
+.rec-read-bar { position: sticky; top: var(--topbar-h, 54px); z-index: 6; background: var(--bg); padding: 4px 0; }
+.rec-pdf-btn { font-weight: 800; }
+.rec-paper { background: linear-gradient(180deg, #FBF7EE 0%, #F7F1E3 55%, #F1E9D6 100%); color: #2A2620; border-radius: 12px; padding: 20px 18px 26px; }
+html[data-theme="dark"] .rec-paper { background: linear-gradient(180deg, #201E1A 0%, #1B1916 60%, #171512 100%); color: #E9E2D4; }
+.rec-paper-head { border-bottom: 1px solid rgba(120, 100, 60, .24); padding-bottom: 10px; margin-bottom: 14px; }
+html[data-theme="dark"] .rec-paper-head { border-bottom-color: rgba(200, 180, 140, .2); }
+.rec-paper-run { display: block; font-size: 12px; font-weight: 700; letter-spacing: .05em; color: #8A7C64; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html[data-theme="dark"] .rec-paper-run { color: #A99C82; }
+.rec-paper-title, .rec-paper .rec-hero-title { font-family: var(--serif); font-weight: 700; font-size: 28px; line-height: 1.25; letter-spacing: -.01em; word-break: keep-all; overflow-wrap: anywhere; }
+.rec-paper .rec-hero { border-radius: 10px; margin-bottom: 12px; }
+.rec-paper .rec-hero.rec-paper-cover { aspect-ratio: 16 / 9; height: auto; max-height: 240px; }
+.rec-paper .rec-hero.rec-hero-low { height: auto; background: transparent !important; border-radius: 0; overflow: visible; margin-bottom: 4px; flex-direction: column; align-items: flex-start; justify-content: flex-start; }
+.rec-paper .rec-hero.rec-hero-low .rec-hero-overlay { position: static; padding: 0; background: none; color: inherit; }
+.rec-paper .rec-hero.rec-hero-low .rec-hero-title { color: #2A2620; margin: 0 0 4px; }
+html[data-theme="dark"] .rec-paper .rec-hero.rec-hero-low .rec-hero-title { color: #F1EADB; }
+.rec-paper .rec-hero.rec-hero-low .rec-hero-meta { color: #8A7C64; }
+.rec-paper .rec-hero.rec-hero-low .rec-hero-badge { position: static; align-self: flex-start; background: rgba(120, 100, 60, .12); color: #6A5A3A; margin-bottom: 8px; }
+html[data-theme="dark"] .rec-paper .rec-hero.rec-hero-low .rec-hero-badge { background: rgba(200, 180, 140, .14); color: #D8C9A8; }
+.rec-paper .rec-dstats { color: #8A7C64; padding: 0 0 12px; }
+.rec-paper .rec-reviews { gap: 0; }
+.rec-paper .rec-review { background: transparent; border: 0; border-radius: 0; padding: 4px 0 10px; }
+.rec-paper .rec-review-text, .rec-paper-body { font-family: "KyoboHandwriting2020A", "MaruBuri", "Wanted Sans", -apple-system, "Noto Sans KR", sans-serif; font-size: 18px; line-height: 1.85; letter-spacing: .01em; color: #332E25; word-break: keep-all; overflow-wrap: anywhere; }
+html[data-theme="dark"] .rec-paper .rec-review-text, html[data-theme="dark"] .rec-paper-body { color: #E3DCCB; }
+.rec-paper .rec-review .tiny.muted { color: #8A7C64; }
+.rec-paper .rec-rv-head .link-btn { color: #8A5A1E; }
+html[data-theme="dark"] .rec-paper .rec-rv-head .link-btn { color: #E4B15A; }
+.rec-paper .rec-paper-photos { margin-top: 10px; }
+.rec-paper-empty { color: #8A7C64; }
+.rec-paper .rec-prefill { margin-top: 14px; }
+.rec-paper .rec-hero-badge { background: rgba(255, 255, 255, .92); color: #1B1D21; }
+
+/* 펼친 화면(≥700px) — 좌4:우6 · 92dvh · 도구줄 고정 · 표지 위 제목 오버레이 없음 · 단어 중간 줄바꿈 금지 */
+@media (min-width: 700px) {
+  .rec-detail-book { width: min(1100px, 96vw); margin-left: auto; margin-right: auto; }
+  .rec-book-bar { position: sticky; top: var(--topbar-h, 54px); z-index: 6; background: var(--bg); padding: 4px 0; }
+  .rec-book-cover { aspect-ratio: 3 / 2; }
+  .rec-book-lowhead { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; padding: 10px 12px; border-radius: 10px; background: var(--s2); }
+  .rec-book-lowhead.rec-hero-empty { align-items: flex-start; }
+  .rec-book-lowhead-tx { min-width: 0; }
+  .rec-book-badge { position: static; flex: none; }
+  .rec-book-stats { padding: 2px 2px 0; }
+  .rec-book-running { line-height: 1.4; }
+}
+
+/* PC 넓은 화면(≥1024px) 3단 레이아웃 — 좌측 사이드바 · 목록 · 책 펼침/상세 */
+@media (min-width: 1024px) {
+  html[data-tab="records"] .app-main { max-width: none; padding: 10px 16px 24px; }
+  html[data-tab="records"] .rec-tab-root { max-width: 1480px; }
+  .rec-tab-body.rec-pc-on { padding: 0 !important; }
+  .rec-pc { display: grid; grid-template-columns: 210px minmax(270px, 380px) minmax(0, 1fr); gap: 14px; align-items: start; }
+  .rec-pc-side { position: sticky; top: calc(var(--topbar-h, 54px) + 8px); display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+  .rec-pc-sidebox { display: flex; flex-direction: column; gap: 6px; }
+  .rec-pc-side .rec-seg, .rec-pc-side .rec-viewseg { align-self: flex-start; margin-left: 0; }
+  .rec-pc-side .rec-kinds, .rec-pc-side .rec-status { flex-wrap: wrap; overflow: visible; }
+  .rec-pc-side .rec-authors { flex-wrap: wrap; }
+  .rec-pc-mid, .rec-pc-right { min-width: 0; }
+  .rec-pc .rec-detail-book { width: 100%; }
+  .rec-pc .rec-book-bar { top: calc(var(--topbar-h, 54px) + 4px); }
+  .rec-pc .rec-read { max-width: none; }
+  .rec-pc .rec-read-bar { top: calc(var(--topbar-h, 54px) + 4px); }
+  .rec-pc .rec-book { height: auto; min-height: 72vh; }
+  .rec-pc .rec-book-title { font-size: 24px; }
+  .rec-pc .rec-book-page { padding: 20px 20px 18px; }
+  .rec-pc-empty { border: 1px dashed var(--line); border-radius: 12px; padding: 48px 16px; text-align: center; color: var(--text-sub); }
+  .rec-pc-tip { line-height: 1.5; }
+}
+
+/* PC 앱(PWA) 설치 안내 */
+.pwa-guide { margin: 6px 0 0; padding-left: 18px; font-size: 13px; line-height: 1.6; color: var(--text-sub); }
+.pwa-guide li { margin-bottom: 4px; }
+
+/* PDF 내보내기 — A4 1단 인쇄 전용 화면(화면에서는 숨김 · 인쇄할 때만 보임) */
+#rec-print-root { display: none; }
+@media print {
+  html, body { background: #FFFFFF !important; }
+  body { padding: 0 !important; }
+  body > *:not(#rec-print-root) { display: none !important; }
+  #rec-print-root { display: block !important; color: #1B1D21; font-family: "Wanted Sans", -apple-system, "Noto Sans KR", sans-serif; }
+  @page { size: A4; margin: 16mm 15mm; }
+  .rec-print-head { font-size: 10.5pt; color: #555; border-bottom: 1px solid #999; padding-bottom: 6px; margin-bottom: 14px; }
+  .rec-print-title { font-family: var(--serif); font-weight: 700; font-size: 24pt; line-height: 1.25; margin: 0 0 6px; }
+  .rec-print-meta { font-size: 10pt; color: #444; margin-bottom: 14px; }
+  .rec-print-cover { display: block; max-width: 62mm; max-height: 88mm; width: auto; height: auto; margin: 0 0 14px; break-inside: avoid; }
+  .rec-print-review { margin: 0 0 14px; break-inside: avoid-page; }
+  .rec-print-byline { font-size: 10pt; font-weight: 700; color: #333; margin-bottom: 4px; }
+  .rec-print-body { font-family: "KyoboHandwriting2020A", "MaruBuri", "Wanted Sans", sans-serif; font-size: 12.5pt; line-height: 1.85; word-break: keep-all; overflow-wrap: anywhere; }
+  .rec-print-shots { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6mm; margin-top: 8px; }
+  .rec-print-shots img { width: 100%; height: auto; display: block; break-inside: avoid; }
+  .rec-print-sep { text-align: center; color: #999; margin: 6px 0; }
+  .rec-print-foot { margin-top: 16px; padding-top: 6px; border-top: 1px solid #ccc; font-size: 9pt; color: #777; text-align: center; }
+}

@@ -295,9 +295,8 @@ export function render(state) {
     <div class="row between mt4"><button type="button" class="link-btn" data-act="cycle-home-toggle">주기 표시 ${showCycleHome ? 'ON' : 'OFF'}</button><button type="button" class="link-btn" data-act="go-care-cycle">주기 기록 ›</button></div>
   </div>` : '';
 
-  // 하단 보조: 혜택 · 달력 보기 (48px 2열) + 미확인 한 줄 (v1.2.22: 자동 청소 루틴 줄 제거)
-  const actionsHTML = `<div class="home-actions">
-    <button class="btn ghost sq" type="button" data-act="open-records">${iconSvg('book', 18)} 기록장</button>
+  // 하단 보조: 혜택 · 달력 보기 (48px 2열) + 미확인 한 줄 (v1.2.22: 자동 청소 루틴 줄 제거 · v1.2.30: 기록장은 하단 「기록」 탭으로 옮겨 2버튼)
+  const actionsHTML = `<div class="home-actions home-actions-2">
     <button class="btn soft sq" type="button" data-act="open-benefits">${iconSvg('gift', 18)} 혜택</button>
     <button class="btn ghost sq" type="button" data-act="go-calendar-today">${iconSvg('calendar', 18)} 달력 보기</button>
   </div>`;
@@ -320,8 +319,8 @@ export function render(state) {
 
 export const actions = {
   'go-assets': (ds, el, e, ctx) => ctx.switchTab('assets'),
-  // v1.2.26: 홈 하단 바로가기 — 기록장
-  'open-records': (ds, el, e, ctx) => { import('./records.js').then(m => m.openRecordsSheet(ctx)); },
+  // v1.2.30: 기록장 바로가기(기능 찾기·딥링크 호환) → 전체 화면 「기록」 탭
+  'open-records': (ds, el, e, ctx) => { if (ctx && ctx.switchTab) ctx.switchTab('records'); else import('./records.js').then(m => m.openRecordsSheet(ctx)); },
   'go-calendar-today': (ds, el, e, ctx) => {
     // v1.2.12: '달력 보기' — 오늘이 보이도록 달을 맞추고 달력 탭으로 이동
     const st = storeState();

@@ -1,4 +1,4 @@
-// 락홈(RakHome) v1.2.19 — 앱 셸: 라우터(하단 4탭: 홈·달력·자산·케어)·테마/포인트·잠금·전역 액션
+// 락홈(RakHome) v1.2.30 — 앱 셸: 라우터(하단 5탭: 홈·달력·자산·케어·기록)·테마/포인트·잠금·전역 액션
 import { store } from './store.js';
 import { APP_VERSION, todayKST, prettyDate, esc, sha256Hex, processImageSquare, processImageCover, isLikelyImageFile, photoErrorMessage, memberName, memberInitial } from './util.js';
 import { openSheet, closeSheet, toast, confirmSheet, resetSheetHistory } from './ui.js';
@@ -8,6 +8,7 @@ import * as Home from './tabs-home.js';
 import * as Calendar from './tabs-calendar.js';
 import * as Assets from './tabs-assets.js';
 import * as Care from './tabs-care.js';
+import * as Records from './records.js';
 import * as Extra from './views-extra.js';
 import { openScanModal } from './scan.js';
 import { iconSvg } from './icons.js';
@@ -17,12 +18,13 @@ import { syncWidgetNow, queueWidgetSync } from './widget-sync.js';
 import '../lib/supabase-adapter.js';
 import { createSyncEngine } from '../lib/sync-engine.js';
 
-// v1.2.16: 냉장고 탭 제거 — 하단 4탭(홈·달력·자산·케어)
+// v1.2.16: 냉장고 탭 제거 — 하단 4탭(홈·달력·자산·케어) · v1.2.30: 「기록」 탭 추가(전체 화면 · 펼친 책 아이콘) — 하단 5탭(홈·달력·자산·케어·기록)
 const TABS = [
   { id: 'home', label: '홈', icon: 'home', mod: Home },
   { id: 'calendar', label: '달력', icon: 'calendar', mod: Calendar },
   { id: 'assets', label: '자산', icon: 'wallet', mod: Assets },
   { id: 'care', label: '케어', icon: 'broom', mod: Care },
+  { id: 'records', label: '기록', icon: 'book-open', mod: Records },
 ];
 // 예전 저장값·딥링크·해시(#fridge)로 들어오면 홈으로 폴백한다
 const LEGACY_TAB_FALLBACK = Object.freeze({ fridge: 'home' });
@@ -146,6 +148,8 @@ function renderView() {
     view.innerHTML = `<div class="card"><div class="bold">화면을 그리는 중 문제가 생겼어요</div><div class="small muted mt4">${esc(String(e && e.message || e))}</div></div>`;
   }
   if (openKeys.size) [...view.querySelectorAll('details')].forEach((d, i) => { if (openKeys.has(d.id || ('__idx' + i))) d.open = true; });
+  // v1.2.30: 탭 모듈이 DOM을 붙인 뒤 자기 화면을 그리거나 이벤트를 연결할 수 있게 한다(기록 탭 — 전체 화면 기록장)
+  if (view && tab.mod.afterRender) { try { tab.mod.afterRender(view, ctx); } catch (e) { console.error('[rakhome] afterRender error', e); } }
   document.querySelectorAll('.nav-btn').forEach(b => {
     const on = b.dataset.tab === currentTab;
     b.classList.toggle('active', on);
@@ -163,8 +167,14 @@ function renderView() {
       else if (!tb.innerHTML) renderTopbar();
     }
   } catch (e) {}
+  // v1.2.30: 탭에 처음 들어올 때 한 번만 하는 일(기록 탭 — 내 비공개 기록 pull 등)
+  if (lastEnterTab !== currentTab) {
+    lastEnterTab = currentTab;
+    if (tab.mod.onEnter) { try { tab.mod.onEnter(ctx); } catch (e) { console.error('[rakhome] onEnter error', e); } }
+  }
   requestAnimationFrame(updateFabGuard);
 }
+let lastEnterTab = null;
 // 카메라 FAB가 저장 버튼·입력칸 등 다른 컨트롤 위에 겹치면 잠시 숨긴다(가림 0).
 function updateFabGuard() {
   const fab = document.querySelector('.fab');
@@ -288,7 +298,7 @@ const GLOBAL_ACTIONS = {
   'accent-toggle': () => toggleAccent(),
   'open-settings': () => Extra.openSettingsSheet(ctx),
   'open-drawer': () => Extra.openDrawerSheet(ctx),
-  'open-records': (ds, el, e, ctx2) => { import('./records.js').then(m => m.openRecordsSheet(ctx2 || ctx)); },
+  'open-records': () => { switchTab('records'); }, // v1.2.30: 기록장은 시트가 아니라 전체 화면 「기록」 탭
   'open-scan': () => openScanModal(null, ctx),
   'switch-tab': (ds) => switchTab(ds.tab),
   'noop': () => {},
@@ -463,8 +473,13 @@ function startUI() {
     setTimeout(() => { try { openQuickRecord(qr); } catch (e) { console.warn('[rakhome] quick record open failed', e); } }, 90);
   }
 }
+// v1.2.30: PC Chrome·Edge PWA 설치 프롬프트를 잡아 둔다(설정 › PC 앱 설치에서 띄운다)
+try {
+  window.addEventListener('beforeinstallprompt', (e) => { try { e.preventDefault(); } catch (err) {} window.__pwaInstallPrompt = e; });
+} catch (e) {}
 async function boot() {
   installPickers();
+  try { Records.installRecordsShortcuts(ctx); } catch (e) {} // v1.2.30: Ctrl+K 검색 · Alt+N(또는 N) 새 기록
   installNotifyHook();
   store.init();
   // v1.2.26: 기록장 사진 자산 — 30일 지난 삭제 표식(tombstone)을 부팅 때 실제로 정리하고,

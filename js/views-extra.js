@@ -27,7 +27,6 @@ export function importModeHint(mode) { return IMPORT_MODE_HINTS[mode === 'replac
 //  집 수첩·연락처와 진료·복약은 성격이 달라 합치지 않고 같은 화면의 탭으로 둔다(이름은 분리 유지).
 //  받을 혜택+체크리스트 · 만기·해지일+계절 점검 · 공동 목표+큰 구매·결정도 같은 화면 탭으로 묶어 진입을 줄인다.
 export const DRAWER_PIN_FEATURES = [
-  ['records', 'book', '기록장', 'open-records'],
   ['benefits', 'gift', '받을 혜택', 'open-benefits'],
   ['notes', 'notebook', '집 수첩', 'drawer-notes'],
   ['clinic', 'clinic', '진료·복약', 'drawer-clinic'],
@@ -41,7 +40,8 @@ export const DRAWER_PIN_FEATURES = [
   ['baby', 'bottle', '육아수첩', 'open-baby-journal'],
 ];
 const DRAWER_PIN_BY_ID = Object.fromEntries(DRAWER_PIN_FEATURES.map(x => [x[0], x]));
-export const DRAWER_PIN_DEFAULT = ['records', 'benefits', 'notes'];
+// v1.2.30: 기록장은 하단 「기록」 탭으로 — 자주 쓰는 것 기본값과 목록에서 기록장을 뺀다(기존 저장값 drawer_pinned 의 'records' 는 자동으로 걸러짐)
+export const DRAWER_PIN_DEFAULT = ['benefits', 'notes', 'reminders'];
 export function drawerPinnedIds(s) {
   const raw = s && s.settings && Array.isArray(s.settings.drawer_pinned) ? s.settings.drawer_pinned : [];
   const out = raw.filter(id => DRAWER_PIN_BY_ID[id]);
@@ -60,7 +60,6 @@ function drawerHTML(s) {
     ['집·가족', [
       ['drawer-notes', 'notebook', '집 수첩 · 진료·복약', `${s.notes.filter(n => n.category !== 'clinic').length}개 메모 · 진료 ${s.notes.filter(n => n.category === 'clinic').length}개`],
       ['open-widgets', 'phone', '홈 위젯', '미리보기'],
-      ['open-records', 'book', '기록장', `${(s.culture_entries || []).length}편 · 일기 ${(s.culture_diary || []).length}편`],
       ['open-baby-journal', 'bottle', '육아수첩', '일기·성장·접종'],
     ]],
   ];
@@ -211,7 +210,7 @@ const SEARCH_INDEX = [
   { id: 'decisions', name: '큰 구매·결정', path: '더보기 › 돈·기한', icon: 'handshake', kw: ['함께 살 것', '살 것', '정하기', '결정', '구매', '살까', '큰'], run: () => openDecisionsSheet() },
   { id: 'widgets', name: '홈 위젯', path: '더보기 › 집·가족', icon: 'phone', kw: ['위젯', '홈화면', '홈 화면', '미리보기'], run: (ctx) => openWidgetsSheet(ctx) },
   // 더보기 — 집·가족 그룹
-  { id: 'records', name: '기록장', path: '더보기 › 집·가족', icon: 'book', kw: ['기록장', '문화', '게임', '영화', '드라마', '책', '공연', '뮤지컬', '일기', '별점', '다이어리', '리뷰'], run: (ctx) => { import('./records.js').then(m => m.openRecordsSheet(ctx)); } },
+  { id: 'records', name: '기록장', path: '하단 탭 › 기록', icon: 'book-open', kw: ['기록장', '문화', '게임', '영화', '드라마', '책', '공연', '뮤지컬', '일기', '별점', '다이어리', '리뷰'], run: (ctx) => { if (ctx && ctx.switchTab) ctx.switchTab('records'); else import('./records.js').then(m => m.openRecordsSheet(ctx)); } },
   { id: 'baby', name: '육아수첩', path: '더보기 › 집·가족', icon: 'bottle', kw: ['육아', '육아일기', '아기', '성장', '접종', '임신', '출산', '태교'], run: () => { import('./baby.js').then(m => m.openBabyJournalSheet()); } },
   // 설정
   { id: 'settings', name: '설정', path: '상단 ⚙', icon: 'settings', kw: ['설정', '테마', '다크', '다크모드', '색', '잠금', '비번', '비밀번호', 'pin', '알림', '초기화', 'supabase'], run: (ctx) => openSettingsSheet(ctx) },
@@ -900,6 +899,26 @@ function openSupaChoiceSheet(eng, onDone) {
     },
   });
 }
+// v1.2.30: PC 앱(PWA) 설치 안내 — Chrome·Edge 설치 아이콘 · 첫 연결(서버 데이터 가져오기) · 단축키
+export function openPwaGuide() {
+  const html = `<div class="stack rec-pwa-guide">
+    <div class="card tight"><div class="set-title">설치 방법 (Chrome · Edge)</div>
+      <ol class="pwa-guide">
+        <li>PC에서 <b>https://bluerak2.github.io/rakhome/</b> 을 엽니다.</li>
+        <li>주소창 오른쪽의 설치 아이콘(모니터 ↓)을 누르거나 메뉴에서 설치합니다 — Chrome: 메뉴 › 캐스트·저장 및 공유 › 바로가기 만들기(창으로 열기), Edge: 메뉴 › 앱 › 이 사이트를 앱으로 설치.</li>
+        <li>설치하면 작업 표시줄·바탕화면에서 앱 창으로 바로 열려요.</li>
+      </ol>
+    </div>
+    <div class="card tight"><div class="set-title">처음 연결</div>
+      <div class="tiny muted">① 설정 › Supabase 둘 다 같이 쓰기 에 폰과 같은 주소·공개 키를 넣고 로그인합니다.<br>② 처음 열면 ‘서버 데이터 가져오기’로 폰에서 쓰던 기록을 이 PC로 가져옵니다.<br>③ 이 PC에서도 설정 › 기록장 이 기기 사용자와 표지·정보 검색 키를 따로 골라 주세요(기기마다 저장 · 동기화 안 함).</div>
+    </div>
+    <div class="card tight"><div class="set-title">알아 둘 점</div>
+      <div class="tiny muted">· 🔒 나만 보기 기록의 사진 원본은 만든 기기에만 있어요 — PC에서는 썸네일만 보입니다.<br>· 같은 기록을 PC와 폰에서 동시에 고치면 이 기기에서 저장한 쪽이 우선될 수 있어요.<br>· 단축키: Ctrl+K 검색 · Alt+N 새 기록(기록 탭에서는 N도) · Esc 닫기.<br>· 손글씨 글꼴(교보손글씨 2020 박도연)은 CDN 웹폰트라 오프라인에서는 대체 글꼴로 보여요.</div>
+    </div>
+  </div>`;
+  return openSheet({ title: '💻 PC 앱 설치 안내', html, wide: true, nested: true, id: 'pwa-guide-sheet' });
+}
+
 export function openSettingsSheet(ctx) {
   let includeSensitive = false;
   const renderBody = (sheet) => {
@@ -1019,6 +1038,15 @@ export function openSettingsSheet(ctx) {
         <div class="field"><label for="set-meta-tmdb">TMDB API 키 <span class="tiny muted">(영화 · 드라마)</span></label><input class="input" id="set-meta-tmdb" type="password" value="${esc(s.meta_tmdb_key || '')}" placeholder="TMDB v4 Read Access Token" autocomplete="off"></div>
         <div class="field"><label for="set-meta-kakao">카카오 REST API 키 <span class="tiny muted">(책)</span></label><input class="input" id="set-meta-kakao" type="password" value="${esc(s.meta_kakao_key || '')}" placeholder="Kakao REST API 키" autocomplete="off"></div>
         <div class="row" style="justify-content:flex-end"><button class="btn soft sq" type="button" data-set-save-meta>저장</button></div>
+      </div>
+
+      <div class="card set-card" id="set-pc-card">
+        <div class="set-title">PC 앱으로 설치 (Chrome · Edge)</div>
+        <div class="tiny muted">PC 브라우저에서 락홈을 전용 앱 창으로 열 수 있어요. 같은 계정으로 Supabase 로그인하면 폰과 기록이 실시간으로 오가요.</div>
+        <div class="row wrap mt4" style="gap:6px">
+          <button class="btn soft sq" type="button" data-set-pwa-install>PC 앱 설치</button>
+          <button class="btn ghost sq" type="button" data-set-pwa-guide>설치 안내</button>
+        </div>
       </div>
 
       <div class="card set-card" id="set-backup-card">
@@ -1145,6 +1173,13 @@ export function openSettingsSheet(ctx) {
           st().save('meta-settings'); renderBody(sheet); toast('검색 설정을 저장했어요');
           return;
         }
+        if (t.closest('[data-set-pwa-install]')) {
+          // v1.2.30: PC 앱 설치 — beforeinstallprompt 가 잡혀 있으면 바로 설치 창, 없으면 안내 시트
+          const p = window.__pwaInstallPrompt;
+          if (p && typeof p.prompt === 'function') { try { p.prompt(); } catch (e) {} window.__pwaInstallPrompt = null; toast('설치 창을 열었어요'); return; }
+          openPwaGuide(); toast('PC Chrome·Edge에서 설치할 수 있어요'); return;
+        }
+        if (t.closest('[data-set-pwa-guide]')) { openPwaGuide(); return; }
         if (t.closest('[data-set-export]')) {
           const payload = st().exportPayload({ includeSensitive });
           const res = downloadText(`rakhome_backup_${todayKST()}.json`, JSON.stringify(payload, null, 2));
@@ -1365,6 +1400,6 @@ export const actions = {
   'drawer-goals': () => openGoalsSheet(),
   'drawer-shopping': () => { closeSheet(true); if (window.__rakhome && window.__rakhome.store) { store().state.settings.care_filter = 'shopping'; store().save('care-filter'); window.__rakhome.store.emit('rerender'); } const ev = new CustomEvent('rakhome:tab', { detail: 'care' }); document.querySelector('.nav-btn[data-tab="care"]')?.click(); },
   'open-macro': () => openMacroSheet(),
-  'open-records': (ds, el, e, ctx) => { import('./records.js').then(m => m.openRecordsSheet(ctx)); },
+  'open-records': (ds, el, e, ctx) => { if (ctx && ctx.switchTab) ctx.switchTab('records'); else import('./records.js').then(m => m.openRecordsSheet(ctx)); },
   'open-baby-journal': () => { import('./baby.js').then(m => m.openBabyJournalSheet()); },
 };

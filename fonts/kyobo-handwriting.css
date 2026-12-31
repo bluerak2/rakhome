@@ -1,0 +1,11 @@
+/* 교보손글씨 2020 박도연 — 교보문고 · 눈누(noonnu.cc) 배포 웹폰트
+   라이선스(눈누 기준): 개인·기업 무료 사용 · 웹사이트/임베딩 허용 · 폰트 파일의 수정·형식 변경·재배포·재판매 금지
+   → 파일을 변환·번들하지 않고 눈누가 배포하는 jsDelivr 경로에서만 불러옵니다(font-display: swap).
+   오프라인이거나 CDN 이 막히면 MaruBuri → Wanted Sans 로 안전하게 대체됩니다. */
+@font-face {
+  font-family: "KyoboHandwriting2020A";
+  src: url("https://cdn.jsdelivr.net/gh/projectnoonnu/noonfonts_2112@1.0/KyoboHandwriting2020A.woff") format("woff");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
