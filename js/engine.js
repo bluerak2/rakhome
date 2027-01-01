@@ -319,7 +319,7 @@ export function computeAllocation(state, month) {
   if (scenario === 2) { cur.living = livingDisplayBase; cur.buffer = 0; rec.buffer = 0; }
   const bucketDefs = [
     { key: 'housing', label: '주거·고정비', color: '#8B5CF6' },
-    { key: 'savings', label: '저축·투자', color: '#0EA5E9' },
+    { key: 'savings', label: '저축', color: '#0EA5E9' }, // v1.2.39: 큰 분류 이름 한 단어 통일(저축·투자 → 저축)
     { key: 'buffer', label: '비상·의료·출산', color: 'var(--accent)' },
     { key: 'living', label: '생활비', color: '#22C55E' },
     { key: 'allowance', label: '각자 용돈', color: '#F59E0B' },

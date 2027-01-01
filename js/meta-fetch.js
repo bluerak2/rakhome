@@ -202,7 +202,7 @@ async function wikiEnThumbMap(titles, signal) {
   const map = {};
   if (!titles.length) return map;
   try {
-    const d = await wikiApi('en', { action: 'query', titles: titles.slice(0, 8).join('|'), prop: 'pageimages|pageprops', piprop: 'thumbnail', pithumbsize: '800', pilicense: 'any', format: 'json', origin: '*' }, signal);
+    const d = await wikiApi('en', { action: 'query', titles: titles.slice(0, 8).join('|'), prop: 'pageimages|pageprops|description', piprop: 'thumbnail', pithumbsize: '800', pilicense: 'any', format: 'json', origin: '*' }, signal);
     const pages = (d && d.query && d.query.pages) || {};
     const norm = (d && d.query && d.query.normalized) || [];
     const back = {}; norm.forEach(n => { if (n && n.to && n.from) back[n.to] = n.from; });
@@ -210,7 +210,8 @@ async function wikiEnThumbMap(titles, signal) {
       const p = pages[pid]; if (!p) continue;
       const src = p.thumbnail && p.thumbnail.source ? String(p.thumbnail.source).split('?')[0] : '';
       const qid = (p.pageprops && p.pageprops.wikibase_item) || '';
-      for (const key of [p.title, back[p.title]]) { if (!key) continue; const cur = map[key]; map[key] = { src: src || (cur && cur.src) || '', qid: qid || (cur && cur.qid) || '' }; }
+      const desc = p.description || '';
+      for (const key of [p.title, back[p.title]]) { if (!key) continue; const cur = map[key]; map[key] = { src: src || (cur && cur.src) || '', qid: qid || (cur && cur.qid) || '', desc: desc || (cur && cur.desc) || '' }; }
     }
   } catch (e) { /* 영어 표지 없음 — 한국어 문서 표지만 사용 */ }
   return map;
@@ -219,16 +220,21 @@ function scoreWikiPage(p, kind, lang, q) {
   const nq = normQ(q);
   const title = String(p.title || '');
   const en = p._en || '';
+  const desc = `${p._desc || ''} ${p._descEn || ''}`.trim(); // v1.2.39: 위키백과 문서 설명(prop=description) — 제목에 '영화/film'이 없어도 종류를 판정
   const base = normQ(stripParen(title));
   const full = normQ(title);
   let rel = 0;
   if (base === nq) rel = 100; else if (full.startsWith(nq) || base.startsWith(nq)) rel = full.startsWith(nq) || base.length <= nq.length + 6 ? 70 : 55;
   if (!rel || !nq) return null;
   const rule = WIKI_RULES[kind] || WIKI_RULES.movie;
-  const hay = `${title} ${en}`;
-  const wants = rule.want.test(hay);
+  const titleHay = `${title} ${en}`;
+  const hay = desc ? `${titleHay} ${desc}` : titleHay;
+  const wantsTitle = rule.want.test(titleHay);
+  const wants = wantsTitle || rule.want.test(hay);
   // 영화·드라마·공연: 종류가 확인되는 문서만(예: 영화 탭에서 '서울' → 서울특별시 같은 문서 제외)
   if (rule.strict && !wants) return null;
+  // v1.2.39(클로드 사후 검수): 제목 자체가 다른 종류를 분명히 말하면(예: 공연 탭의 '오페라의 유령 (2004년 영화)') 설명이 뮤지컬을 언급해도 제외
+  if (rule.strict && !wantsTitle && rule.avoid.test(titleHay)) return null;
   let sc = rel;
   if (wants) sc += 40;
   if (rule.avoid.test(hay)) sc -= 70;
@@ -306,30 +312,35 @@ async function wikiSearch(kind, q, cfg) {
   // 1) 한국어 위키 검색
   let koPages = [];
   try {
-    const d = await wikiApi('ko', { action: 'query', generator: 'search', gsrsearch: q, gsrlimit: '8', prop: 'pageimages|langlinks|pageprops', lllang: 'en', piprop: 'thumbnail', pithumbsize: '800', pilicense: 'any', format: 'json', origin: '*' }, signal);
+    const d = await wikiApi('ko', { action: 'query', generator: 'search', gsrsearch: q, gsrlimit: '8', prop: 'pageimages|langlinks|pageprops|description', lllang: 'en', piprop: 'thumbnail', pithumbsize: '800', pilicense: 'any', format: 'json', origin: '*' }, signal);
     koPages = wikiPages(d);
     koPages.forEach(p => {
       const ll = (p.langlinks || []).find(l => l && l.lang === 'en');
       p._en = ll ? (ll['*'] || ll.title || '') : '';
       p._cover = p.thumbnail && p.thumbnail.source ? String(p.thumbnail.source).split('?')[0] : '';
       p._qid = (p.pageprops && p.pageprops.wikibase_item) || '';
+      p._desc = p.description || ''; // v1.2.39: 문서 설명 — 종류 판정 근거
     });
   } catch (e) { koPages = []; }
   // 2) 영어 위키 검색(한국어 검색이 비었거나 영어 제목으로만 있을 때)
   let enPages = [];
   if (!koPages.length) {
     try {
-      const d = await wikiApi('en', { action: 'query', generator: 'search', gsrsearch: q, gsrlimit: '8', prop: 'pageimages|pageprops', piprop: 'thumbnail', pithumbsize: '800', pilicense: 'any', format: 'json', origin: '*' }, signal);
-      enPages = wikiPages(d).map(p => ({ pageid: p.pageid, title: p.title, index: p.index, _en: '', _cover: p.thumbnail && p.thumbnail.source ? String(p.thumbnail.source).split('?')[0] : '', _qid: (p.pageprops && p.pageprops.wikibase_item) || '' }));
+      const d = await wikiApi('en', { action: 'query', generator: 'search', gsrsearch: q, gsrlimit: '8', prop: 'pageimages|pageprops|description', piprop: 'thumbnail', pithumbsize: '800', pilicense: 'any', format: 'json', origin: '*' }, signal);
+      enPages = wikiPages(d).map(p => ({ pageid: p.pageid, title: p.title, index: p.index, _en: '', _cover: p.thumbnail && p.thumbnail.source ? String(p.thumbnail.source).split('?')[0] : '', _qid: (p.pageprops && p.pageprops.wikibase_item) || '', _desc: p.description || '' }));
     } catch (e) { enPages = []; }
   }
   const pool = [...koPages.map(p => ({ p, lang: 'ko' })), ...enPages.map(p => ({ p, lang: 'en' }))];
   let scored = pool.map(({ p, lang }) => ({ p, lang, sc: scoreWikiPage(p, kind, lang, q) })).filter(x => x.sc != null && x.sc >= 45).sort((a, b) => b.sc - a.sc || (a.p.index || 99) - (b.p.index || 99));
   // 3) 한국어 문서에 표지가 없으면 영어 문서 표지(비자유 포함)·위키데이터 ID 를 한 번에 조회
-  const need = scored.filter(x => x.lang === 'ko' && (!x.p._cover || !x.p._qid) && x.p._en).slice(0, 5);
-  if (need.length) {
-    const map = await wikiEnThumbMap(need.map(x => x.p._en), signal);
-    for (const x of need) { const hit = map[x.p._en]; if (!hit) continue; if (hit.src) { x.p._cover = hit.src; x.sc += 5; } if (hit.qid) x.p._qid = hit.qid; }
+  const need = scored.filter(x => x.lang === 'ko' && (!x.p._cover || !x.p._qid || !x.p._desc) && x.p._en).slice(0, 5);
+  // v1.2.39(제미나이 검수): 한국어 문서에 설명이 없어 1차 종류 판정에서 떨어진 문서도 영어 문서 설명으로 한 번 더 판정한다
+  const recheck = koPages.filter(p => !p._desc && p._en && !scored.some(x => x.p === p) && normQ(stripParen(String(p.title || ''))) === normQ(q)).slice(0, 3);
+  const askEn = [...need.map(x => x.p._en), ...recheck.map(p => p._en)].filter((v, i, a) => v && a.indexOf(v) === i).slice(0, 8);
+  if (askEn.length) {
+    const map = await wikiEnThumbMap(askEn, signal);
+    for (const x of need) { const hit = map[x.p._en]; if (!hit) continue; if (hit.src) { x.p._cover = hit.src; x.sc += 5; } if (hit.qid) x.p._qid = hit.qid; if (hit.desc && !x.p._desc) x.p._descEn = hit.desc; }
+    for (const p of recheck) { const hit = map[p._en]; if (!hit || !hit.desc) continue; p._descEn = hit.desc; const sc2 = scoreWikiPage(p, kind, 'ko', q); if (sc2 != null && sc2 >= 45) { if (hit.src && !p._cover) p._cover = hit.src; if (hit.qid) p._qid = hit.qid; scored.push({ p, lang: 'ko', sc: sc2 }); } }
   }
   scored.sort((a, b) => b.sc - a.sc || (a.p.index || 99) - (b.p.index || 99));
   for (const x of scored) {
@@ -368,7 +379,7 @@ export async function searchMeta(kind, q, st, opts = {}) {
   // 제목 중복 기준은 제목+연도 — 같은 제목의 리메이크(예: 듄 1984·2021)는 둘 다 남긴다 · 표지 없는 내 기록 후보는 중복으로 치지 않는다
   const tkey = (c) => normQ(c.title) + '|' + (c.year || '');
   const seenT = new Set(out.filter(hasCover).map(tkey).filter(k => k !== '|'));
-  const push = (list, dedupeTitle) => { let n = 0; for (const c of (list || [])) { const k = c.content_key || (c.source + ':' + c.source_id); if (!k || seen.has(k)) continue; const tk = tkey(c); if (dedupeTitle && normQ(c.title) && seenT.has(tk)) continue; seen.add(k); if (normQ(c.title)) seenT.add(tk); out.push(c); n++; } return n; };
+  const push = (list, dedupeTitle) => { let n = 0; for (const c of (list || [])) { const k = c.content_key || (c.source + ':' + c.source_id); if (!k || seen.has(k)) continue; const tk = tkey(c); if (dedupeTitle && normQ(c.title) && seenT.has(tk)) continue; seen.add(k); if (hasCover(c) && normQ(c.title)) seenT.add(tk); out.push(c); n++; } return n; }; // v1.2.39(클로드 사후 검수): 표지 있는 후보만 제목 중복 기준에 등록 — 포스터 없는 TMDB 결과가 위키 후보를 막지 않게
   const safe = async (fn) => { try { return await fn(); } catch (e) { return []; } };
   // 1) 설정 소스(정확도 우선) — 표지가 있는 결과만 '설정 결과 있음'으로 친다
   let paid = 0;

@@ -452,7 +452,7 @@ function confirmBill(parsed) {
         };
         state.utility_bills.push(bill);
         // 가계부 지출 (납부 마감일 기준 · 수정 시 변경 가능)
-        const category = state.categories.find(c => c.type === 'expense' && c.sub_name === '관리비') || ensureCategory(state, 'expense', '주거·관리', '관리비');
+        const category = state.categories.find(c => c.type === 'expense' && c.sub_name === '관리비') || ensureCategory(state, 'expense', '주거', '관리비');
         state.transactions.push({
           id: uid('tx'), created_at: new Date(Date.now() + 9 * 3600e3).toISOString().replace('T', ' ').slice(0, 16),
           entry_date: due || `${month}-${monthRange(month).days}`, kind: 'expense', amount: Math.round(total), category_id: category.id,

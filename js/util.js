@@ -1,6 +1,6 @@
 // 공통 유틸 — 날짜(KST 기준), 금액 포맷, DOM/파일 도우미
 import { iconSvg } from './icons.js';
-export const APP_VERSION = '1.2.38';
+export const APP_VERSION = '1.2.39';
 
 // v1.2.34 달력 테마 5종 — 기본(깔끔 모던) · 옛날 벽걸이(한자 요일) · 에디토리얼 포스터(JAN./DEC.) · 모노하 레트로(2도 인쇄) · 미니멀 갤러리
 export const CAL_THEME_IDS = ['default', 'wall', 'poster', 'monoha', 'gallery'];

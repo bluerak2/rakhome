@@ -1209,9 +1209,38 @@ function kindChipsHTML() {
     </div>`;
 }
 // v1.2.31: 목록 상단의 상태 필터 칩(전체·완료·하는 중·보류·위시) 줄은 사용자 지시로 제거 — status 데이터·편집창 상태 칩은 그대로
-function filterControlsHTML(st) {
+// v1.2.39(사용자 요청 · 클로드 협의): 목록에서 "하는 중인 것들만" 1탭으로 보는 토글 하나 — 작성자 줄 오른쪽 빈 공간에 둔다 · 5상태 칩 줄은 되살리지 않는다
+//  · 카운트 = 지금 카테고리·작성자·검색 조건에서 '하는 중'만 켰을 때 보일 카드 수 · 목록 보기에서만 노출(withStatus)
+function filterControlsHTML(st, withStatus) {
   return `${kindChipsHTML()}
-    <div class="rec-filter-row">${authorSegHTML(st)}</div>`;
+    <div class="rec-filter-row">${authorSegHTML(st)}${withStatus ? doingToggleHTML(st) : ''}</div>`;
+}
+// '하는 중' 필터에서 보일 작품 묶음의 키 — 작성자로 먼저 거른 기록(검색어 적용 전)의 작품별 최신 회차가 하는 중인 것
+//  (전체 작성자면 두 사람 중 누가 마지막으로 손댔든 최신 회차가 하는 중이면 카드 전체를 보여 준다 · 작성자를 고르면 그 사람 상태만으로 판정)
+function recDoingKeys(st) {
+  const base = readEntries(st).filter(e => (ui.kind === 'all' || e.kind === ui.kind) && (ui.author === 'all' || e.author === ui.author));
+  const keys = new Set();
+  // v1.2.39(클로드 검수): 작성자별 최신 회차 기준 — 한 사람이 하는 중이면 다른 사람이 나중에 완료를 남겨도 '하는 중'으로 본다(카드 배지와 일치)
+  const rank = e => [Number(e.session_no) || 1, String(e.updated_at || e.created_at || '')];
+  const newer = (a, b) => { const x = rank(a), y = rank(b); return x[0] !== y[0] ? x[0] > y[0] : x[1] > y[1]; };
+  for (const g of groupEntries(base)) {
+    const last = {};
+    for (const e of g.entries) { const a = e.author === 'wife' ? 'wife' : 'me'; if (!last[a] || newer(e, last[a])) last[a] = e; }
+    if (Object.values(last).some(e => e.status === 'doing')) keys.add(g.key);
+  }
+  return keys;
+}
+function recDoingCount(st) {
+  const q = recQNorm(ui.q);
+  const keys = recDoingKeys(st); if (!keys.size) return 0;
+  const base = readEntries(st).filter(e => (ui.kind === 'all' || e.kind === ui.kind) && (ui.author === 'all' || e.author === ui.author) && entryMatchesQ(e, q));
+  let n = 0; for (const g of groupEntries(base)) if (keys.has(g.key)) n++;
+  return n;
+}
+function doingToggleHTML(st) {
+  const n = recDoingCount(st);
+  const on = ui.status === 'doing';
+  return `<button type="button" class="rec-doing-toggle${on ? ' active' : ''}" data-rec-doing-toggle="1" aria-pressed="${on ? 'true' : 'false'}" aria-label="하는 중인 기록만 보기 · ${n}편"><span class="rec-doing-ico" aria-hidden="true"></span>하는 중 <span class="rec-doing-n">${n}</span></button>`;
 }
 function listStatsText(st) {
   const entries = readEntries(st);
@@ -1224,8 +1253,11 @@ function listStatsText(st) {
 function listBodyHTML(st) {
   const entries = readEntries(st);
   const q = recQNorm(ui.q);
-  const groups = sortRecGroups(groupEntries(entries.filter(e => (ui.kind === 'all' || e.kind === ui.kind) && (ui.author === 'all' || e.author === ui.author) && entryMatchesQ(e, q))), ui.sort);
-  return `<div class="rec-list">${groups.map(g => cardHTML(g, st)).join('') || `<div class="empty">${q ? '검색 결과가 없어요' : '기록이 없어요 — [+ 기록]으로 게임·영화·드라마·애니메이션·책·공연을 남겨 보세요'}</div>`}</div>
+  let groups = groupEntries(entries.filter(e => (ui.kind === 'all' || e.kind === ui.kind) && (ui.author === 'all' || e.author === ui.author) && entryMatchesQ(e, q)));
+  if (ui.status === 'doing') { const keys = recDoingKeys(st); groups = groups.filter(g => keys.has(g.key)); } // v1.2.39: 카드 전체 표시(엔트리 필터 아님)
+  groups = sortRecGroups(groups, ui.sort);
+  const emptyText = ui.status === 'doing' ? (q ? '하는 중인 기록에는 검색 결과가 없어요' : '하는 중인 기록이 없어요') : (q ? '검색 결과가 없어요' : '기록이 없어요 — [+ 기록]으로 게임·영화·드라마·애니메이션·책·공연을 남겨 보세요');
+  return `<div class="rec-list">${groups.map(g => cardHTML(g, st)).join('') || `<div class="empty">${emptyText}</div>`}</div>
     <div class="tiny muted rec-foot">같은 작품은 한 카드로 묶여요 · 카드를 누르면 리뷰를 자세히 볼 수 있어요</div>`;
 }
 function listHTML(st) {
@@ -1233,7 +1265,7 @@ function listHTML(st) {
     <div class="rec-top">${segHTML()}${viewSegHTML()}</div>
     <div class="rec-topline"><div class="rec-stats tiny muted">${esc(listStatsText(st))}</div>${sortButtonHTML()}</div>
     ${activeIsTab ? searchBoxHTML() : ''}
-    ${filterControlsHTML(st)}
+    ${filterControlsHTML(st, true)}
     <div data-rec-results>${listBodyHTML(st)}</div>
   </div>`;
 }
@@ -1248,7 +1280,14 @@ function cardHTML(g, st) {
   const dt = recEntryDateText(latest); if (dt) metaBits.push(dt);
   if (latest.progress_note) metaBits.push(latest.progress_note);
   const authorBadges = g.entries.map(e => `<span class="badge tone-${e.author === 'wife' ? 'wife' : 'me'}">${esc(authorName(st, e.author))}${e.rating >= 0.5 ? ' ' + fmtRating(e.rating) : ''}</span>`).join('');
-  const statuses = [...new Set(g.entries.map(e => e.status))].filter(s => s !== 'done').map(s => `<span class="badge tone-${REC_STATUS_TONE[s] || 'muted'}">${esc(REC_STATUS_LABEL[s] || s)}</span>`).join(''); // v1.2.31 UX: 완료 배지는 숨기고 하는 중·보류·위시만 남긴다
+  // v1.2.31 UX: 완료 배지는 숨기고 하는 중·보류·위시만 남긴다
+  // v1.2.39: 두 사람 상태가 다르면 누가 그 상태인지 적는다(예: 하는 중 · 하늘) — '하는 중만 보기'에서 누가 보는 중인지 알 수 있게
+  const stSet = [...new Set(g.entries.map(e => e.status))];
+  const stMix = stSet.length > 1;
+  const statuses = stSet.filter(s => s !== 'done').map(s => {
+    const who = stMix ? [...new Set(g.entries.filter(e => e.status === s).map(e => authorName(st, e.author)))].join('·') : '';
+    return `<span class="badge tone-${REC_STATUS_TONE[s] || 'muted'}">${esc(REC_STATUS_LABEL[s] || s)}${who ? ' · ' + esc(who) : ''}</span>`;
+  }).join('');
   const excerpt = g.entries.map(e => e.review).filter(Boolean).sort((a, b) => b.length - a.length)[0] || '';
   const allPriv = g.entries.every(e => e.visibility === 'private');
   const visBadge = allPriv ? '<span class="badge tone-muted">🔒 나만 보기</span>' : '<span class="badge tone-shared">부부 공개</span>';
@@ -1483,7 +1522,7 @@ function pcHTML(st) {
   const sideBase = `<aside class="rec-pc-side" aria-label="기록장 메뉴">
       <div class="rec-pc-sidebox">${segHTML()}${ui.seg === 'culture' ? viewSegHTML() : ''}${babySub}</div>
       ${searchBoxHTML()}
-      ${ui.seg === 'culture' ? filterControlsHTML(st) : (ui.seg === 'baby' ? (ui.babyView === 'guide' ? '' : `<div class="rec-filter-row">${authorSegHTML(st)}</div>`) : `<div class="rec-filter-row">${authorSegHTML(st)}</div>`)}
+      ${ui.seg === 'culture' ? filterControlsHTML(st, ui.view === 'list') : (ui.seg === 'baby' ? (ui.babyView === 'guide' ? '' : `<div class="rec-filter-row">${authorSegHTML(st)}</div>`) : `<div class="rec-filter-row">${authorSegHTML(st)}</div>`)}
       <div class="tiny muted rec-pc-tip">Ctrl+K 검색 · Alt+N 새 기록</div>
     </aside>`;
   if (ui.seg === 'culture' && ui.view === 'analysis') {
@@ -1991,6 +2030,7 @@ function onRecordsClick(e) {
   const cday = t.closest('[data-rec-cal-day]'); if (cday && !cday.disabled) { ui.calDay = cday.dataset.recCalDay; repaint(); return; }
   const kind = t.closest('[data-rec-kind]'); if (kind) { ui.kind = kind.dataset.recKind; repaint(); return; }
   const au = t.closest('[data-rec-author]'); if (au) { ui.author = au.dataset.recAuthor; repaint(); return; }
+  const doT = t.closest('[data-rec-doing-toggle]'); if (doT) { ui.status = ui.status === 'doing' ? 'all' : 'doing'; repaint(); return; } // v1.2.39: 하는 중만 보기 토글
   const open = t.closest('[data-rec-open]'); if (open) { ui.mode = 'detail'; ui.detailKey = open.dataset.recOpen; repaint(); return; }
   const back = t.closest('[data-rec-back]'); if (back) { ui.mode = 'list'; repaint(); return; }
   const dcard = t.closest('[data-rec-diary]'); if (dcard) { ui.mode = 'diary'; ui.diaryId = dcard.dataset.recDiary; repaint(); return; }
@@ -2103,6 +2143,9 @@ function updateSearchResults() {
     if (html != null) boxes.forEach(b => { b.innerHTML = html; });
   }
   activeRoot.querySelectorAll('[data-rec-qclear]').forEach(b => { b.hidden = !ui.q; });
+  // v1.2.39: 검색어가 바뀌면 '하는 중 N' 토글의 개수·라벨도 함께 갱신(결과 영역만 다시 그리므로)
+  const dn = activeRoot.querySelector('[data-rec-doing-toggle] .rec-doing-n');
+  if (dn) { const n = recDoingCount(st); dn.textContent = String(n); const tg = dn.closest('[data-rec-doing-toggle]'); if (tg) tg.setAttribute('aria-label', `하는 중인 기록만 보기 · ${n}편`); }
 }
 function onRecordsInput(e) {
   const t = e && e.target;
@@ -2468,7 +2511,9 @@ export function openRecordEditor(opts = {}) {
         clearTitleSuggest();
         const pick = ++coverOpSeq;
         if (c.title) { draft.title = c.title; const ti = q('#rec-title'); if (ti) ti.value = draft.title; }
-        if (c.content_key && !draft.content_key) draft.content_key = c.content_key; // 기존 기록의 키는 유지(묶음 유지)
+        // v1.2.39(클로드 사후 검수): 수동 선택도 되돌림 기준을 기록 — 새 기록은 고른 후보의 키를 쓰고(다른 후보를 고르거나 제목을 바꾸면 되돌림), 기존 기록은 원래 키를 유지한다
+        if (tsBaseKey == null && draft.content_key) tsBaseKey = draft.content_key;
+        if (c.content_key && !tsBaseKey) { draft.content_key = c.content_key; tsAppliedKey = c.content_key; }
         draft.meta = Object.assign({}, draft.meta || {}, candidateToMeta(c));
         const ci0 = q('#rec-creator'); if (ci0 && draft.meta.creator) ci0.value = draft.meta.creator;
         renderMetaChips();
@@ -2935,7 +2980,7 @@ export function openRecordEditor(opts = {}) {
         if (t.closest('[data-rec-meta-search]')) { runMetaSearch(); return; }
         const mp = t.closest('[data-rec-meta-pick]'); if (mp) { applyMetaCandidate(Number(mp.dataset.recMetaPick)); return; }
         if (t.closest('[data-rec-cover-pick]')) { const inp = q('#rec-cover-file'); if (inp) inp.click(); return; }
-        if (t.closest('[data-rec-cover-remove]')) { coverOpSeq++; coverDraft = null; coverPreviewSrc = ''; draft.cover = null; renderCoverBox(); return; }
+        if (t.closest('[data-rec-cover-remove]')) { coverOpSeq++; coverDraft = null; coverPreviewSrc = ''; draft.cover = null; tsCoverBackup = null; renderCoverBox(); return; } // v1.2.39: 표지를 지우면 되돌림 백업도 지운다
         const tsp = t.closest('[data-rec-ts-pick]'); if (tsp) { applyTitleCandidate(Number(tsp.dataset.recTsPick)); return; }
         if (t.closest('[data-rec-shots-pick]')) { const inp = q('#rec-shots-file'); if (inp) inp.click(); return; }
         const sdel = t.closest('[data-rec-shot-del]');
@@ -2972,7 +3017,7 @@ export function openRecordEditor(opts = {}) {
           coverBusyN++;
           try {
             const out = await processRecordPhoto(f, { maxDim: 640, quality: 0.78, thumbDim: 200, thumbQuality: 0.6 });
-            if (pickFile === coverOpSeq) { coverDraft = out; coverPreviewSrc = out.full; setPhotoErr(''); renderCoverBox(); }
+            if (pickFile === coverOpSeq) { coverDraft = out; coverPreviewSrc = out.full; draft.cover = null; tsCoverBackup = null; setPhotoErr(''); renderCoverBox(); } // v1.2.39(클로드 사후 검수): 직접 올린 표지는 되돌림 백업을 지워 제목을 바꿔도 사라지지 않게
           } catch (err) {
             setPhotoErr(photoErrorMessage(err)); toast('사진을 불러오지 못했어요 · ' + photoErrorShort(err));
           } finally { coverBusyN = Math.max(0, coverBusyN - 1); try { inp.value = ''; } catch (e0) {} }

@@ -16,7 +16,6 @@ import {
 } from './engine.js';
 import { openSheet, closeSheet, toast, confirmSheet } from './ui.js';
 import { iconSvg } from './icons.js';
-import { KEYWORD_ALIASES, GROUP_KEYWORDS, KEYWORD_SUB_FILTERS } from './categories.js';
 import { openScanModal } from './scan.js';
 import { openBenefitsSheet } from './views-extra.js';
 import { openSpendChartSheet } from './spend-chart.js';
@@ -310,7 +309,7 @@ function renderCalendarCell(state, date, inMonth, today, data, opt = {}) {
 
   const bars = calendarBarItems(state, date, data);
   const items = calendarChipItems(state, date, data);
-  const maxLines = data.collapsed ? 2 : (data.maxLines || 3);
+  const maxLines = data.collapsed ? 1 : (data.maxLines || 3); // v1.2.39(클로드 검수): 한 주 1줄(확대·한 주 보기)에서는 칩 1줄만 — 두 번째 칩이 잘리지 않고 '+N'은 나머지 개수 그대로
   const lineBudget = maxLines - (bandType ? 1 : 0);
   const barShown = bars.slice(0, lineBudget);
   const cap = Math.max(0, lineBudget - barShown.length);
@@ -474,8 +473,12 @@ function renderDetail(state, date, sums, opt = {}) {
   }
 
   const peek = opt.peek != null ? !!opt.peek : !!state.settings.cal_panel_collapsed; // v1.2.33: 손잡이를 아래로 쓸어내리면 날짜 상세 접힘 — 달력이 화면 가득 · v1.2.34 가로 2단 스플릿은 항상 펼침
-  return `<div class="cal-panel detail-panel${peek ? ' is-peek' : ''}" data-mode="${mode}" data-peek="${peek ? '1' : '0'}">
-    <button type="button" class="cal-grab" aria-label="${peek ? '날짜 상세 펼치기' : '날짜 상세 접고 달력 크게 보기'}" aria-expanded="${peek ? 'false' : 'true'}" title="아래로 쓸어내려 달력 크게 보기 · 다시 탭하면 펼침"><i></i></button>
+  // v1.2.39: 3단(접힘 · 기본 · 확대=선택한 주만 보기) — 손잡이 라벨·설명을 단마다 다르게
+  const pstage = peek ? 'peek' : (collapsed ? 'expanded' : 'normal');
+  const grabLabel = pstage === 'peek' ? '날짜 상세 펼치기' : pstage === 'expanded' ? '날짜 상세 줄이기' : '날짜 상세 접고 달력 크게 보기';
+  const grabTitle = pstage === 'peek' ? '아래로 쓸어내려 달력 크게 보기 · 다시 탭하면 펼침' : pstage === 'expanded' ? '위로 더 펼치기 · 아래로 쓸어내리거나 탭하면 기본 크기' : '위로 쓸어올려 날짜 상세 크게 보기 · 아래로 쓸어내리면 접힘';
+  return `<div class="cal-panel detail-panel${peek ? ' is-peek' : ''}" data-mode="${mode}" data-peek="${peek ? '1' : '0'}" data-stage="${pstage}">
+    <button type="button" class="cal-grab" aria-label="${grabLabel}" aria-expanded="${peek ? 'false' : 'true'}" title="${grabTitle}"><i></i></button>
     <div class="cal-phead">
       <button type="button" class="cal-pdate" data-act="cal-week-toggle" aria-expanded="${collapsed ? 'false' : 'true'}" aria-label="${esc(prettyDate(date))} · ${collapsed ? '이번 주만 보기 해제' : '선택한 주만 보기'} · ${esc(prettyDate(date))}">${esc(prettyDate(date))}</button>
       ${leaveChip}
@@ -759,7 +762,7 @@ export function render(state) {
     ? `<span class="ct-m">${esc(themedMonth)}</span><span class="ct-side"><span class="ct-y">${y} ${MON_EN_FULL[m - 1]} <span class="ct-gj">${esc(ganjiYear(y))}年</span></span>${lunarRange ? `<span class="ct-lr">${esc(lunarRange)}</span>` : ''}</span>`
     : (themedMonth ? `<span class="ct-y">${y}</span><span class="ct-m">${esc(themedMonth)}</span>` : '');
   const monthBtnInner = `${themedMonth ? `<span class="cal-mb-full">${y}년 ${m}월</span><span class="cal-mb-themed" aria-hidden="true">${themedHTML}</span>` : `<span class="cal-mb-full">${y}년 ${m}월</span>`}${iconSvg('chevron-down', 13)}`;
-  return `<div class="cal-app" data-mode="${mode}" data-panel="${peekPanel ? 'peek' : 'full'}" data-cal-theme="${esc(calTheme)}" data-weeks="${Math.round(curInfo.cells.length / 7)}">
+  return `<div class="cal-app" data-mode="${mode}" data-panel="${peekPanel ? 'peek' : 'full'}" data-week="${collapsed ? '1' : '0'}" data-cal-theme="${esc(calTheme)}" data-weeks="${Math.round(curInfo.cells.length / 7)}">
     <div class="cal-hdr">
       <button class="cal-month-btn" type="button" data-act="cal-month-pick" aria-label="${y}년 ${m}월 · 월 선택과 주기 설정">${monthBtnInner}</button>
       <button class="cal-today-pill" type="button" data-act="cal-today" aria-label="오늘로 이동"><span>오늘</span></button>
@@ -998,6 +1001,11 @@ function openLeaveEditSheet(state, ctx, leaveId) {
 
 // ── 시트: 지출/수입/이체 입력 ───────────────────────────────
 let txDraft = null;
+// v1.2.39(사용자 요청 · 클로드 협의): 분류 검색 입력칸 제거 · 금액 바로 아래에 내용(옛 메모) 입력 — 탭별 직관적인 이름과 예시
+const TX_MEMO_LABEL = { expense: '지출 내용', income: '수입 내용', transfer: '이체 내용' };
+const TX_MEMO_PH = { expense: '예: 마트 장보기', income: '예: 1월 급여', transfer: '예: 적금 이체' };
+const txMemoLabel = (k) => TX_MEMO_LABEL[k] || TX_MEMO_LABEL.expense;
+const txMemoPh = (k) => TX_MEMO_PH[k] || TX_MEMO_PH.expense;
 export function openTxSheet(state, ctx, { date, txId = null, prefill = null } = {}) {
   const tx = txId ? state.transactions.find(t => t.id === txId) : null;
   const curDate = tx ? tx.entry_date : (date || state.settings.selected_date || todayKST());
@@ -1005,7 +1013,7 @@ export function openTxSheet(state, ctx, { date, txId = null, prefill = null } = 
     ? { kind: tx.kind, amount: String(tx.amount), category_id: tx.category_id, member: tx.member, payment_method: tx.payment_method || '', memo: tx.memo || '', budget_scope: tx.budget_scope || 'living', date: tx.entry_date, needs_check: !!tx.needs_check }
     : { kind: (prefill && prefill.kind) || 'expense', amount: prefill && prefill.amount ? String(prefill.amount) : '', category_id: null, member: (prefill && prefill.member) || 'shared', payment_method: (prefill && prefill.payment_method) || '', memo: (prefill && prefill.memo) || '', budget_scope: 'living', date: curDate, needs_check: !!(prefill && prefill.needs_check) };
   txDraft = draft;
-  let activeGroup = null, search = '';
+  let activeGroup = null;
   const catById2 = id => state.categories.find(c => c.id === id);
 
   function recentPins(type) {
@@ -1016,11 +1024,7 @@ export function openTxSheet(state, ctx, { date, txId = null, prefill = null } = 
     if (scored.length) return scored.map(x => x.c);
     return cats.filter(c => c.type === t).slice(0, 6);
   }
-  // 큰 분류 검색: 짧아진 라벨 이름 + GROUP_KEYWORDS(임신·난임·게코·자기계발·공과금·수수료 등) + 작은 분류 이름
-  function groupKeywordHit(name, q) {
-    const keys = GROUP_KEYWORDS[name] || [];
-    return keys.some(k => { const kl = k.toLowerCase(); return kl.includes(q) || q.includes(kl); });
-  }
+  // v1.2.39(클로드 협의): 분류 검색 없이 하단에서 직접 탭 선택 — 최근 · 큰 분류(3열) · 고른 큰 분류의 작은 분류
   function catBodyHTML() {
     const d = txDraft;
     const type = catType(d.kind);
@@ -1033,40 +1037,16 @@ export function openTxSheet(state, ctx, { date, txId = null, prefill = null } = 
       if (!g) { g = { name: c.group_name, icon: c.icon || '🏷️', subs: [] }; groups.push(g); }
       g.subs.push(c);
     }
-    const q = search.trim().toLowerCase();
-    const allSubs = groups.flatMap(g => g.subs);
-    const aliasTargets = q ? Object.entries(KEYWORD_ALIASES).filter(([k]) => q.includes(k.toLowerCase()) || k.toLowerCase().includes(q)).map(([, v]) => v) : [];
-    const aliasSubs = aliasTargets.map(t => allSubs.find(c => c.sub_name === t) || allSubs.find(c => c.sub_name.includes(t))).filter(Boolean);
-    const groupHit = (g) => g.name.toLowerCase().includes(q) || groupKeywordHit(g.name, q) || g.subs.some(c => c.sub_name.toLowerCase().includes(q)) || aliasSubs.some(a => g.subs.includes(a));
-    const matchedGroups = q ? groups.filter(groupHit) : groups;
-    let matchedSubs = [];
-    if (q) {
-      const seen = new Set();
-      const push = c => { if (c && !seen.has(c.id)) { seen.add(c.id); matchedSubs.push(c); } };
-      const hintKeys = Object.keys(KEYWORD_SUB_FILTERS).filter(k => q.includes(k.toLowerCase()) || k.toLowerCase().includes(q));
-      const hintSubs = hintKeys.flatMap(k => KEYWORD_SUB_FILTERS[k].map(n => allSubs.find(c => c.sub_name === n)));
-      const directSubs = allSubs.filter(c => c.sub_name.toLowerCase().includes(q));
-      if (hintSubs.length) { hintSubs.forEach(push); directSubs.forEach(push); }
-      else if (aliasSubs.length || directSubs.length) { aliasSubs.forEach(push); directSubs.forEach(push); }
-      else { for (const g of matchedGroups) for (const c of g.subs) push(c); }
-    }
     const catBtn = (g) => `<button type="button" class="btn ghost cat-btn" data-group="${esc(g.name)}"><span class="ico" aria-hidden="true">${esc(g.icon)}</span><span class="cat-name">${esc(g.name)}</span></button>`;
     const subBtn = (c) => `<button type="button" class="chip${d.category_id === c.id ? ' active' : ''}" data-pick="${c.id}">${esc(c.sub_name)}</button>`;
     let html = '';
     if (d.category_id) html += `<div class="badge tone-accent" style="margin-bottom:6px">선택: ${esc(selCat ? `${selCat.group_name} · ${selCat.sub_name}` : '')}</div>`;
-    if (q) {
-      html += `<div class="small bold muted" style="margin:4px 0">큰 분류</div>`;
-      html += matchedGroups.length ? `<div class="cat-grid">${matchedGroups.map(catBtn).join('')}</div>` : '<div class="small muted" style="margin-bottom:6px">맞는 큰 분류가 없어요</div>';
-      html += `<div class="small bold muted" style="margin:8px 0 4px">작은 분류</div>`;
-      html += matchedSubs.length ? `<div class="chip-row" style="margin-bottom:8px">${matchedSubs.map(subBtn).join('')}</div>` : '<div class="small muted" style="margin-bottom:8px">검색 결과 없음 · 다른 말로 검색해 보세요</div>';
-    } else {
-      html += `<div class="small bold muted" style="margin:4px 0">최근</div>
+    html += `<div class="small bold muted" style="margin:4px 0">최근</div>
         <div class="chip-row chip-scroll" style="margin-bottom:8px">${pins.map(subBtn).join('')}</div>`;
-      html += `<div class="small bold muted" style="margin:4px 0">큰 분류</div>
+    html += `<div class="small bold muted" style="margin:4px 0">큰 분류</div>
         <div class="cat-grid">${groups.map(catBtn).join('')}</div>`;
-    }
     if (activeGroup) {
-      const g = matchedGroups.find(x => x.name === activeGroup);
+      const g = groups.find(x => x.name === activeGroup);
       if (g) html += `<div class="card soft mt8"><div class="small bold" style="margin-bottom:6px">${esc(g.icon)} ${esc(g.name)}</div><div class="chip-row">${g.subs.map(subBtn).join('')}</div></div>`;
     }
     return html;
@@ -1083,14 +1063,13 @@ export function openTxSheet(state, ctx, { date, txId = null, prefill = null } = 
       <div class="field"><label for="tx-amount">금액</label>
         <div class="input-wrap"><input class="input" id="tx-amount" inputmode="numeric" data-money placeholder="0" value="${esc(d.amount)}" style="font-size:20px;font-weight:800"><span class="suffix">원</span></div>
       </div>
-      <div class="field cat-search-field"><input class="input" id="tx-search" type="search" inputmode="search" autocomplete="off" aria-label="분류 검색" placeholder="분류 검색 (예: 임신·배민)" value="${esc(search)}"></div>
+      <div class="field"><label for="tx-memo">${txMemoLabel(d.kind)}</label><input class="input" id="tx-memo" enterkeyhint="done" autocomplete="off" placeholder="${esc(txMemoPh(d.kind))}" value="${esc(d.memo)}"></div>
       <div id="tx-cat-body">${catBodyHTML()}</div>
       <div class="form-grid">
         <div class="field"><label for="tx-date">날짜</label>${dateInputHTML('tx-date', d.date, { label: '날짜' })}</div>
         <div class="field"><label for="tx-member">결제</label><select class="input" id="tx-member">${[['me', memberName(state.profile, 'me')], ['wife', memberName(state.profile, 'wife')], ['shared', '공동']].map(([v, l]) => `<option value="${v}"${d.member === v ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select></div>
         <div class="field"><label for="tx-pay">결제 수단</label><input class="input" id="tx-pay" placeholder="선택" value="${esc(d.payment_method)}"></div>
         <div class="field"><label for="tx-scope">예산 포함</label><select class="input" id="tx-scope"><option value="living"${d.budget_scope === 'living' ? ' selected' : ''}>생활비 포함</option><option value="other"${d.budget_scope === 'other' ? ' selected' : ''}>별도</option></select></div>
-        <div class="field full"><label for="tx-memo">메모</label><input class="input" id="tx-memo" placeholder="선택" value="${esc(d.memo)}"></div>
       </div>
       ${d.needs_check ? '<div class="check-need">확인 필요 — 사진 인식값을 확인해 주세요</div>' : ''}
     </div>`;
@@ -1115,6 +1094,8 @@ export function openTxSheet(state, ctx, { date, txId = null, prefill = null } = 
           txDraft.kind = kindBtn.dataset.kind;
           if (catType(txDraft.kind) !== prevType) { txDraft.category_id = null; activeGroup = null; }
           sheet.querySelectorAll('[data-kind]').forEach(b => b.classList.toggle('active', b.dataset.kind === txDraft.kind));
+          const ml = sheet.querySelector('label[for="tx-memo"]'); if (ml) ml.textContent = txMemoLabel(txDraft.kind);
+          const mi = q('#tx-memo'); if (mi) mi.placeholder = txMemoPh(txDraft.kind);
           repaintCats();
           return;
         }
@@ -1124,8 +1105,7 @@ export function openTxSheet(state, ctx, { date, txId = null, prefill = null } = 
         if (pick) { txDraft.category_id = pick.dataset.pick; mounted = true; repaintCats(); return; }
       });
       sheet.addEventListener('input', (e) => {
-        if (e.target.id === 'tx-search') { search = e.target.value; collect(); repaintCats(); }
-        else if (e.target.id === 'tx-amount' || e.target.id === 'tx-date' || e.target.id === 'tx-member' || e.target.id === 'tx-pay' || e.target.id === 'tx-scope' || e.target.id === 'tx-memo') { collect(); mounted = true; }
+        if (e.target.id === 'tx-amount' || e.target.id === 'tx-date' || e.target.id === 'tx-member' || e.target.id === 'tx-pay' || e.target.id === 'tx-scope' || e.target.id === 'tx-memo') { collect(); mounted = true; }
       });
       q('[data-cancel]').addEventListener('click', () => { mounted = false; closeSheet(true); });
       const save = () => {
@@ -1516,7 +1496,7 @@ export function openCategoryManagerSheet(state) {
         const add = e.target.closest('[data-act="cat-add"]');
         if (add) {
           const type = sheet.querySelector('#cm-type').value;
-          const grp = textOrNull(sheet.querySelector('#cm-group').value) || (type === 'income' ? '부수입·기타' : type === 'transfer' ? '저축·투자' : '기타');
+          const grp = textOrNull(sheet.querySelector('#cm-group').value) || (type === 'income' ? '부수입' : type === 'transfer' ? '저축' : '기타');
           const sub = textOrNull(sheet.querySelector('#cm-sub').value);
           if (!sub) { toast('분류 이름을 입력해 주세요'); return; }
           ensureCategory(state, type, grp, sub);
@@ -1700,41 +1680,51 @@ function swipeAnimate(dir) {
 
 // v1.2.33(사용자 지시) — 날짜 상세 시트 손잡이: 아래로 쓸어내리면 시트가 접히고 달력이 화면 가득 · 위로 쓸어올리거나 탭하면 복귀
 // v1.2.34: 손가락을 따라 시트 높이가 실시간으로 움직이고, 손을 떼면 cubic-bezier(0.22, 1, 0.36, 1) 감속 애니메이션으로 접힘/펼침에 안착한다
+// v1.2.39(클로드 협의): 3단(접힘 54 ↔ 기본 ↔ 확대='선택한 주만 보기' 재사용) — 위로 끌면 확대(달력은 선택한 주 1줄),
+//  아래로 끌면 기본→접힘. 탭은 접힘↔기본(확대에서 탭하면 기본) · 키보드 ↑↓는 한 단씩 · 스냅: 26px 이상 또는 0.5px/ms 이상이면 끈 방향 한 단,
+//  다음 단의 중간을 넘게 끌면 두 단 이동.
 const PEEK_H = 54;             // 접힘 시트 높이(.cal-panel.is-peek min-height)
 const PEEK_ANIM_MS = 320;      // 안착 모션 길이(styles.css .cal-app.peek-anim transition)
+const PEEK_SNAP_DIST = 26;     // 이만큼(px) 이상 끌거나
+const PEEK_SNAP_VEL = 0.5;     // 이 속도(px/ms) 이상이면 한 단 이동
 let peekDrag = null;
 let peekAnim = null;
 function peekReduced() { try { return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) { return false; } }
-function peekSet(v) {
-  const st = window.__rakhome && window.__rakhome.store; if (!st) return;
-  if (!!st.state.settings.cal_panel_collapsed === v) return;
-  if (v) st.state.settings.cal_week_collapsed = false; // v1.2.33(클로드 2차): 접힘(달력 크게)은 항상 한 달 전체로
-  st.state.settings.cal_panel_collapsed = v; st.save('panel-peek');
-}
+function peekStages() { return ['peek', 'normal', 'expanded']; }
+function peekStageOf(panel, app) { return panel && panel.classList.contains('is-peek') ? 'peek' : (app && app.dataset.week === '1' ? 'expanded' : 'normal'); }
 function peekSplit(app) { // v1.2.34: 가로 2단 스플릿(폴드 펼친 가로·PC 와이드)은 세로 높이 드래그 대신 탭/스와이프 토글만
   try { return getComputedStyle(app).display === 'grid'; } catch (e) { return false; }
 }
 function peekWidePortrait() { try { return !!(window.matchMedia && window.matchMedia('(min-width: 700px) and (orientation: portrait)').matches); } catch (e) { return false; } }
-// 현재 DOM 상태(펼침/접힘)에서 전체 펼침 패널 높이와 전체 높이(달력+상세)를 계산
+// 현재 DOM 상태(접힘/기본/확대)에서 헤더를 뺀 전체 높이와 세 단의 패널 높이를 계산
 function peekMetrics() {
   const app = document.querySelector('.cal-app'); if (!app) return null;
   const panel = app.querySelector('.cal-panel'), pager = app.querySelector('.cal-pager'); if (!panel || !pager) return null;
-  const state = app.dataset.panel;
-  const total = pager.offsetHeight + panel.offsetHeight;
-  let fullPanelH, fullPagerH;
-  if (state === 'full') { fullPanelH = panel.offsetHeight; fullPagerH = pager.offsetHeight; }
-  else if (peekWidePortrait()) { fullPagerH = Math.round(total * 4 / 5); fullPanelH = total - fullPagerH; } // 넓은 세로: 달력 4 : 상세 1 (CSS flex 4 : 1)
-  else {
-    const slot = pager.querySelector('.cal-slot[data-slot="cur"]');
-    const grid = slot && slot.querySelector('.cal-grid'); if (!grid) return null;
-    const rows = Math.ceil(grid.querySelectorAll('.cal-cell').length / 7);
-    const wk = slot.querySelector('.cal-weekdays'), ll = slot.querySelector('.cal-longline');
-    const cs = getComputedStyle(app);
-    const evh = parseFloat(cs.getPropertyValue(app.dataset.mode === 'ledger' ? '--cal-ldh' : '--cal-evh')) || 62;
-    fullPagerH = (wk ? wk.offsetHeight : 0) + (ll ? ll.offsetHeight : 0) + rows * evh;
-    fullPanelH = Math.max(PEEK_H, total - fullPagerH);
+  const cur = peekStageOf(panel, app);
+  const total = pager.offsetHeight + panel.offsetHeight; // 헤더를 뺀 달력+상세 전체 높이 (드래그 중에도 인라인 높이 합 = 같은 값)
+  const slot = pager.querySelector('.cal-slot[data-slot="cur"]');
+  const wk = slot && slot.querySelector('.cal-weekdays'), ll = slot && slot.querySelector('.cal-longline');
+  const wkH = wk ? wk.offsetHeight : 0;
+  const llH = ll ? ll.offsetHeight : 0;
+  const cs = getComputedStyle(app);
+  const num = (name, dv) => { const v = parseFloat(cs.getPropertyValue(name)); return isFinite(v) ? v : dv; };
+  const evh = num(app.dataset.mode === 'ledger' ? '--cal-ldh' : '--cal-evh', 62);
+  const wrow = num('--cal-wrow', 52);
+  const weeks = Math.max(1, Number(app.dataset.weeks) || 5);
+  const weekPagerH = wkH + llH + wrow; // 확대(선택 주 1줄) 달력 높이
+  let normalPanelH;
+  if (peekWidePortrait()) {
+    const minPanelH = num('--cal-phead', 30) + 3 * num('--cal-row', 42) + 2; // CSS min-height 와 같은 값 — 일정 3줄이 온전히 보이는 높이
+    normalPanelH = Math.max(Math.round(total / 5), minPanelH);               // 넓은 세로: 달력 4 : 상세 1
+  } else {
+    normalPanelH = total - (wkH + llH + weeks * evh);                        // 좁은 화면: 달력 자연 높이(주 수 × 칸 높이), 남는 공간이 패널
   }
-  return { app, panel, pager, total, fullPanelH: Math.max(PEEK_H, fullPanelH), fullPagerH: Math.max(0, total - Math.max(PEEK_H, fullPanelH)) };
+  const stages = {
+    peek: PEEK_H,
+    normal: Math.max(PEEK_H, Math.min(total, normalPanelH)),
+    expanded: Math.max(PEEK_H + 1, total - weekPagerH),
+  };
+  return { app, panel, pager, total, stages, cur };
 }
 // 끌기/토글 중 임시 레이아웃 — data-panel="drag": 달력이 남은 높이를 1fr 로 채우고 상세 패널은 인라인 높이를 따른다
 function peekBeginDrag(d) {
@@ -1743,16 +1733,21 @@ function peekBeginDrag(d) {
   panel.classList.remove('is-peek');
   app.dataset.panel = 'drag';
   app.classList.add('peek-dragging');
+  app.dataset.week = d.wasPeek === 'expanded' ? '1' : '0'; // 확대에서 시작하면 선택 주 1줄 그대로, 아니면 한 달 그리드
   panel.style.flex = '0 0 auto';
   panel.style.height = d.panelH + 'px';
   pager.style.height = Math.max(0, d.total - d.panelH) + 'px';
 }
 // v1.2.33(검수): 상태를 실제로 커밋(store.save → 다시 그리기). 그리기 후 손잡이 포커스 유지
-function peekCommit(target, hadFocus) {
+function peekCommit(stage, hadFocus) {
   const st = window.__rakhome && window.__rakhome.store; if (!st) return;
-  if (!!st.state.settings.cal_panel_collapsed === target) { peekRestoreDom(); return; }
-  if (target) st.state.settings.cal_week_collapsed = false;
-  st.state.settings.cal_panel_collapsed = target; st.save('panel-peek');
+  const s = st.state.settings;
+  const cur = s.cal_panel_collapsed ? 'peek' : (s.cal_week_collapsed ? 'expanded' : 'normal');
+  if (cur === stage) { peekRestoreDom(); return; }
+  if (stage === 'peek') { s.cal_week_collapsed = false; s.cal_panel_collapsed = true; }       // v1.2.33(클로드 2차): 접힘(달력 크게)은 항상 한 달 전체로
+  else if (stage === 'expanded') { s.cal_panel_collapsed = false; s.cal_week_collapsed = true; } // v1.2.39: 확대 = 선택한 주만 보기(기존 기능 재사용)
+  else { s.cal_panel_collapsed = false; s.cal_week_collapsed = false; }
+  st.save('panel-peek');
   if (hadFocus) requestAnimationFrame(() => { const g2 = document.querySelector('.cal-grab'); if (g2) { try { g2.focus({ preventScroll: true }); } catch (err) {} } });
 }
 function peekRestoreDom() { // 커밋 없이 원래 상태의 DOM 모습으로 되돌림
@@ -1761,23 +1756,26 @@ function peekRestoreDom() { // 커밋 없이 원래 상태의 DOM 모습으로 �
   panel.style.height = ''; pager.style.height = ''; panel.style.flex = '';
   app.classList.remove('peek-anim', 'peek-dragging');
   const st = window.__rakhome && window.__rakhome.store;
-  const peek = st ? !!st.state.settings.cal_panel_collapsed : false;
-  app.dataset.panel = peek ? 'peek' : 'full';
-  panel.classList.toggle('is-peek', peek);
+  const s = st ? st.state.settings : {};
+  const stage = s.cal_panel_collapsed ? 'peek' : (s.cal_week_collapsed ? 'expanded' : 'normal');
+  app.dataset.panel = stage === 'peek' ? 'peek' : 'full';
+  app.dataset.week = stage === 'expanded' ? '1' : '0';
+  panel.classList.toggle('is-peek', stage === 'peek');
 }
 function peekCancelAnim() {
   if (!peekAnim) return;
   const a = peekAnim; peekAnim = null;
   try { a.cancel(); } catch (e) {}
 }
-// 손을 뗀 뒤 목표 상태까지 부드럽게 안착 → transition 끝(또는 320ms+여유)에 커밋
+// 손을 뗀 뒤 목표 단까지 부드럽게 안착 → transition 끝(또는 320ms+여유)에 커밋
 function peekSettle(d, target) {
   const { app, panel, pager } = d; if (!app || !panel || !pager || !app.isConnected) { peekCommit(target, d.hadFocus); return; }
-  const targetPanelH = target ? PEEK_H : d.fullPanelH;
+  const targetPanelH = d.stages[target];
   const targetPagerH = Math.max(0, d.total - targetPanelH);
   if (peekReduced()) { peekCommit(target, d.hadFocus); return; }
   app.classList.remove('peek-dragging');
   app.classList.add('peek-anim');
+  app.dataset.week = target === 'expanded' ? '1' : '0'; // 안착할 단의 달력 모양으로 모션 동안 보여 준다
   let done = false;
   const finish = () => {
     if (done) return; done = true;
@@ -1795,12 +1793,14 @@ function peekSettle(d, target) {
     pager.style.height = targetPagerH + 'px';
   });
 }
-function peekStartToggle(g) {
+// 탭·키보드 토글: 접힘→기본 · 기본→접힘 · 확대→기본 (to 를 주면 그 단으로)
+function peekStartToggle(g, to) {
   const panel = g.closest('.cal-panel'), app = panel && panel.closest('.cal-app'); if (!app) return;
   const m = peekMetrics(); if (!m) return;
-  const wasPeek = panel.classList.contains('is-peek');
-  const target = !wasPeek;
-  const d = { g, app, panel: m.panel, pager: m.pager, total: m.total, fullPanelH: m.fullPanelH, panelH: m.panel.offsetHeight, wasPeek, hadFocus: document.activeElement === g, split: peekSplit(app) };
+  const from = m.cur;
+  const target = to || (from === 'normal' ? 'peek' : 'normal');
+  if (target === from) return;
+  const d = { g, app, panel: m.panel, pager: m.pager, total: m.total, stages: m.stages, panelH: m.panel.offsetHeight, wasPeek: from, hadFocus: document.activeElement === g, split: peekSplit(app) };
   if (peekReduced() || d.split) { peekCommit(target, d.hadFocus); return; }
   peekBeginDrag(d);
   peekSettle(d, target);
@@ -1808,8 +1808,9 @@ function peekStartToggle(g) {
 function peekOnDown(e) {
   const g = e.target && e.target.closest && e.target.closest('.cal-grab'); if (!g) return;
   const panel = g.closest('.cal-panel'); if (!panel) return;
+  const app = panel.closest('.cal-app');
   peekCancelAnim();
-  peekDrag = { pointerId: e.pointerId, y: e.clientY, x: e.clientX, dy: 0, wasPeek: panel.classList.contains('is-peek'), t: performance.now(), moved: false, g, hadFocus: document.activeElement === g, split: peekSplit(panel.closest('.cal-app')) };
+  peekDrag = { pointerId: e.pointerId, y: e.clientY, x: e.clientX, dy: 0, wasPeek: peekStageOf(panel, app), t: performance.now(), moved: false, g, hadFocus: document.activeElement === g, split: peekSplit(app) };
   try { g.setPointerCapture(e.pointerId); } catch (err) {}
   try { e.preventDefault(); } catch (err) {}
 }
@@ -1822,28 +1823,42 @@ function peekOnMove(e) {
     if (Math.abs(d.dy) < 3) return;
     const m = peekMetrics(); if (!m) return;
     d.moved = true;
-    d.app = m.app; d.panel = m.panel; d.pager = m.pager; d.total = m.total; d.fullPanelH = m.fullPanelH; d.panelH = m.panel.offsetHeight;
+    d.app = m.app; d.panel = m.panel; d.pager = m.pager; d.total = m.total; d.stages = m.stages; d.panelH = m.panel.offsetHeight;
+    d.weekOn = d.wasPeek === 'expanded';
     peekBeginDrag(d);
   }
   if (!d.app || !d.app.isConnected) return;
-  let h = d.panelH - d.dy; // 위로 끌면(dy<0) 시트가 커지고, 아래로 끌면(dy>0) 달력이 커진다
-  if (h < PEEK_H) h = PEEK_H - (PEEK_H - h) * 0.18;              // 바닥·천장에서는 약한 저항 — 뚝 끊기지 않게
-  else if (h > d.fullPanelH) h = d.fullPanelH + (h - d.fullPanelH) * 0.18;
-  h = Math.max(PEEK_H - 14, Math.min(d.fullPanelH + 28, h));
+  const raw = d.panelH - d.dy; // 위로 끌면(dy<0) 시트가 커지고, 아래로 끌면(dy>0) 달력이 커진다
+  const top = d.stages.expanded, bottom = PEEK_H;
+  let h = raw;
+  if (h < bottom) h = bottom - (bottom - h) * 0.18;              // 바닥·천장에서는 약한 저항 — 뚝 끊기지 않게
+  else if (h > top) h = top + (h - top) * 0.18;
+  h = Math.max(bottom - 14, Math.min(top + 28, h));
   d.panel.style.height = h + 'px';
   d.pager.style.height = Math.max(0, d.total - h) + 'px';
+  // v1.2.39(클로드 검수): 기본에서 위로 끌면 기본을 넘는 순간 선택 주 1줄로 · 확대에서 아래로 끌면 줄어들기 시작하는 즉시 한 달 6줄로(끌기 중 화면이 튀지 않게)
+  const wk = d.wasPeek === 'expanded' ? (raw >= d.panelH - 0.5) : (raw > d.stages.normal + 0.5);
+  if (wk !== !!d.weekOn) { d.weekOn = wk; d.app.dataset.week = wk ? '1' : '0'; }
 }
 function peekOnUp(e) {
   if (!peekDrag || e.pointerId !== peekDrag.pointerId) return;
   const d = peekDrag; peekDrag = null;
-  const dy = d.dy, dist = Math.abs(dy), dt = performance.now() - d.t;
+  const dy = d.dy, dist = Math.abs(dy), dt = Math.max(1, performance.now() - d.t);
   if (!d.moved) { // 탭 → 접기/펼치기
     if (dist < 10 && dt < 700) peekStartToggle(d.g);
     return;
   }
-  let target;
-  if (dy > 26) target = true; else if (dy < -26) target = false;
-  else target = d.wasPeek; // 26px 미만 짧은 끌기는 제자리로
+  const order = peekStages(); const i = Math.max(0, order.indexOf(d.wasPeek));
+  const speed = dist / dt;
+  let target = d.wasPeek; // 26px 미만이면서 느리면 제자리
+  if (dist >= PEEK_SNAP_DIST || speed >= PEEK_SNAP_VEL) {
+    const dir = dy < 0 ? 1 : -1; // 위로 끌면 더 펼침(확대 방향), 아래로 끌면 접힘 방향
+    let j = Math.max(0, Math.min(order.length - 1, i + dir));
+    const hNow = d.panelH - dy;
+    if (dir > 0 && i + 2 < order.length && hNow > (d.stages[order[i + 1]] + d.stages[order[i + 2]]) / 2) j = i + 2;      // 다음 단의 중간을 넘으면 두 단
+    if (dir < 0 && i - 2 >= 0 && hNow < (d.stages[order[i - 1]] + d.stages[order[i - 2]]) / 2) j = i - 2;
+    target = order[j];
+  }
   try { d.g.releasePointerCapture(e.pointerId); } catch (err) {}
   peekSettle(d, target);
 }
@@ -1860,6 +1875,19 @@ function peekOnClick(e) {
   peekCancelAnim();
   peekStartToggle(g);
 }
+// v1.2.39: 손잡이에서 ↑/↓ — 한 단씩 펼침(↑)/접힘(↓)
+function peekOnKey(e) {
+  if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+  const g = e.target && e.target.closest && e.target.closest('.cal-grab'); if (!g) return;
+  const panel = g.closest('.cal-panel'), app = panel && panel.closest('.cal-app'); if (!app) return;
+  const m = peekMetrics(); if (!m) return;
+  const order = peekStages(); const i = Math.max(0, order.indexOf(m.cur));
+  const j = Math.max(0, Math.min(order.length - 1, i + (e.key === 'ArrowUp' ? 1 : -1)));
+  if (j === i) return;
+  e.preventDefault();
+  peekCancelAnim();
+  peekStartToggle(g, order[j]);
+}
 if (typeof document !== 'undefined') {
   document.addEventListener('pointerdown', swipeOnDown, { passive: true });
   document.addEventListener('pointermove', swipeOnMove, { passive: false });
@@ -1870,6 +1898,7 @@ if (typeof document !== 'undefined') {
   document.addEventListener('pointerup', peekOnUp);
   document.addEventListener('pointercancel', peekOnCancel);
   document.addEventListener('click', peekOnClick);
+  document.addEventListener('keydown', peekOnKey);
 }
 
 // v1.2.34: 폴드 펼치기·접기(≥700px) · 가로↔세로 회전 · 높이 700px 경계가 바뀌면 달력을 다시 그려 줄 수(3↔5줄)와 레이아웃을 맞춘다

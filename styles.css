@@ -586,7 +586,6 @@ details.set-card[open] > summary { margin-bottom: 2px; }
 .dday-badges .dday { flex: none; }
 .dday-badges .dday-pill > span:not(.dday):not(.dday-ellipsis) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* ── v1.2.0: 미니멀리즘 · 큰 분류 잘림 제거·검색 · 한 줄 요약·접힘 기준/설명 · 계좌·보유종목 · 더보기 그룹 · 혜택/육아/기록 압축 ─────────── */
-.cat-search-field .input { min-height: 40px; font-size: 14px; }
 .cat-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
 .cat-btn { display: flex; align-items: center; justify-content: center; gap: 3px; width: 100%; min-height: 44px; padding: 0 4px; font-size: 12px; font-weight: 700; white-space: nowrap; overflow: visible; }
 .cat-btn .ico { flex: none; font-size: 14px; line-height: 1; }
@@ -706,8 +705,6 @@ details.set-card[open] > summary { margin-bottom: 2px; }
   .tp-item.sel { font-size: 19px; }
 }
 
-#tx-search::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; display: none; }
-#tx-search { padding-right: 10px; }
 
 .person-row { display: flex; align-items: flex-end; gap: 8px; margin-top: 8px; }
 .person-row .avatar.lg { width: 42px; height: 42px; font-size: 16px; flex: none; margin-bottom: 2px; }
@@ -814,8 +811,7 @@ img.brand-logo { background: var(--s1); padding: 0; object-fit: cover; }
 
 /* ── 입력 ── */
 .input { min-height: 44px; border-radius: 10px; font-size: 16px; }
-.inc-box .input, .cat-search-field .input { min-height: 44px; font-size: 14px; }
-.cat-search-field .input { font-size: 16px; }
+.inc-box .input { min-height: 44px; font-size: 14px; }
 
 /* ── 시트·모달·토스트: 그림자 0 ── */
 .sheet { border-radius: 14px 14px 0 0; border: 1px solid var(--line); border-bottom: 0; box-shadow: none; }
@@ -1145,7 +1141,7 @@ html[data-theme="dark"] .cal-cell.sel { background: var(--accent-soft); }
 @font-face { font-family: "Pretendard"; src: url("./fonts/Pretendard-ExtraBold.woff2") format("woff2"); font-weight: 800; font-style: normal; font-display: swap; }
 :root { --font-pre: "Pretendard", -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif; }
 
-html[data-tab="calendar"] { --tabbar: 70px; --cal-hdr: 48px; --cal-sum: 31px; --cal-wk: 18px; --cal-evh: 62px; --cal-ldh: 60px; --cal-phead: 30px; --cal-row: 42px; }
+html[data-tab="calendar"] { --tabbar: 70px; --cal-hdr: 48px; --cal-sum: 31px; --cal-wk: 18px; --cal-evh: 62px; --cal-ldh: 60px; --cal-phead: 30px; --cal-row: 42px; --cal-wrow: 52px; } /* v1.2.39 --cal-wrow: 확대(선택 주 1줄) 행 높이 */
 html[data-tab="calendar"] .topbar, html[data-tab="calendar"] .fab { display: none !important; }
 html[data-tab="calendar"] body { padding-bottom: 0; overflow: hidden; }
 html[data-tab="calendar"] .app-main { padding: 0; max-width: none; }
@@ -1289,9 +1285,9 @@ html[data-tab="calendar"] .cal-cell.out .cal-chips, html[data-tab="calendar"] .c
 html[data-tab="calendar"] .cal-panel { position: relative; flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; background: var(--s1); border-top: 1px solid var(--line); border-radius: 13px 13px 0 0; margin-top: -1px; padding: 0; box-shadow: none; }
 /* v1.2.33 손잡이 = 버튼: 아래로 쓸어내리면 날짜 상세 접힘(달력 화면 가득) · 위로/탭하면 복귀 */
 html[data-tab="calendar"] .cal-grab { position: absolute; top: 0; left: 50%; transform: translateX(-50%); width: 84px; height: 44px; margin: 0; padding: 0; border: 0; border-radius: 0 0 12px 12px; background: transparent; pointer-events: auto; touch-action: none; cursor: grab; display: flex; align-items: flex-start; justify-content: center; z-index: 6; -webkit-tap-highlight-color: transparent; }
-html[data-tab="calendar"] .cal-grab i { display: block; width: 34px; height: 3.5px; border-radius: 2px; background: #C9CED5; margin-top: 4px; }
-html[data-theme="dark"][data-tab="calendar"] .cal-grab i { background: #4A505A; }
-html[data-tab="calendar"] .cal-grab:active i { background: var(--text-sub); }
+/* v1.2.39: 손잡이 시인성 — 44×5px · var(--text-sub)(테마 글자색 계열 · 다크에서도 밝게) · 위쪽 여백 6px */
+html[data-tab="calendar"] .cal-grab i { display: block; width: 44px; height: 5px; border-radius: 3px; background: var(--text-sub); margin-top: 6px; }
+html[data-tab="calendar"] .cal-grab:active i { background: var(--text); }
 html[data-tab="calendar"] .cal-panel.is-peek { flex: 0 0 auto; min-height: 54px; padding-top: 10px; }
 html[data-tab="calendar"] .cal-panel.is-peek .cal-phead { height: 44px; padding-top: 0; }
 html[data-tab="calendar"] .cal-panel.is-peek .cal-pdate { height: 44px; }
@@ -1554,6 +1550,12 @@ html[data-tab="calendar"] .cal-empty-add:active { opacity: .7; }
 .rec-stats { flex: 1; text-align: right; min-width: 0; }
 .rec-kinds .chip, .rec-status .chip, .rec-etags .chip, .rec-ekinds .chip, .rec-estats .chip, .rec-esub .chip { min-height: 36px; padding: 0 12px; font-size: 13px; flex: none; }
 .rec-filter-row { display: flex; align-items: center; gap: 6px; }
+/* v1.2.39 기록장 목록 '하는 중' 필터 토글 — 작성자 줄 오른쪽 끝 · 44px 터치 · 켜짐 강조 */
+.rec-doing-toggle { margin-left: auto; flex: none; display: inline-flex; align-items: center; gap: 5px; min-height: 44px; padding: 0 12px 0 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); color: var(--text-sub); font-size: 12.5px; font-weight: 700; letter-spacing: -.01em; white-space: nowrap; }
+.rec-doing-ico { width: 0; height: 0; border-left: 7px solid currentColor; border-top: 4.5px solid transparent; border-bottom: 4.5px solid transparent; display: inline-block; flex: none; }
+.rec-doing-n { font-variant-numeric: tabular-nums; font-weight: 800; }
+.rec-doing-toggle.active { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.rec-doing-toggle:active { opacity: .82; }
 .rec-authors { border-bottom: 0; gap: 2px; flex: none; flex-wrap: nowrap; }
 .rec-authors button { display: inline-flex; align-items: center; gap: 5px; min-height: 40px; padding: 0 10px; font-size: 13px; white-space: nowrap; }
 .rec-audot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex: none; background: var(--me); }
@@ -2083,6 +2085,7 @@ html[data-theme="dark"] .rec-paper .rec-rv-head .link-btn { color: #E4B15A; }
   .rec-pc-side .rec-seg, .rec-pc-side .rec-viewseg { align-self: flex-start; margin-left: 0; }
   .rec-pc-side .rec-kinds, .rec-pc-side .rec-status { flex-wrap: wrap; overflow: visible; }
   .rec-pc-side .rec-authors { flex-wrap: wrap; }
+  .rec-pc-side .rec-filter-row { flex-wrap: wrap; row-gap: 4px; } /* v1.2.39: 좁은 사이드바에서 작성자 줄 + 하는 중 토글은 줄바꿈(토글은 오른쪽 정렬 유지) */
   .rec-pc-mid, .rec-pc-right { min-width: 0; }
   .rec-pc .rec-detail-book { width: 100%; }
   .rec-pc .rec-book-bar { top: calc(var(--topbar-h, 54px) + 4px); }
@@ -2290,7 +2293,7 @@ html[data-tab="calendar"] .cal-app:is([data-cal-theme="wall"], [data-cal-theme="
 html[data-tab="calendar"] .cal-app:is([data-cal-theme="wall"], [data-cal-theme="poster"], [data-cal-theme="monoha"], [data-cal-theme="gallery"]) .cal-rsub,
 html[data-tab="calendar"] .cal-app:is([data-cal-theme="wall"], [data-cal-theme="poster"], [data-cal-theme="monoha"], [data-cal-theme="gallery"]) .cal-rtime.mut,
 html[data-tab="calendar"] .cal-app:is([data-cal-theme="wall"], [data-cal-theme="poster"], [data-cal-theme="monoha"], [data-cal-theme="gallery"]) .cal-empty { color: var(--ct-sub); }
-html[data-tab="calendar"] .cal-app:is([data-cal-theme="wall"], [data-cal-theme="poster"], [data-cal-theme="monoha"], [data-cal-theme="gallery"]) .cal-grab i { background: color-mix(in srgb, var(--ct-ink) 32%, transparent); }
+html[data-tab="calendar"] .cal-app:is([data-cal-theme="wall"], [data-cal-theme="poster"], [data-cal-theme="monoha"], [data-cal-theme="gallery"]) .cal-grab i { width: 44px; height: 5px; border-radius: 3px; background: var(--ct-sub); } /* v1.2.39: 테마에서도 44×5 손잡이 · 테마 보조 글자색 */
 html[data-tab="calendar"] .cal-app:is([data-cal-theme="wall"], [data-cal-theme="poster"], [data-cal-theme="monoha"], [data-cal-theme="gallery"]) .cal-pic .cal-pic-pill { background: color-mix(in srgb, var(--ct-mark) 12%, transparent); border-color: color-mix(in srgb, var(--ct-mark) 40%, transparent); color: var(--ct-mark); }
 
 /* ══ ② 옛날 벽걸이 — 동네 인쇄소 벽걸이 달력: 순백 종이 · 거대한 붉은 월 숫자 · 日~土 한자 요일(+영문) · 쨍한 삼원색 고딕 볼드 숫자 · 음력·24절기 ══ */
@@ -2366,7 +2369,7 @@ html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-pic { flex: none;
 html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-pic .cal-pic-pill { border-radius: 2px; background: transparent; border: 1.5px solid var(--ct-sun); color: var(--ct-sun); font-weight: 700; padding: 0 7px 0 6px; }
 html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-row { border-bottom: 1px solid var(--ct-grid); }
 html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-rtitle { font-weight: 700; }
-html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-grab i { background: var(--ct-grid); }
+html[data-tab="calendar"] .cal-app[data-cal-theme="wall"] .cal-grab i { width: 44px; height: 5px; border-radius: 3px; background: var(--ct-sub); }
 
 /* ══ ③ 에디토리얼 포스터 — 잡지 표지·전시 포스터: 큰 Playfair Display DEC. · 사방 정사각 박스 격자 · 각진 UI ══ */
 html[data-tab="calendar"] .cal-app[data-cal-theme="poster"] { --cal-hdr: 64px; --cal-wk: 22px; --cal-evh: 64px; background-color: var(--ct-paper); background-image: linear-gradient(180deg, #F4ECDC 0%, #EEE3CC 100%); }
@@ -2411,7 +2414,7 @@ html[data-tab="calendar"] .cal-app[data-cal-theme="poster"] .cal-pdate { font-fa
 html[data-tab="calendar"] .cal-app[data-cal-theme="poster"] .cal-row { border-bottom: 1px solid var(--ct-line); }
 html[data-tab="calendar"] .cal-app[data-cal-theme="poster"] .cal-rtitle { font-family: "MaruBuri", "Noto Serif KR", serif; font-size: 13.5px; font-weight: 700; }
 html[data-tab="calendar"] .cal-app[data-cal-theme="poster"] .cal-pic .cal-pic-pill { border-radius: 0; background: transparent; border: 1px solid var(--ct-mark); color: var(--ct-mark); }
-html[data-tab="calendar"] .cal-app[data-cal-theme="poster"] .cal-grab i { width: 30px; height: 2px; border-radius: 0; background: var(--ct-ink); }
+html[data-tab="calendar"] .cal-app[data-cal-theme="poster"] .cal-grab i { width: 44px; height: 5px; border-radius: 0; background: var(--ct-sub); }
 
 /* ══ ④ 모노하 레트로 — 일본 2도 리소그래피: 코발트 상단 바·굵은 프레임 · 코랄 스탬프 · Space Mono 숫자 ══ */
 html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] { --cal-hdr: 58px; --cal-wk: 22px; background-color: var(--ct-paper); background-image: none; }
@@ -2462,7 +2465,7 @@ html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-pdate { width: 
 html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-row { border-bottom: 1.5px solid var(--ct-line); }
 html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-rtitle { font-weight: 700; }
 html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-pic .cal-pic-pill { border-radius: 2px; background: transparent; border: 1.5px solid var(--ct-line); color: var(--ct-line); font-weight: 700; }
-html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-grab i { border-radius: 0; background: var(--ct-line); }
+html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-grab i { width: 44px; height: 5px; border-radius: 0; background: var(--ct-sub); }
 
 /* ══ ⑤ 미니멀 갤러리 — 아트북·전시 도록: 부양 그리드(선 0) · 가운데 얇은 Inter 숫자 · 오늘=세이지 언더라인 ══ */
 html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] { --cal-hdr: 54px; background-color: var(--ct-paper); background-image: none; }
@@ -2531,7 +2534,7 @@ html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-row { padding-
 html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-rtitle { font-weight: 400; font-size: 12.5px; letter-spacing: .01em; }
 html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-rsub { font-weight: 400; font-size: 10.5px; letter-spacing: .02em; }
 html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-pic .cal-pic-pill { background: transparent; border: 0; border-radius: 0; color: var(--ct-mark); font-weight: 400; letter-spacing: .06em; font-size: 11px; }
-html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-grab i { width: 28px; height: 2px; border-radius: 0; background: var(--ct-line); }
+html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-grab i { width: 44px; height: 5px; border-radius: 0; background: var(--ct-sub); }
 
 /* ── 폴드 8 펼침·와이드 — 테마별 확대 크기 ── */
 @media (min-width: 700px) {
@@ -2806,6 +2809,23 @@ html[data-tab="calendar"] .cal-app.peek-dragging .cal-panel { transition: none !
   html[data-tab="calendar"] .cal-panel .cal-grab { display: none; }
 }
 
+/* ── 8) v1.2.39 달력 하단 시트 3단(접힘 54 ↔ 기본 ↔ 확대) — 확대는 기존 '선택한 주만 보기'(data-week="1") 재사용 ── */
+/* 드래그 중 기본 높이를 넘으면(data-week="1") 선택한 주 1줄만 남기고, 그 줄이 달력 영역을 채우듯 줄어든다 */
+html[data-tab="calendar"] .cal-app[data-panel="drag"][data-week="1"] .cal-cell:not(.in-sel-week) { display: none; }
+html[data-tab="calendar"] .cal-app[data-panel="drag"][data-week="0"] .cal-cell.cal-hide { display: flex; } /* v1.2.39(클로드 검수): 확대에서 아래로 끌 때 한 주→한 달로 바로 바뀌며 화면이 튀지 않게 끌기 중에도 42칸을 보여 준다 */
+html[data-tab="calendar"] .cal-app[data-panel="drag"][data-week="1"] .cal-track,
+html[data-tab="calendar"] .cal-app[data-panel="drag"][data-week="1"] .cal-slot.slot-cur { height: auto; flex: none; }
+html[data-tab="calendar"] .cal-app[data-panel="drag"][data-week="1"] .cal-grid { flex: none; grid-auto-rows: var(--cal-wrow); }
+/* 폴드 8 펼침 세로(≥700 portrait): 기본 패널 최소 높이 = 머리줄 + 3줄(일정 3개가 온전히 보임) · 확대에서는 달력이 선택 주 1줄(+56px)만 차지하고 나머지를 패널이 쓴다 */
+@media (min-width: 700px) and (orientation: portrait) {
+  html[data-tab="calendar"] .cal-app { --cal-wrow: 56px; }
+  html[data-tab="calendar"] .cal-app[data-panel="full"] .cal-panel { min-height: calc(var(--cal-phead) + 3 * var(--cal-row) + 2px); }
+  html[data-tab="calendar"] .cal-app[data-panel="full"][data-week="1"] .cal-pager { flex: 0 0 auto; }
+  html[data-tab="calendar"] .cal-app[data-panel="full"][data-week="1"] .cal-track,
+  html[data-tab="calendar"] .cal-app[data-panel="full"][data-week="1"] .cal-slot { height: auto; }
+  html[data-tab="calendar"] .cal-app[data-panel="full"][data-week="1"] .cal-grid { flex: none; grid-auto-rows: var(--cal-wrow); }
+}
+
 /* 좁은 320px — 갤러리 테마 헤더 여백·월 글자 축소(헤더 1줄 유지) */
 @media (max-width: 360px) {
   html[data-tab="calendar"] .cal-app[data-cal-theme="gallery"] .cal-hdr { padding: 0 2px 0 8px; }
@@ -3009,7 +3029,7 @@ html[data-tab="calendar"] .cal-app[data-cal-theme="poster"] .cal-pdate { font-fa
 html[data-tab="calendar"] .cal-app[data-cal-theme="poster"] .cal-row { border-bottom: 1px solid var(--ct-grid); }
 html[data-tab="calendar"] .cal-app[data-cal-theme="poster"] .cal-rtitle { font-family: var(--ct-ui-font); font-size: 13.5px; font-weight: 700; }
 html[data-tab="calendar"] .cal-app[data-cal-theme="poster"] .cal-pic .cal-pic-pill { border-radius: 0; background: transparent; border: 1px solid var(--ct-mark); color: var(--ct-mark); }
-html[data-tab="calendar"] .cal-app[data-cal-theme="poster"] .cal-grab i { width: 30px; height: 2px; border-radius: 0; background: var(--ct-ink); }
+html[data-tab="calendar"] .cal-app[data-cal-theme="poster"] .cal-grab i { width: 44px; height: 5px; border-radius: 0; background: var(--ct-sub); }
 
 /* ④ 모노하 — 도트 인쇄 종이 · 코발트 상·하 괘선 + 점선 헤더 띠 · 종이 요일 띠 · 코발트 박스 그리드 */
 html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] { --cal-hdr: 60px; --cal-wk: 24px; background-color: var(--ct-paper); background-image: radial-gradient(color-mix(in srgb, var(--ct-ink) 7%, transparent) 0.7px, transparent 0.8px); background-size: 6px 6px; }
@@ -3064,7 +3084,7 @@ html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-pdate { width: 
 html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-row { border-bottom: 1px solid var(--ct-grid); }
 html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-rtitle { font-weight: 700; }
 html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-pic .cal-pic-pill { border-radius: 2px; background: transparent; border: 1.5px solid var(--ct-line); color: var(--ct-line); font-weight: 700; }
-html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-grab i { border-radius: 0; background: var(--ct-line); }
+html[data-tab="calendar"] .cal-app[data-cal-theme="monoha"] .cal-grab i { width: 44px; height: 5px; border-radius: 0; background: var(--ct-sub); }
 
 /* 설정 미니 썸네일 최신화 — 에디토리얼(이탤릭 매거진 · 헤어라인) · 모노하(코발트 프레임 · 도트 종이) */
 .cth-card[data-cal-theme="poster"] .cth-prev { background-color: var(--ct-paper); background-image: linear-gradient(180deg, #F8F2E8 0%, #EFE6D5 100%); border: 0; border-top: 1px solid var(--ct-line); border-bottom: 3px double var(--ct-line); border-radius: 0; }
