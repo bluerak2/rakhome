@@ -1058,9 +1058,9 @@ export function openSettingsSheet(ctx) {
 
       <div class="card set-card" id="set-meta-card">
         <div class="set-title">기록장 표지·정보 검색</div>
-        <div class="tiny muted">제목으로 표지·연도·제작사를 찾을 때 쓰는 설정이에요. 이 기기에만 저장돼요(동기화 안 함).</div>
+        <div class="tiny muted">제목만 넣으면 아래 키 없이도 무료 공개 검색(AniList · 위키백과 · TVMaze · Open Library 등)으로 표지를 찾아요. 키를 넣으면 정확도가 더 올라가고, 이 기기에만 저장돼요(동기화 안 함).</div>
         <div class="field"><label for="set-meta-worker">Worker 주소 <span class="tiny muted">(게임 Steam · 공연 KOPIS)</span></label><input class="input" id="set-meta-worker" value="${esc(s.meta_worker_url || '')}" placeholder="https://example.workers.dev" autocomplete="off"></div>
-        <div class="field"><label for="set-meta-tmdb">TMDB API 키 <span class="tiny muted">(영화 · 드라마)</span></label><input class="input" id="set-meta-tmdb" type="password" value="${esc(s.meta_tmdb_key || '')}" placeholder="TMDB v4 Read Access Token" autocomplete="off"></div>
+        <div class="field"><label for="set-meta-tmdb">TMDB API 키 <span class="tiny muted">(영화 · 드라마 · 애니메이션)</span></label><input class="input" id="set-meta-tmdb" type="password" value="${esc(s.meta_tmdb_key || '')}" placeholder="TMDB v4 Read Access Token" autocomplete="off"></div>
         <div class="field"><label for="set-meta-kakao">카카오 REST API 키 <span class="tiny muted">(책)</span></label><input class="input" id="set-meta-kakao" type="password" value="${esc(s.meta_kakao_key || '')}" placeholder="Kakao REST API 키" autocomplete="off"></div>
         <div class="row" style="justify-content:flex-end"><button class="btn soft sq" type="button" data-set-save-meta>저장</button></div>
       </div>

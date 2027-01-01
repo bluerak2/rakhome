@@ -12,7 +12,7 @@ import {
 import { openSheet, closeSheet, toast, confirmSheet, resetSheetHistory } from './ui.js';
 import { putAsset, getAsset, resolveAsset, deleteAssetBlob, tryUploadAsset, tryRemoveUploadedAsset, markAssetsDeleted } from './media-store.js';
 import { openLightbox } from './lightbox.js';
-import { searchMeta, candidateToMeta, fetchCoverDraft, META_SOURCE_LABEL } from './meta-fetch.js';
+import { searchMeta, candidateToMeta, fetchCoverDraft, META_SOURCE_LABEL, META_GUIDE } from './meta-fetch.js';
 import { REC_CATALOG } from './recommend-catalog.js';
 import { BABY_GUIDE_STAGES, BABY_GUIDE_SOURCES, BABY_GUIDE_DISCLAIMER, BABY_GUIDE_UPDATED, BABY_GUIDE_BADGE, babyGuideStageFor, babyGuideStageOf } from './baby-guide.js';
 
@@ -2448,7 +2448,7 @@ export function openRecordEditor(opts = {}) {
       const renderMetaResults = (res, configured) => {
         const box = q('#rec-meta-res'); if (!box) return;
         if (!res.length) {
-          box.innerHTML = `<div class="tiny muted rec-meta-guide">${configured ? '찾은 후보가 없어요 — 제목을 직접 입력하고 ‘표지 사진’으로 올려 주세요.' : '검색 서버(Worker)나 API 키가 아직 없어요 — 제목을 직접 입력하고 ‘표지 사진’으로 올려 주세요. (게임·공연 meta_worker_url · 영화·드라마 meta_tmdb_key · 책 meta_kakao_key)'}</div>`;
+          box.innerHTML = `<div class="tiny muted rec-meta-guide">찾은 표지가 없어요 · 직접 넣을 수 있어요</div>`;
           return;
         }
         box.innerHTML = res.map((c, i) => `<button type="button" class="card rec-meta-cand" data-rec-meta-pick="${i}"><span class="rec-meta-cand-t">${esc(c.title || '')}</span><span class="rec-meta-cand-m tiny muted">${esc([c.year, c.creator || c.genre, META_SOURCE_LABEL[c.source] || c.source].filter(Boolean).join(' · '))}</span></button>`).join('');
@@ -2463,41 +2463,48 @@ export function openRecordEditor(opts = {}) {
       const applyMetaCandidate = async (i) => {
         const c = metaResults[i]; if (!c) return;
         collect();
+        // 자동 선택·자동값이 있으면 먼저 되돌리고 제목 칸 후보 줄도 정리한다(수동 선택과 섞임 방지)
+        if (tsSelectedKey) resetTitleSelection();
+        clearTitleSuggest();
+        const pick = ++coverOpSeq;
         if (c.title) { draft.title = c.title; const ti = q('#rec-title'); if (ti) ti.value = draft.title; }
-        if (c.content_key) draft.content_key = c.content_key;
+        if (c.content_key && !draft.content_key) draft.content_key = c.content_key; // 기존 기록의 키는 유지(묶음 유지)
         draft.meta = Object.assign({}, draft.meta || {}, candidateToMeta(c));
         const ci0 = q('#rec-creator'); if (ci0 && draft.meta.creator) ci0.value = draft.meta.creator;
         renderMetaChips();
         const box = q('#rec-meta-res'); if (box) box.innerHTML = `<div class="tiny muted rec-meta-guide">선택: ${esc(c.title || '')}${c.cover_url ? ' · 표지를 받아오는 중…' : c.local ? ' · 내 기록의 표지·정보를 채웠어요' : ' · 표지는 ‘표지 사진’으로 올려 주세요'}</div>`;
         // v1.2.29: 로컬 후보의 표지는 로컬 자산(thumb)이든 원격 URL(url/thumb_url)이든 그대로 붙인다
-        if (c.local && c.cover && recCoverOf(c.cover)) { coverDraft = null; coverPreviewSrc = recCoverFull(c.cover) || c.cover.thumb || ''; draft.cover = JSON.parse(JSON.stringify(c.cover)); renderCoverBox(); hideCoverSuggest(); }
-        if (c.cover_url && c.source === 'tmdb') {
-          // v1.2.29 (클로드 검수 반영): TMDB 약관(6개월 캐시 제한) 준수 — 포스터를 복사 저장하지 않고 원격 URL 로만 표시한다
+        if (c.content_key) { tsSelectedKey = c.content_key; syncTitleSelected(); }
+        if (c.local && c.cover && recCoverOf(c.cover)) { coverDraft = null; coverPreviewSrc = recCoverFull(c.cover) || recCoverThumb(c.cover) || ''; draft.cover = JSON.parse(JSON.stringify(c.cover)); renderCoverBox(); }
+        if (c.cover_url && (c.source === 'tmdb' || c.remote)) {
+          // v1.2.29 (클로드 검수 반영): TMDB 약관(6개월 캐시 제한) 준수 — 포스터를 복사 저장하지 않고 원격 URL 로만 표시한다 · v1.2.38 원격 전용 출처(AniList·Google Books)도 같은 방식
           const ru = recHttpsUrl(c.cover_url);
-          if (ru) { coverDraft = null; draft.cover = { url: ru, source: 'tmdb', ref: c.source_id || null }; coverPreviewSrc = ru; renderCoverBox(); hideCoverSuggest(); toast('표지·정보를 채웠어요'); }
+          if (ru) { coverDraft = null; draft.cover = { url: ru, source: c.source || null, ref: c.source_id || null }; coverPreviewSrc = ru; renderCoverBox(); toast('표지·정보를 채웠어요'); }
           else toast('표지를 받지 못했어요 — ‘표지 사진’으로 직접 올려 주세요');
         } else if (c.cover_url) {
-          photoBusy = true;
+          coverBusyN++;
           try {
             const out = await fetchCoverDraft(c.cover_url, processRecordPhoto);
-            if (out) { coverDraft = out; coverPreviewSrc = out.full; draft.cover = null; renderCoverBox(); hideCoverSuggest(); toast('표지·정보를 채웠어요'); }
+            if (pick !== coverOpSeq) return; // 그사이 다른 표지를 골랐다 — 늦게 끝난 결과는 버린다
+            if (out) { coverDraft = out; coverPreviewSrc = out.full; draft.cover = null; renderCoverBox(); toast('표지·정보를 채웠어요'); }
             else {
               const ru = recHttpsUrl(c.cover_url);
-              if (ru) { coverDraft = null; draft.cover = { url: ru, source: c.source || null, ref: c.source_id || null }; coverPreviewSrc = ru; renderCoverBox(); hideCoverSuggest(); toast('표지·정보를 채웠어요'); }
+              if (ru) { coverDraft = null; draft.cover = { url: ru, source: c.source || null, ref: c.source_id || null }; coverPreviewSrc = ru; renderCoverBox(); toast('표지·정보를 채웠어요'); }
               else toast('표지를 받지 못했어요 — ‘표지 사진’으로 직접 올려 주세요');
             }
-          } finally { photoBusy = false; }
+          } finally { coverBusyN = Math.max(0, coverBusyN - 1); }
         } else if (!(c.local && c.cover && recCoverOf(c.cover))) toast(c.local ? '표지·정보를 채웠어요' : '정보를 채웠어요 — 표지는 직접 올려 주세요');
       };
       const paintAll = () => {
         sheetEl.querySelector('.sheet-body').innerHTML = editorHTML();
         paintRating(); renderCoverBox(); renderShotsBox(); renderMetaChips();
+        if (tsResults.length || tsNote) renderTitleSuggest();
       };
       // v1.2.30: 핵심 입력(제목·상태·별점·후기)을 먼저 — 나머지(날짜·회차·태그·표지·스크린샷·표지 정보 찾기)는 접어 둔다
       const editorHTML = () => `<div class="rec-edit stack">
         <div class="chip-row chip-scroll rec-ekinds" role="group" aria-label="카테고리">${REC_KINDS.map(([k, l]) => `<button type="button" class="chip${draft.kind === k ? ' active' : ''}" aria-pressed="${draft.kind === k ? 'true' : 'false'}" data-rec-ekind="${k}">${esc(l)}</button>`).join('')}</div>
         <div class="chip-row rec-esub" role="group" aria-label="공연 종류" ${draft.kind === 'show' ? '' : 'hidden'}>${['공연', '뮤지컬'].map(s => `<button type="button" class="chip${draft.subtype === s ? ' active' : ''}" aria-pressed="${draft.subtype === s ? 'true' : 'false'}" data-rec-esubopt="${s}">${s}</button>`).join('')}</div>
-        <div class="field"><label for="rec-title">제목</label><input class="input" id="rec-title" value="${esc(draft.title || '')}" placeholder="예: 엘든 링 · 인터스텔라" maxlength="80" autocomplete="off"></div>
+        <div class="field rec-title-field"><label for="rec-title">제목</label><input class="input" id="rec-title" value="${esc(draft.title || '')}" placeholder="예: 엘든 링 · 인터스텔라" maxlength="80" autocomplete="off"><div id="rec-title-suggest" class="rec-ts"></div></div>
         <div>
           <div class="rec-field-lbl">상태</div>
           <div class="chip-row rec-estats" role="group" aria-label="상태">${REC_STATUS.map(([k, l]) => `<button type="button" class="chip${draft.status === k ? ' active' : ''}" aria-pressed="${draft.status === k ? 'true' : 'false'}" data-rec-estat="${k}">${esc(l)}</button>`).join('')}</div>
@@ -2520,15 +2527,15 @@ export function openRecordEditor(opts = {}) {
               <div class="field"><label for="rec-session">회차 <span class="tiny muted">(재관람이면 2 이상)</span></label><input class="input" id="rec-session" type="number" inputmode="numeric" min="1" max="99" value="${Math.max(1, Number(draft.session_no) || 1)}"></div>
             </div>
             <div class="field rec-meta-field">
-              <div class="rec-field-lbl">표지·정보 찾기 <span class="tiny muted">(선택 · 제목으로 표지·연도·제작사·장르)</span></div>
+              <div class="rec-field-lbl">표지·정보 찾기 <span class="tiny muted">(선택 · 직접 검색 · 제목만 넣어도 위에 자동으로 떠요)</span></div>
               <div class="row" style="gap:6px"><input class="input" id="rec-meta-q" placeholder="작품 제목으로 찾기" autocomplete="off"><button type="button" class="btn soft sq" data-rec-meta-search>찾기</button></div>
+              <div class="tiny muted rec-meta-hint">${esc(META_GUIDE)}</div>
               <div id="rec-meta-res" class="rec-meta-res"></div>
               <div id="rec-meta-chips" class="rec-meta-chips"></div>
             </div>
             <div class="field"><label>태그 <span class="tiny muted">(선택)</span></label><div class="chip-row rec-etags" role="group" aria-label="태그">${recTagChoices(draft.kind).map(t => { const on = draft.tags.includes(t) || (t === '액션' && draft.tags.includes('액션/RPG')); return `<button type="button" class="chip${on ? ' active' : ''}" aria-pressed="${on ? 'true' : 'false'}" data-rec-etag="${esc(t)}">${esc(t)}</button>`; }).join('')}</div></div>
             <div class="field rec-cover-field">
-              <div class="rec-field-lbl">표지 <span class="tiny muted">(선택 · 상세 상단에 크게 보여요 · 제목을 넣으면 표지를 찾아 드려요)</span></div>
-              <div id="rec-cover-suggest" class="rec-cover-suggest" aria-live="polite"></div>
+              <div class="rec-field-lbl">표지 <span class="tiny muted">(선택 · 상세 상단에 크게 보여요 · 제목을 넣으면 후보가 위에 떠요)</span></div>
               <div id="rec-cover-box"></div>
               <input type="file" id="rec-cover-file" accept="image/*" class="hidden">
             </div>
@@ -2571,67 +2578,204 @@ export function openRecordEditor(opts = {}) {
           ? `<div class="rec-cover-prev"><img src="${esc(srcUrl)}" alt="표지 미리보기" decoding="async" referrerpolicy="no-referrer" data-rec-img><div class="row" style="gap:6px"><button type="button" class="btn ghost sq" data-rec-cover-pick>표지 변경</button><button type="button" class="btn danger sq" data-rec-cover-remove>제거</button></div></div>`
           : `<button type="button" class="btn ghost block rec-pickbtn" data-rec-cover-pick>＋ 표지 사진 선택</button>`;
       };
-      // ── v1.2.29 제목 입력 → 표지 자동 제안(디바운스 700ms · blur) ──
-      //   cover 가 비어 있을 때만 · API 키/Worker 가 없어도 searchMeta 가 조용히 빈 결과(오류 0) · 1순위 표지 후보를 원탭으로 적용
-      let coverSuggestTimer = 0;
-      let coverSuggestSeq = 0;
-      let coverSuggestCand = null;
-      let coverSuggestFor = '';
-      const hasCoverNow = () => !!(coverDraft || coverPreviewSrc || (draft.cover && recCoverOf(draft.cover)));
-      const hideCoverSuggest = () => {
-        coverSuggestSeq++;
-        coverSuggestCand = null;
-        coverSuggestFor = '';
-        const sb = q('#rec-cover-suggest'); if (sb) sb.innerHTML = '';
+      // ── v1.2.38 제목 칸 자동 표지 검색 ──
+      //   제목 입력 → 디바운스(2글자 이상 500ms · 1글자 1200ms) → 무료 공개 API(키 없이) + 설정 키 소스로 후보 검색
+      //   · IME 조합 중에도 디바운스로 검색하고 조합이 끝나면 다시 시작(조합 상태에 갇히지 않음)
+      //   · 새 검색은 진행 중 요청을 AbortController 로 취소 · 늦게 온 응답은 seq 로 무시
+      //   · 후보 카드를 누르면 표지·빈 메타 칸만 채우고 ✓ 표시 · 다시 고르면 이전 자동값은 되돌림 · 제목이 바뀌면 선택 해제
+      //   · 🔒 나만 보기 기록은 제목을 외부로 보내지 않는다(자동 검색 끔 · 수동 ‘표지·정보 찾기’만)
+      let tsTimer = 0;
+      let tsAbort = null;
+      let tsSeq = 0;
+      let tsResults = [];
+      let tsSelectedKey = null;
+      let tsAppliedKey = null;   // 자동 선택이 바꾼 content_key(제목이 바뀌면 되돌림)
+      let tsBaseKey = null;      // 자동 선택 전 content_key(기존 기록의 키는 유지)
+      let tsBaseMeta = null;     // 자동 선택 전 source·source_id·tmdb_id·cover_url
+      let tsAutoFilled = null;   // 자동으로 채운 meta 값(재선택 때 사용자가 안 고친 값만 제거)
+      let tsCoverBackup = null;  // 자동 선택 전 표지 상태(제목이 바뀌면 되돌림)
+      let tsKey = '';
+      let tsPending = false;
+      let tsComposing = false;  // IME 조합 중 — 조합 중간 글자로 외부 요청이 나가지 않게 디바운스를 더 기다린다(조합이 안 끝나도 900ms 뒤엔 검색)
+      let tsNote = '';
+      let coverOpSeq = 0;        // 표지 비동기 작업 순번 — 늦게 끝난 이전 선택/업로드가 새 표지를 덮지 않게
+      let coverBusyN = 0;        // 진행 중인 표지 사본·업로드 작업 수(버려진 작업이 끝나도 정확히 감소)
+      const tsBox = () => q('#rec-title-suggest');
+      const tsCandKey = (c) => c.content_key || ((c.source || '') + ':' + (c.source_id || ''));
+      const tsHasCover = (c) => !!((c.cover && recCoverOf(c.cover)) || recHttpsUrl(c.cover_url));
+      const tsSourceLabel = (c) => c.local ? META_SOURCE_LABEL.local : (META_SOURCE_LABEL[c.source] || c.source || '');
+      const tsAriaLabel = (c, on) => `${on ? '선택됨 · ' : '표지 적용 · '}${c.title || ''}${c.year ? ' ' + c.year : ''}${c.source ? ' · ' + tsSourceLabel(c) : ''}`;
+      const tsStopReq = () => { try { if (tsAbort) tsAbort.abort(); } catch (e) {} tsAbort = null; };
+      const cancelTitleSuggest = () => { clearTimeout(tsTimer); tsTimer = 0; tsPending = false; tsSeq++; tsStopReq(); };
+      const tsEmptyBox = (text, note) => {
+        tsNote = note || '';
+        const b = tsBox(); if (!b) return;
+        b.dataset.state = 'empty';
+        b.innerHTML = `<div class="tiny muted rec-ts-guide" role="status" aria-live="polite">${esc(text)}</div>`;
       };
-      const renderCoverSuggest = (c, key) => {
-        const sb = q('#rec-cover-suggest'); if (!sb) return;
-        const src = c ? (c.cover && recCoverOf(c.cover) ? recCoverThumb(c.cover) : recHttpsUrl(c.cover_url)) : '';
-        if (!c || !src || hasCoverNow()) { sb.innerHTML = ''; coverSuggestFor = ''; return; }
-        coverSuggestFor = key || '';
-        sb.innerHTML = `<button type="button" class="rec-suggest" data-rec-cover-suggest-apply aria-label="표지 제안 적용 — ${esc(c.title || '')}"><img src="${esc(src)}" alt="" referrerpolicy="no-referrer" decoding="async" data-rec-img><span class="rec-suggest-tx"><span class="small bold">표지 제안 · ${esc(c.title || '')}</span><span class="tiny muted">${esc([c.year, c.creator || c.genre, META_SOURCE_LABEL[c.source] || c.source].filter(Boolean).join(' · '))}</span><span class="tiny rec-suggest-cta">눌러서 이 표지 붙이기</span></span></button>`;
+      const clearTitleSuggest = () => { cancelTitleSuggest(); tsKey = ''; tsResults = []; tsSelectedKey = null; tsNote = ''; const b = tsBox(); if (b) { b.innerHTML = ''; b.dataset.state = ''; } };
+      const tsGuide = (text, state) => {
+        const b = tsBox(); if (!b) return;
+        if (state === 'loading') { tsNote = ''; b.dataset.state = 'loading'; b.innerHTML = `<div class="tiny muted rec-ts-guide" role="status" aria-live="polite">표지 찾는 중…</div>`; return; }
+        tsEmptyBox(text, 'empty');
       };
-      const runAutoCover = async () => {
-        collect();
-        if (hasCoverNow() || photoBusy) { hideCoverSuggest(); return; }
-        const title = String(draft.title || '').trim();
-        if (title.length < 2) { hideCoverSuggest(); return; }
-        const key = `${draft.kind}|${title}`;
-        // 같은 제목으로 이미 제안을 보여 주고 있으면 다시 그리지 않는다(blur 직후 탭이 취소되지 않게)
-        if (coverSuggestFor === key && q('#rec-cover-suggest .rec-suggest')) return;
-        const seq = ++coverSuggestSeq;
+      const tsPrivateGuide = () => {
+        if (tsSelectedKey) resetTitleSelection(); // 비공개로 바꾸면 자동으로 채운 선택도 되돌린다
+        cancelTitleSuggest(); tsKey = ''; tsResults = []; tsSelectedKey = null;
+        tsEmptyBox('🔒 나만 보기 기록은 제목을 외부로 보내지 않아요 · ‘표지·정보 찾기’로만 찾아요', 'private');
+      };
+      const syncTitleSelected = () => {
+        const b = tsBox(); if (!b) return;
+        const cards = [...b.querySelectorAll('.rec-ts-card')];
+        cards.forEach((el, i) => {
+          const idx = Number(el.dataset.recTsPick); // DOM 순서가 아니라 렌더 때 붙인 후보 인덱스로 찾는다
+          const c = tsResults[Number.isFinite(idx) ? idx : i]; if (!c) return;
+          const on = !!tsSelectedKey && tsSelectedKey === tsCandKey(c);
+          el.classList.toggle('on', on);
+          el.setAttribute('aria-pressed', on ? 'true' : 'false');
+          el.setAttribute('aria-label', tsAriaLabel(c, on));
+          const th = el.querySelector('.rec-ts-thumb'); let ck = el.querySelector('.rec-ts-check');
+          if (on && !ck && th) { ck = document.createElement('span'); ck.className = 'rec-ts-check'; ck.setAttribute('aria-hidden', 'true'); ck.textContent = '✓'; th.appendChild(ck); }
+          if (!on && ck) ck.remove();
+        });
+      };
+      const renderTitleSuggest = () => {
+        const b = tsBox(); if (!b) return;
+        if (!tsResults.length) {
+          if (tsNote === 'loading') { tsGuide('표지 찾는 중…', 'loading'); return; }
+          if (tsNote === 'private') { tsPrivateGuide(); return; }
+          if (tsNote === 'none' || tsNote === 'empty') { tsEmptyBox('찾은 표지가 없어요 · 직접 넣을 수 있어요', 'empty'); return; }
+          b.innerHTML = ''; b.dataset.state = ''; return;
+        }
+        b.dataset.state = 'results';
+        const cards = tsResults.map((c, i) => {
+          const on = !!tsSelectedKey && tsSelectedKey === tsCandKey(c);
+          const src = (c.cover && recCoverOf(c.cover)) ? recCoverThumb(c.cover) : recHttpsUrl(c.cover_url);
+          const bits = [c.year, c.creator || c.genre, tsSourceLabel(c)].filter(Boolean).join(' · ');
+          return `<button type="button" class="rec-ts-card${on ? ' on' : ''}" data-rec-ts-pick="${i}" aria-pressed="${on ? 'true' : 'false'}" aria-label="${esc(tsAriaLabel(c, on))}"><span class="rec-ts-thumb"><img src="${esc(src)}" alt="" referrerpolicy="no-referrer" decoding="async" loading="lazy" data-rec-img>${on ? '<span class="rec-ts-check" aria-hidden="true">✓</span>' : ''}</span><span class="rec-ts-t">${esc(c.title || '')}</span><span class="rec-ts-m tiny muted">${esc(bits)}</span></button>`;
+        }).join('');
+        b.innerHTML = `<div class="rec-ts-head tiny muted"><span>표지 후보</span><span class="rec-ts-hint">눌러서 바로 채우기</span></div><div class="rec-ts-row" role="group" aria-label="표지 후보">${cards}</div><span class="rec-sr" role="status" aria-live="polite">표지 후보 ${tsResults.length}개</span>`;
+      };
+      const runTitleSuggest = async (title, key) => {
+        if (draft.visibility === 'private') { tsPrivateGuide(); return; } // 요청 직전에도 한 번 더 확인(비공개 경합 방지)
+        const seq = ++tsSeq;
+        tsStopReq();
+        const ac = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+        tsAbort = ac;
+        tsKey = key; tsPending = false;
+        tsResults = [];
+        tsGuide('표지 찾는 중…', 'loading');
         try {
-          const out = await searchMeta(draft.kind, title, st0, { entries: readEntries(st0) });
-          if (seq !== coverSuggestSeq || hasCoverNow()) return;
-          const cand = (out.results || []).find(c => (c.cover && recCoverOf(c.cover)) || recHttpsUrl(c.cover_url)) || null;
-          coverSuggestCand = cand;
-          renderCoverSuggest(cand, key);
-        } catch (e) { /* 설정 없음 · 오프라인 · CORS — 조용히 무시 */ }
+          const out = await searchMeta(draft.kind, title, st0, { entries: readEntries(st0), signal: ac ? ac.signal : undefined });
+          if (seq !== tsSeq) return;
+          tsAbort = null;
+          if (draft.visibility === 'private') { tsPrivateGuide(); return; } // 기다리는 사이 🔒 로 바뀌었으면 결과를 버리고 비공개 안내만
+          tsResults = (out.results || []).filter(tsHasCover).slice(0, 6);
+          if (tsSelectedKey && !tsResults.some(c => tsCandKey(c) === tsSelectedKey)) { /* 선택 유지(같은 작품이 후보에 없을 수 있음) */ }
+          if (!tsResults.length) { tsKey = ''; tsGuide('찾은 표지가 없어요 · 직접 넣을 수 있어요', 'empty'); return; } // 실패·없음은 키를 비워 blur/재입력 때 다시 시도
+          tsNote = '';
+          renderTitleSuggest();
+        } catch (e) {
+          if (seq === tsSeq) { tsKey = ''; tsGuide('찾은 표지가 없어요 · 직접 넣을 수 있어요', 'empty'); }
+        }
       };
-      const scheduleAutoCover = () => {
-        clearTimeout(coverSuggestTimer);
-        coverSuggestTimer = setTimeout(() => { if (!hasCoverNow()) runAutoCover(); }, 700);
+      const scheduleTitleSuggest = () => {
+        clearTimeout(tsTimer); tsTimer = 0;
+        if (draft.visibility === 'private') { if (String(draft.title || '').trim()) tsPrivateGuide(); else clearTitleSuggest(); return; }
+        const title = String(draft.title || '').trim();
+        if (!title) { clearTitleSuggest(); return; }
+        const key = `${draft.kind}|${title}`;
+        if (key === tsKey) return; // 같은 제목·카테고리로 이미 검색함(진행 중 포함)
+        tsPending = true;
+        const delay = tsComposing ? 900 : (title.length >= 2 ? 500 : 1200); // 조합 중이면 900ms: 빠른 한글 입력은 조합이 끝난 뒤에만 검색 · 조합이 안 끝나는 기기에서도 900ms 뒤 검색
+        tsTimer = setTimeout(() => {
+          tsTimer = 0;
+          if (!sheetEl.isConnected) { cancelTitleSuggest(); return; }
+          if (draft.visibility === 'private') { tsPrivateGuide(); return; }
+          const t2 = String(draft.title || '').trim();
+          if (!t2) { clearTitleSuggest(); return; }
+          const k2 = `${draft.kind}|${t2}`;
+          if (k2 === tsKey) { tsPending = false; return; }
+          runTitleSuggest(t2, k2);
+        }, delay);
       };
-      const applyCoverSuggest = async () => {
-        const c = coverSuggestCand; if (!c) return;
-        if (c.cover && recCoverOf(c.cover)) {
-          coverDraft = null;
-          coverPreviewSrc = recCoverFull(c.cover) || recCoverThumb(c.cover);
-          draft.cover = JSON.parse(JSON.stringify(c.cover));
-          renderCoverBox(); hideCoverSuggest(); toast('표지를 붙였어요');
+      const flushTitleSuggest = () => {
+        if (draft.visibility === 'private') { if (String(draft.title || '').trim()) tsPrivateGuide(); else clearTitleSuggest(); return; }
+        const title = String(draft.title || '').trim();
+        if (!title) { clearTitleSuggest(); return; }
+        const key = `${draft.kind}|${title}`;
+        clearTimeout(tsTimer); tsTimer = 0; tsPending = false;
+        if (key === tsKey) return;
+        if (!sheetEl.isConnected) { cancelTitleSuggest(); return; }
+        runTitleSuggest(title, key);
+      };
+      // 제목이 바뀌면 자동 선택·자동으로 채운 값·표지를 선택 전 상태로 되돌린다(작품이 섞이지 않게)
+      const resetTitleSelection = () => {
+        if (!tsSelectedKey) return;
+        const m = draft.meta || {};
+        if (tsAutoFilled) for (const k of Object.keys(tsAutoFilled)) { if (m[k] === tsAutoFilled[k]) delete m[k]; }
+        if (tsBaseMeta) for (const k of ['source', 'source_id', 'tmdb_id', 'cover_url']) { if (tsBaseMeta[k] == null) delete m[k]; else m[k] = tsBaseMeta[k]; }
+        if (tsAppliedKey && draft.content_key === tsAppliedKey) draft.content_key = tsBaseKey;
+        if (tsCoverBackup) { coverDraft = tsCoverBackup.coverDraft; coverPreviewSrc = tsCoverBackup.preview; draft.cover = tsCoverBackup.cover; }
+        tsSelectedKey = null; tsAppliedKey = null; tsBaseKey = null; tsBaseMeta = null; tsAutoFilled = null; tsCoverBackup = null;
+        coverOpSeq++;
+        const ci = q('#rec-creator'); if (ci) ci.value = (draft.meta && draft.meta.creator) || '';
+        renderMetaChips(); renderCoverBox(); syncTitleSelected();
+      };
+      const applyTitleCandidate = async (i) => {
+        const c = tsResults[i]; if (!c) return;
+        collect();
+        const pick = ++coverOpSeq;
+        const m = draft.meta || (draft.meta = {});
+        const prevAuto = tsAutoFilled || {};
+        if (!tsSelectedKey) {
+          // 첫 선택 — 되돌릴 기준 상태 저장
+          tsCoverBackup = { coverDraft, preview: coverPreviewSrc, cover: draft.cover ? JSON.parse(JSON.stringify(draft.cover)) : null };
+          tsBaseKey = draft.content_key || null;
+          tsBaseMeta = { source: m.source, source_id: m.source_id, tmdb_id: m.tmdb_id, cover_url: m.cover_url };
+        } else {
+          // 다른 카드로 바꿈 — 이전 자동값 중 사용자가 고치지 않은 것만 제거
+          for (const k of Object.keys(prevAuto)) { if (m[k] === prevAuto[k]) delete m[k]; }
+          if (tsAppliedKey && draft.content_key === tsAppliedKey) draft.content_key = tsBaseKey;
+        }
+        const ci = q('#rec-creator');
+        if (ci && prevAuto.creator && ci.value === prevAuto.creator) ci.value = '';
+        tsSelectedKey = tsCandKey(c);
+        // 기존 기록의 content_key 는 유지(배우자 리뷰와 묶음 유지) · 새 기록만 후보 키를 넣는다
+        if (c.content_key && !tsBaseKey) { draft.content_key = c.content_key; tsAppliedKey = c.content_key; } else tsAppliedKey = null;
+        const add = candidateToMeta(c);
+        // 비어 있는 메타 칸만 채우고, 자동으로 채운 값은 따로 기억한다
+        tsAutoFilled = {};
+        for (const k of ['year', 'creator', 'genre', 'publisher']) { if ((m[k] == null || m[k] === '') && add[k]) { m[k] = add[k]; tsAutoFilled[k] = add[k]; } }
+        m.source = add.source;
+        if (add.source_id) m.source_id = add.source_id; else delete m.source_id;
+        if (add.tmdb_id) m.tmdb_id = add.tmdb_id; else delete m.tmdb_id;
+        if (add.cover_url) m.cover_url = add.cover_url; else delete m.cover_url;
+        if (tsAutoFilled.creator && ci && !ci.value) ci.value = tsAutoFilled.creator;
+        renderMetaChips();
+        syncTitleSelected();
+        const infoFilled = !!(m.year || m.creator || m.genre); // 표지 외에 연도·제작사·장르도 채웠는지
+        const toastDone = () => toast(infoFilled ? '표지·정보를 채웠어요' : '표지를 채웠어요');
+        // 표지: 로컬 후보는 그대로 · TMDB·원격 전용(remote) 출처는 원격 URL · 나머지는 640px WebP 사본(실패 시 원격 URL)
+        if (c.local && c.cover && recCoverOf(c.cover)) { coverDraft = null; coverPreviewSrc = recCoverFull(c.cover) || recCoverThumb(c.cover) || ''; draft.cover = JSON.parse(JSON.stringify(c.cover)); renderCoverBox(); toastDone(); return; }
+        if (c.cover_url && (c.source === 'tmdb' || c.remote)) {
+          const ru = recHttpsUrl(c.cover_url);
+          if (ru) { coverDraft = null; draft.cover = { url: ru, source: c.source || null, ref: c.source_id || null }; coverPreviewSrc = ru; renderCoverBox(); toastDone(); }
+          else toast('표지를 받지 못했어요 — ‘표지 사진’으로 직접 올려 주세요');
           return;
         }
-        const url = recHttpsUrl(c.cover_url);
-        if (!url) return;
-        // v1.2.29 (클로드 검수 반영): TMDB 포스터는 약관상 복사 저장하지 않고 원격 URL 로만 붙인다(다른 출처는 기존처럼 640px WebP 사본)
-        if (c.source === 'tmdb') { coverDraft = null; draft.cover = { url, source: 'tmdb', ref: c.source_id || null }; coverPreviewSrc = url; renderCoverBox(); hideCoverSuggest(); toast('표지를 붙였어요'); return; }
-        photoBusy = true;
-        try {
-          const out = await fetchCoverDraft(url, processRecordPhoto);
-          if (out) { coverDraft = out; coverPreviewSrc = out.full; draft.cover = null; }
-          else { coverDraft = null; draft.cover = { url, source: c.source || null, ref: c.source_id || null }; coverPreviewSrc = url; }
-          renderCoverBox(); hideCoverSuggest(); toast('표지를 붙였어요');
-        } finally { photoBusy = false; }
+        if (c.cover_url) {
+          coverBusyN++;
+          try {
+            const out = await fetchCoverDraft(c.cover_url, processRecordPhoto);
+            if (pick !== coverOpSeq) return; // 그사이 다른 카드를 골랐거나 표지를 바꿨다 — 늦게 끝난 결과는 버린다
+            if (out) { coverDraft = out; coverPreviewSrc = out.full; draft.cover = null; }
+            else { const ru = recHttpsUrl(c.cover_url); if (ru) { coverDraft = null; draft.cover = { url: ru, source: c.source || null, ref: c.source_id || null }; coverPreviewSrc = ru; } }
+            renderCoverBox(); toastDone();
+          } finally { coverBusyN = Math.max(0, coverBusyN - 1); }
+          return;
+        }
+        toast('정보를 채웠어요');
       };
       const renderShotsBox = () => {
         const box = q('#rec-shots-box'); if (!box) return;
@@ -2670,24 +2814,26 @@ export function openRecordEditor(opts = {}) {
       sheetEl.addEventListener('input', (e) => {
         if (e.target && e.target.id === 'rec-rating') { draft.rating = Number(e.target.value) || 0; paintRating(); return; }
         collect();
-        if (e.target && e.target.id === 'rec-title') { if (coverSuggestFor) hideCoverSuggest(); scheduleAutoCover(); }
+        if (e.target && e.target.id === 'rec-title') { if (tsSelectedKey) resetTitleSelection(); scheduleTitleSuggest(); }
       });
-      // v1.2.29: 제목 입력칸에서 포커스가 빠지면(blur) 표지가 비어 있을 때 바로 표지 후보를 찾는다
+      // v1.2.38: IME 조합 중에는 900ms 만큼 더 기다렸다가 검색(중간 글자 외부 전송 최소화) · 조합이 끝나면 그 시점부터 500ms 디바운스 재시작 · 포커스가 빠지면 대기 중 자동 검색을 바로 시작
+      sheetEl.addEventListener('compositionstart', (e) => { if (e.target && e.target.id === 'rec-title') tsComposing = true; });
+      sheetEl.addEventListener('compositionend', (e) => { if (e.target && e.target.id === 'rec-title') { tsComposing = false; collect(); if (tsSelectedKey) resetTitleSelection(); scheduleTitleSuggest(); } });
       sheetEl.addEventListener('focusout', (e) => {
-        if (e.target && e.target.id === 'rec-title') { clearTimeout(coverSuggestTimer); if (!hasCoverNow() && !q('#rec-cover-suggest .rec-suggest')) runAutoCover(); }
+        if (e.target && e.target.id === 'rec-title') flushTitleSuggest();
       });
       // v1.2.29: 미리보기·제안 이미지 로드 실패 시 깨진 아이콘 대신 안내
       sheetEl.addEventListener('error', (e) => {
         const im = e.target;
         if (!im || im.tagName !== 'IMG' || !im.hasAttribute || !im.hasAttribute('data-rec-img')) return;
-        if (im.closest && im.closest('.rec-suggest')) { hideCoverSuggest(); return; }
+        if (im.closest && im.closest('.rec-ts-card')) { const card = im.closest('.rec-ts-card'); card.classList.add('noimg'); im.style.display = 'none'; return; }
         const pv = im.closest ? im.closest('.rec-cover-prev') : null;
         if (pv) { im.style.display = 'none'; if (!pv.querySelector('.rec-cover-fail')) { const d = document.createElement('div'); d.className = 'tiny muted rec-cover-fail'; d.textContent = '미리보기를 불러오지 못했어요 — 다른 표지를 골라 주세요'; pv.insertBefore(d, pv.firstChild); } }
       }, true);
       sheetEl.addEventListener('click', async (e) => {
         const t = e.target;
         if (!t || !t.closest) return;
-        if (t.closest('[data-rec-cancel]')) { closeSheet(); return; }
+        if (t.closest('[data-rec-cancel]')) { cancelTitleSuggest(); tsComposing = false; closeSheet(); return; }
         const ek = t.closest('[data-rec-ekind]');
         if (ek) {
           collect();
@@ -2703,7 +2849,8 @@ export function openRecordEditor(opts = {}) {
             const ex = q('#rec-extra-box'); if (ex) ex.innerHTML = extraFieldsHTML(k, draft);
             const rv = q('#rec-review'); if (rv) rv.placeholder = (REC_KIND_FORMS[k] || REC_KIND_FORMS.game).reviewPlaceholder;
             const tplBox = q('#rec-review-tpls'); if (tplBox) tplBox.innerHTML = reviewTplHTML(k);
-            scheduleAutoCover();
+            if (tsSelectedKey) resetTitleSelection();
+            scheduleTitleSuggest();
           }
           return;
         }
@@ -2781,17 +2928,19 @@ export function openRecordEditor(opts = {}) {
           if (want === 'private' && !recCanPrivate(store().state, draft.author, existing)) { toast("이 기기를 쓰는 사람을 먼저 골라 주세요 — 이 기기 이름으로 남긴 기록만 나만 보기로 할 수 있어요"); return; }
           draft.visibility = want;
           sheetEl.querySelectorAll('[data-rec-evis]').forEach(b => { const on = b.dataset.recEvis === draft.visibility; b.classList.toggle('active', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); });
+          if (want === 'private') { if (String(draft.title || '').trim()) tsPrivateGuide(); else { if (tsSelectedKey) resetTitleSelection(); clearTitleSuggest(); } }
+          else if (String(draft.title || '').trim()) scheduleTitleSuggest();
           return;
         }
         if (t.closest('[data-rec-meta-search]')) { runMetaSearch(); return; }
         const mp = t.closest('[data-rec-meta-pick]'); if (mp) { applyMetaCandidate(Number(mp.dataset.recMetaPick)); return; }
         if (t.closest('[data-rec-cover-pick]')) { const inp = q('#rec-cover-file'); if (inp) inp.click(); return; }
-        if (t.closest('[data-rec-cover-remove]')) { coverDraft = null; coverPreviewSrc = ''; draft.cover = null; renderCoverBox(); return; }
-        if (t.closest('[data-rec-cover-suggest-apply]')) { applyCoverSuggest(); return; }
+        if (t.closest('[data-rec-cover-remove]')) { coverOpSeq++; coverDraft = null; coverPreviewSrc = ''; draft.cover = null; renderCoverBox(); return; }
+        const tsp = t.closest('[data-rec-ts-pick]'); if (tsp) { applyTitleCandidate(Number(tsp.dataset.recTsPick)); return; }
         if (t.closest('[data-rec-shots-pick]')) { const inp = q('#rec-shots-file'); if (inp) inp.click(); return; }
         const sdel = t.closest('[data-rec-shot-del]');
         if (sdel) { shotsDraft.splice(Number(sdel.dataset.recShotDel), 1); renderShotsBox(); return; }
-        if (t.closest('[data-rec-save]')) { if (photoBusy) { toast('사진을 불러오는 중이에요'); return; } collect(); await save(); return; }
+        if (t.closest('[data-rec-save]')) { if (photoBusy || coverBusyN > 0) { toast('사진을 불러오는 중이에요'); return; } collect(); await save(); return; }
         if (t.closest('[data-rec-del]')) {
           confirmSheet({
             title: '기록 삭제', lines: [`<b>${esc(draft.title || '')}</b> 기록을 삭제할까요?`, '사진은 30일 동안 보관한 뒤 정리돼요.'], confirmText: '삭제', tone: 'danger',
@@ -2819,13 +2968,14 @@ export function openRecordEditor(opts = {}) {
           const f = inp.files && inp.files[0];
           if (!f) { try { inp.value = ''; } catch (e0) {} return; }
           if (!isLikelyImageFile(f)) { const m = '사진 파일만 추가할 수 있어요'; setPhotoErr(m); toast(m); try { inp.value = ''; } catch (e0) {} return; }
-          photoBusy = true;
+          const pickFile = ++coverOpSeq;
+          coverBusyN++;
           try {
             const out = await processRecordPhoto(f, { maxDim: 640, quality: 0.78, thumbDim: 200, thumbQuality: 0.6 });
-            coverDraft = out; coverPreviewSrc = out.full; setPhotoErr(''); renderCoverBox(); hideCoverSuggest();
+            if (pickFile === coverOpSeq) { coverDraft = out; coverPreviewSrc = out.full; setPhotoErr(''); renderCoverBox(); }
           } catch (err) {
             setPhotoErr(photoErrorMessage(err)); toast('사진을 불러오지 못했어요 · ' + photoErrorShort(err));
-          } finally { photoBusy = false; try { inp.value = ''; } catch (e0) {} }
+          } finally { coverBusyN = Math.max(0, coverBusyN - 1); try { inp.value = ''; } catch (e0) {} }
           return;
         }
         if (inp.id === 'rec-shots-file') {
@@ -2894,6 +3044,7 @@ export function openRecordEditor(opts = {}) {
           saving = false; if (saveBtn) { saveBtn.disabled = false; saveBtn.classList.remove('is-saving'); }
           return;
         }
+        cancelTitleSuggest(); // 검증을 통과한 뒤에만 자동 검색을 정리한다(검증 실패로 시트가 남았을 때 '표지 찾는 중…' 고착 방지)
         try {
           let coverRef = null;
           if (coverDraft) {
