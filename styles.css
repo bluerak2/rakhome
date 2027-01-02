@@ -3273,3 +3273,46 @@ html[data-tab="records"] .rec-read-bar .rec-del-btn, html[data-tab="records"] .r
   .rec-book-bar { gap: 6px; }
 }
 
+
+/* ══════════════════════════════════════════════════════════════════════════════════════
+   v1.2.40 ① iOS 26 홈 화면 앱(iOS standalone) 상단 시스템 블러(스크롤 엣지 효과) 제거
+   · 증상: 아이폰 홈 화면 앱에서 상태바 바로 아래 헤더(2027년 1월 · 오늘 · 일정|가계부 · ＋ · ≡)와
+     요약 줄이 흐릿하게 번져 보임(시트가 열리면 사라짐 — 시트 배경의 불투명 레이어가 블러를 대신 덮기 때문).
+   · 원인: iOS 26 WebKit 이 화면 맨 위(세로 4px 부근 가운데)에서 고정(sticky/fixed) · 화면 폭 90% 이상 ·
+     높이 10px 초과 · 불투명한 요소를 찾으면 그 요소의 단색으로 상단 블러를 대체한다. 지금은 화면 맨 위에
+     그런 요소가 없어(달력 탭은 상단바 숨김, 고정 띠 없음) 시스템 블러가 헤더 위를 덮었다.
+   · 해결: 페이지 배경색과 같은 고정 불투명 띠(.ios-edge-bar · 최소 12px)를 화면 맨 위에 두고, 헤더·내용은
+     그만큼(body padding-top) 내려 띠 아래에서 시작한다. iOS 홈 화면 앱(navigator.standalone === true →
+     html.ios-standalone)에서만 켜진다 — Safari 탭·Android 앱/크롬·PC 는 기존과 완전히 같다.
+   · 띠는 탭·시트(z-index 100 이상)보다 아래(60)라 모달·시트·라이트박스·잠금 화면이 그대로 덮는다.
+     pointer-events 는 끄지 않는다(WebKit 이 탭을 무시하는 요소는 블러 대체 대상에서 제외하기 때문). */
+.ios-edge-bar { display: none; }
+html.ios-standalone { --ios-top: max(env(safe-area-inset-top, 0px), 12px); }
+html.ios-standalone .ios-edge-bar { display: block; position: fixed; top: 0; left: 0; right: 0; height: var(--ios-top); background: var(--bg); z-index: 60; }
+html.ios-standalone body { padding-top: var(--ios-top); }
+html.ios-standalone .topbar { padding-top: 0; top: var(--ios-top); }
+html.ios-standalone .tab-sticky { top: calc(var(--topbar-h, 60px) + var(--ios-top)); }
+html.ios-standalone .rec-read-bar,
+html.ios-standalone .rec-book-bar { top: calc(var(--topbar-h, 54px) + var(--ios-top)); }
+html.ios-standalone .rec-pc-side { top: calc(var(--topbar-h, 54px) + 8px + var(--ios-top)); }
+html.ios-standalone .rec-pc .rec-book-bar,
+html.ios-standalone .rec-pc .rec-read-bar { top: calc(var(--topbar-h, 54px) + 4px + var(--ios-top)); }
+html.ios-standalone .cal-layout .detail-panel { top: calc(68px + var(--ios-top)); }
+/* 달력 탭: 고정 높이 레이아웃 — body padding-top 만큼 화면 높이에서 빼고 cal-app 자체 safe-area 패딩은 0(띠가 대신한다) */
+html.ios-standalone[data-tab="calendar"] .cal-app { padding-top: 0; height: calc(100dvh - var(--tabbar, 70px) - var(--ios-top) - env(safe-area-inset-bottom, 0px) - 1px); }
+/* 달력 테마 배경색과 띠 색을 맞춘다(기본 테마는 var(--bg) 그대로) */
+html.ios-standalone[data-tab="calendar"][data-cal-theme="wall"] .ios-edge-bar { background: #FFFFFF; }
+html[data-theme="dark"].ios-standalone[data-tab="calendar"][data-cal-theme="wall"] .ios-edge-bar { background: #1C1E22; }
+html.ios-standalone[data-tab="calendar"][data-cal-theme="poster"] .ios-edge-bar { background: #F8F2E8; }
+html[data-theme="dark"].ios-standalone[data-tab="calendar"][data-cal-theme="poster"] .ios-edge-bar { background: #1D1815; }
+html.ios-standalone[data-tab="calendar"][data-cal-theme="monoha"] .ios-edge-bar { background: #F5F0E2; }
+html[data-theme="dark"].ios-standalone[data-tab="calendar"][data-cal-theme="monoha"] .ios-edge-bar { background: #171C2A; }
+html.ios-standalone[data-tab="calendar"][data-cal-theme="gallery"] .ios-edge-bar { background: #F8F9FA; }
+html[data-theme="dark"].ios-standalone[data-tab="calendar"][data-cal-theme="gallery"] .ios-edge-bar { background: #151618; }
+/* 기록장 책 펼침 높이 계산에서도 띠 높이를 뺀다(≥700px) */
+@media (min-width: 700px) {
+  html.ios-standalone .rec-book { height: calc(100dvh - var(--topbar-h, 60px) - 46px - var(--tabbar) - var(--ios-top) - env(safe-area-inset-bottom, 0px) - 4px); }
+}
+
+/* ══ v1.2.40 ② 지출/수입 시트 분류 — 큰 분류 버튼 하나만 고르는 3열 그리드: 선택된 분류 강조 ══ */
+.cat-btn.active { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-text); }

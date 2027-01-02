@@ -18,6 +18,10 @@ import { syncWidgetNow, queueWidgetSync } from './widget-sync.js';
 import '../lib/supabase-adapter.js';
 import { createSyncEngine } from '../lib/sync-engine.js';
 
+// v1.2.40: iOS 홈 화면 앱(standalone) 감지 — iOS 26 홈 화면 앱에서만 상단 시스템 블러(스크롤 엣지 효과)를 막는 불투명 띠를 켠다(헤더·내용은 띠 아래에서 시작).
+//  · navigator.standalone 은 iOS 홈 화면 웹 앱에서만 true — Safari 탭·Android 앱/크롬에는 영향 없음.
+try { if (navigator.standalone === true) document.documentElement.classList.add('ios-standalone'); } catch (e) {}
+
 // v1.2.16: 냉장고 탭 제거 — 하단 4탭(홈·달력·자산·케어) · v1.2.30: 「기록」 탭 추가(전체 화면 · 펼친 책 아이콘) — 하단 5탭(홈·달력·자산·케어·기록)
 const TABS = [
   { id: 'home', label: '홈', icon: 'home', mod: Home },
@@ -159,6 +163,12 @@ function renderView() {
   window.__rakhome.tab = currentTab;
   // v1.2.20: 달력 탭 전용 레이아웃(전역 상단바·FAB 숨김 · 화면 고정 높이)을 CSS가 고를 수 있게 현재 탭을 html에 붙인다
   try { document.documentElement.dataset.tab = currentTab; } catch (e) {}
+  // v1.2.40: 달력 테마 배경색을 iOS standalone 상단 띠(#ios-edge-bar)와 맞추기 위해 현재 달력 테마를 html 에도 붙인다(달력 탭일 때만)
+  try {
+    const calApp = currentTab === 'calendar' && view ? view.querySelector('.cal-app') : null;
+    if (calApp && calApp.dataset.calTheme) document.documentElement.dataset.calTheme = calApp.dataset.calTheme;
+    else delete document.documentElement.dataset.calTheme;
+  } catch (e) {}
   // 달력 탭에서는 전역 상단바를 비워(숨김) 헤더의 ☰·＋만 남긴다 — 다른 탭으로 돌아오면 다시 그린다
   try {
     const tb = document.getElementById('topbar');

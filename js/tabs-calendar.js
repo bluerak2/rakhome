@@ -8,6 +8,7 @@ import {
 } from './util.js';
 import { renderPolaroid, exportPolaroidPng } from './polaroid.js';
 import { openLightbox } from './lightbox.js';
+import { groupRepCategory } from './categories.js';
 import { polaroidDateText } from './polaroid-theme.js';
 import {
   getTxSums, getMonthIncome, getLivingBudget, getActivePlan, getUpcoming,
@@ -421,8 +422,14 @@ function renderDetail(state, date, sums, opt = {}) {
     const cat = catById(state, t.category_id);
     const ocls = OWNER_CLASS[t.member] || 'shared';
     const sign = t.kind === 'income' ? '+' : t.kind === 'transfer' ? '↔' : '-';
-    const title = t.memo || (cat ? cat.sub_name : '분류 미정');
-    const subBits = [esc(cat ? cat.group_name : '분류 미정'), `<span class="cal-ob ${ocls}">${esc(ownerName(state, t.member))}</span>`];
+    // v1.2.40: 분류 하나만 골라 저장한 내역(group_only)은 메모가 없을 때 세부분류 대신 분류(그룹) 이름을 제목으로 보여 준다.
+    //  · 예전에 세부분류를 직접 고른 내역(예: 식비·장보기 exp-1-1 — 그룹 대표 id 와 같은 id)은 group_only 가 없어 예전처럼 세부분류 이름으로 보인다.
+    const gname = cat ? cat.group_name : '분류 미정';
+    const isGroupOnly = !!t.group_only && !!cat;
+    const title = t.memo || (cat ? (isGroupOnly ? gname : cat.sub_name) : '분류 미정');
+    const subBits = [];
+    if (t.memo || !isGroupOnly) subBits.push(esc(gname));
+    subBits.push(`<span class="cal-ob ${ocls}">${esc(ownerName(state, t.member))}</span>`);
     if (t.payment_method) subBits.push(esc(t.payment_method));
     return `<button type="button" class="cal-row cal-row-btn cal-tx-row" data-act="edit-tx" data-id="${esc(t.id)}">
       <span class="cal-rmain">
@@ -502,7 +509,7 @@ function renderStats(state, month) {
     const g = c ? c.group_name : '분류 미정';
     if (!groups[g]) groups[g] = { sum: 0, subs: {} };
     groups[g].sum += t.amount; total += t.amount;
-    const s = c ? c.sub_name : '분류 미정';
+    const s = t.group_only ? g : (c ? c.sub_name : '분류 미정'); // v1.2.40: 분류만 고른 내역은 세부 항목에도 분류(그룹) 이름으로
     groups[g].subs[s] = (groups[g].subs[s] || 0) + t.amount;
   }
   const rows = Object.entries(groups).sort((a, b) => b[1].sum - a[1].sum);
@@ -538,7 +545,7 @@ function renderGroupDrill(state, month, group) {
     if (t.kind !== statsSeg) continue;
     const c = catById(state, t.category_id);
     if ((c ? c.group_name : '분류 미정') !== group) continue;
-    const s = c ? c.sub_name : '분류 미정';
+    const s = t.group_only ? group : (c ? c.sub_name : '분류 미정');
     subs[s] = (subs[s] || 0) + t.amount; total += t.amount;
   }
   const list = Object.entries(subs).sort((a, b) => b[1] - a[1]);
@@ -1010,45 +1017,61 @@ export function openTxSheet(state, ctx, { date, txId = null, prefill = null } = 
   const tx = txId ? state.transactions.find(t => t.id === txId) : null;
   const curDate = tx ? tx.entry_date : (date || state.settings.selected_date || todayKST());
   const draft = tx
-    ? { kind: tx.kind, amount: String(tx.amount), category_id: tx.category_id, member: tx.member, payment_method: tx.payment_method || '', memo: tx.memo || '', budget_scope: tx.budget_scope || 'living', date: tx.entry_date, needs_check: !!tx.needs_check }
-    : { kind: (prefill && prefill.kind) || 'expense', amount: prefill && prefill.amount ? String(prefill.amount) : '', category_id: null, member: (prefill && prefill.member) || 'shared', payment_method: (prefill && prefill.payment_method) || '', memo: (prefill && prefill.memo) || '', budget_scope: 'living', date: curDate, needs_check: !!(prefill && prefill.needs_check) };
+    ? { kind: tx.kind, amount: String(tx.amount), category_id: tx.category_id, group_only: !!tx.group_only, member: tx.member, payment_method: tx.payment_method || '', memo: tx.memo || '', budget_scope: tx.budget_scope || 'living', date: tx.entry_date, needs_check: !!tx.needs_check }
+    : { kind: (prefill && prefill.kind) || 'expense', amount: prefill && prefill.amount ? String(prefill.amount) : '', category_id: null, group_only: false, member: (prefill && prefill.member) || 'shared', payment_method: (prefill && prefill.payment_method) || '', memo: (prefill && prefill.memo) || '', budget_scope: 'living', date: curDate, needs_check: !!(prefill && prefill.needs_check) };
   txDraft = draft;
-  let activeGroup = null;
+  const origCatId = tx ? tx.category_id : null; // v1.2.40: 기존 내역 수정 시 원래 category_id(세부분류 포함) 보존용
   const catById2 = id => state.categories.find(c => c.id === id);
 
-  function recentPins(type) {
-    const t = catType(type);
-    const fav = new Set(state.category_favorites || []);
-    const cats = state.categories.filter(c => c.type === t && c.is_active);
-    const scored = cats.map(c => ({ c, score: (fav.has(c.id) ? 1000 : 0) + (c.use_count || 0) * 10 })).filter(x => x.score > 0).sort((a, b) => b.score - a.score).slice(0, 6);
-    if (scored.length) return scored.map(x => x.c);
-    return cats.filter(c => c.type === t).slice(0, 6);
-  }
-  // v1.2.39(클로드 협의): 분류 검색 없이 하단에서 직접 탭 선택 — 최근 · 큰 분류(3열) · 고른 큰 분류의 작은 분류
-  function catBodyHTML() {
-    const d = txDraft;
-    const type = catType(d.kind);
-    const selCat = d.category_id ? catById2(d.category_id) : null;
-    const pins = recentPins(d.kind);
+  // v1.2.40(사용자 요청): 분류(큰 분류) 하나만 고른다 — 세부분류 선택 영역 제거.
+  //  · 새 선택은 groupRepCategory(그 그룹의 대표 id)로 저장 · 기존 내역 수정 시 같은 그룹이면 원래 category_id 보존.
+  function activeGroups(type) {
     const groups = [];
     for (const c of state.categories) {
       if (c.type !== type || !c.is_active) continue;
       let g = groups.find(x => x.name === c.group_name);
-      if (!g) { g = { name: c.group_name, icon: c.icon || '🏷️', subs: [] }; groups.push(g); }
-      g.subs.push(c);
+      if (!g) { g = { name: c.group_name, icon: c.icon || '🏷️' }; groups.push(g); }
     }
-    const catBtn = (g) => `<button type="button" class="btn ghost cat-btn" data-group="${esc(g.name)}"><span class="ico" aria-hidden="true">${esc(g.icon)}</span><span class="cat-name">${esc(g.name)}</span></button>`;
-    const subBtn = (c) => `<button type="button" class="chip${d.category_id === c.id ? ' active' : ''}" data-pick="${c.id}">${esc(c.sub_name)}</button>`;
+    return groups;
+  }
+  function recentGroups(type) {
+    const groups = activeGroups(type);
+    const byName = new Map(groups.map(g => [g.name, g]));
+    const fav = new Set(state.category_favorites || []);
+    const scores = new Map();
+    for (const c of state.categories) {
+      if (!c || c.type !== type || !c.is_active || !byName.has(c.group_name)) continue;
+      const sc = (fav.has(c.id) ? 1000 : 0) + (c.use_count || 0) * 10;
+      if (sc > 0) scores.set(c.group_name, (scores.get(c.group_name) || 0) + sc);
+    }
+    const ranked = [...scores.entries()].sort((a, b) => b[1] - a[1]).map(([n]) => byName.get(n)).filter(Boolean);
+    return (ranked.length ? ranked : groups).slice(0, 6);
+  }
+  function pickGroup(name) {
+    const d = txDraft;
+    const type = catType(d.kind);
+    const cur = d.category_id ? catById2(d.category_id) : null;
+    if (cur && cur.type === type && cur.group_name === name) return; // 이미 이 그룹 — 기존 id 그대로
+    const orig = origCatId ? catById2(origCatId) : null;
+    if (orig && orig.type === type && orig.group_name === name) { d.category_id = orig.id; d.group_only = !!tx.group_only; return; } // 원래 그룹으로 되돌아오면 원래 id·표식 보존
+    const rep = groupRepCategory(state.categories, type, name);
+    if (rep) { d.category_id = rep.id; d.group_only = true; }
+  }
+  function catBodyHTML() {
+    const d = txDraft;
+    const type = catType(d.kind);
+    const selCat = d.category_id ? catById2(d.category_id) : null;
+    const selGroup = selCat ? selCat.group_name : '';
+    const pins = recentGroups(type);
+    const groups = activeGroups(type);
+    const catBtn = (g) => `<button type="button" class="btn ghost cat-btn${selGroup === g.name ? ' active' : ''}" data-group="${esc(g.name)}" aria-pressed="${selGroup === g.name ? 'true' : 'false'}"><span class="ico" aria-hidden="true">${esc(g.icon)}</span><span class="cat-name">${esc(g.name)}</span></button>`;
+    const groupChip = (g) => `<button type="button" class="chip${selGroup === g.name ? ' active' : ''}" data-group-pick="${esc(g.name)}" aria-pressed="${selGroup === g.name ? 'true' : 'false'}">${esc(g.name)}</button>`;
     let html = '';
-    if (d.category_id) html += `<div class="badge tone-accent" style="margin-bottom:6px">선택: ${esc(selCat ? `${selCat.group_name} · ${selCat.sub_name}` : '')}</div>`;
+    if (selCat) html += `<div class="badge tone-accent" style="margin-bottom:6px">선택: ${esc(selCat.group_name)}</div>`;
     html += `<div class="small bold muted" style="margin:4px 0">최근</div>
-        <div class="chip-row chip-scroll" style="margin-bottom:8px">${pins.map(subBtn).join('')}</div>`;
-    html += `<div class="small bold muted" style="margin:4px 0">큰 분류</div>
+        <div class="chip-row chip-scroll" style="margin-bottom:8px">${pins.map(groupChip).join('')}</div>`;
+    html += `<div class="small bold muted" style="margin:4px 0">분류</div>
         <div class="cat-grid">${groups.map(catBtn).join('')}</div>`;
-    if (activeGroup) {
-      const g = groups.find(x => x.name === activeGroup);
-      if (g) html += `<div class="card soft mt8"><div class="small bold" style="margin-bottom:6px">${esc(g.icon)} ${esc(g.name)}</div><div class="chip-row">${g.subs.map(subBtn).join('')}</div></div>`;
-    }
     return html;
   }
 
@@ -1092,7 +1115,7 @@ export function openTxSheet(state, ctx, { date, txId = null, prefill = null } = 
         if (kindBtn) {
           collect(); const prevType = catType(txDraft.kind);
           txDraft.kind = kindBtn.dataset.kind;
-          if (catType(txDraft.kind) !== prevType) { txDraft.category_id = null; activeGroup = null; }
+          if (catType(txDraft.kind) !== prevType) { txDraft.category_id = null; txDraft.group_only = false; }
           sheet.querySelectorAll('[data-kind]').forEach(b => b.classList.toggle('active', b.dataset.kind === txDraft.kind));
           const ml = sheet.querySelector('label[for="tx-memo"]'); if (ml) ml.textContent = txMemoLabel(txDraft.kind);
           const mi = q('#tx-memo'); if (mi) mi.placeholder = txMemoPh(txDraft.kind);
@@ -1100,9 +1123,9 @@ export function openTxSheet(state, ctx, { date, txId = null, prefill = null } = 
           return;
         }
         const groupBtn = e.target.closest('[data-group]');
-        if (groupBtn) { activeGroup = activeGroup === groupBtn.dataset.group ? null : groupBtn.dataset.group; repaintCats(); return; }
-        const pick = e.target.closest('[data-pick]');
-        if (pick) { txDraft.category_id = pick.dataset.pick; mounted = true; repaintCats(); return; }
+        if (groupBtn) { pickGroup(groupBtn.dataset.group); mounted = true; repaintCats(); return; }
+        const groupPick = e.target.closest('[data-group-pick]');
+        if (groupPick) { pickGroup(groupPick.dataset.groupPick); mounted = true; repaintCats(); return; }
       });
       sheet.addEventListener('input', (e) => {
         if (e.target.id === 'tx-amount' || e.target.id === 'tx-date' || e.target.id === 'tx-member' || e.target.id === 'tx-pay' || e.target.id === 'tx-scope' || e.target.id === 'tx-memo') { collect(); mounted = true; }
@@ -1116,7 +1139,7 @@ export function openTxSheet(state, ctx, { date, txId = null, prefill = null } = 
         if (!txDraft.date) { toast('날짜를 선택해 주세요'); return; }
         const cat = catById2(txDraft.category_id);
         const payload = {
-          entry_date: txDraft.date, kind: txDraft.kind, amount: Math.round(amt), category_id: txDraft.category_id,
+          entry_date: txDraft.date, kind: txDraft.kind, amount: Math.round(amt), category_id: txDraft.category_id, group_only: !!txDraft.group_only,
           budget_scope: txDraft.kind === 'expense' ? txDraft.budget_scope : 'other', member: txDraft.member,
           payment_method: textOrNull(txDraft.payment_method), memo: textOrNull(txDraft.memo), needs_check: !!txDraft.needs_check,
         };
@@ -1351,7 +1374,7 @@ function statsSheetBody(state) {
     const g = c ? c.group_name : '분류 미정';
     if (!groups[g]) groups[g] = { sum: 0, subs: {} };
     groups[g].sum += t.amount; total += t.amount;
-    const s = c ? c.sub_name : '분류 미정';
+    const s = t.group_only ? g : (c ? c.sub_name : '분류 미정'); // v1.2.40: 분류만 고른 내역은 세부 항목에도 분류(그룹) 이름으로
     groups[g].subs[s] = (groups[g].subs[s] || 0) + t.amount;
   }
   const rows = Object.entries(groups).sort((a, b) => b[1].sum - a[1].sum);
@@ -1465,7 +1488,8 @@ function openSubListSheet(state, group, sub) {
   const month = state.settings.calendar_month || currentMonthKST();
   const txs = state.transactions.filter(t => monthOf(t.entry_date) === month && t.kind === statsSeg).filter(t => {
     const c = catById(state, t.category_id);
-    return c && c.group_name === group && c.sub_name === sub;
+    if (!c || c.group_name !== group) return false;
+    return (t.group_only ? c.group_name : c.sub_name) === sub; // v1.2.40: 분류만 고른 내역은 세부 항목 이름 = 분류(그룹) 이름
   }).sort((a, b) => b.entry_date.localeCompare(a.entry_date));
   const html = txs.length ? txs.map(t => `<div class="entry-row"><div class="entry-main"><div class="entry-title">${esc(t.memo || sub)}</div><div class="entry-sub"><span class="nw">${esc(fmtKoDate(t.entry_date))}</span> · ${esc(ownerName(state, t.member))}${t.payment_method ? ' · ' + esc(t.payment_method) : ''}</div></div><span class="entry-amt">${esc(fmtWon(t.amount))}</span></div>`).join('') : '<div class="empty">내역이 없어요</div>';
   openSheet({ title: `${sub} 내역`, html });
@@ -1483,7 +1507,7 @@ export function openCategoryManagerSheet(state) {
     return `<div class="small muted" style="margin-bottom:8px">눌러서 숨기기/보이기 · 분류 추가</div>
       <div class="form-grid" style="margin-bottom:10px">
         <div class="field"><label for="cm-type">구분</label><select class="input" id="cm-type"><option value="expense">지출</option><option value="income">수입</option><option value="transfer">이체·저축</option></select></div>
-        <div class="field"><label for="cm-group">큰 분류</label><input class="input" id="cm-group" placeholder="예: 식비"></div>
+        <div class="field"><label for="cm-group">분류</label><input class="input" id="cm-group" placeholder="예: 식비"></div>
         <div class="field full"><label for="cm-sub">새 작은 분류</label><input class="input" id="cm-sub" placeholder="예: 반려동물 간식"></div>
       </div>
       <button class="btn soft block" type="button" data-act="cat-add">+ 분류 추가</button>

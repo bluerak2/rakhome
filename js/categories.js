@@ -1,4 +1,6 @@
 // 락홈 기본 카테고리 시드 — v1.2.36 가계부 분류 간소화
+//  · v1.2.40(사용자 요청): 입력 시트는 큰 분류(그룹) 하나만 고른다 — 새 선택은 그 그룹의 대표 분류 id 로 저장하고,
+//    기존 내역을 수정할 때는 고른 그룹이 그대로면 원래 category_id(세부분류)를 보존한다. 데이터 구조·통계·동기화는 그대로.
 //  · 편한가계부·뱅크샐러드·토스 같은 일반 가계부처럼 대분류 15(지출 13 + 이체 1 + 육아 1) · 지출 소분류 73 + 수입 4대분류 16소분류 = 총 89개
 //  · v1.2.39(사용자 요청 · 클로드 협의): 큰 분류 이름을 직관적인 한 단어로 통일 — 주거·관리→주거, 생활용품→생활, 통신·구독→통신, 의료·건강→의료, 운동·학습→자기계발, 교통·차량→교통, 의류·패션→패션, 여가·취미→여가, 경조사·가족→경조사, 보험·세금→보험, 저축·투자→저축, 육아·자녀→육아, 급여·휴직→급여, 지원금·수당→지원금, 금융·투자→금융, 부수입·기타→부수입
 //  · 이름은 짧고 직관적으로(최대 7자 안팎) — 부부 특화 항목(난임·시술, 산전·출산, 병원/약국, 반려동물)은 꼭 필요한 것만 유지
@@ -336,3 +338,17 @@ export const CATEGORY_GROUP_RENAMES = {
   '육아·자녀': '육아',
   '기타·비정기': '기타',
 };
+
+// v1.2.40 — 입력 시트에서 큰 분류 하나만 고를 때 저장할 '그 그룹의 대표 분류'.
+//  · 새 분류를 만들지 않고 기존 id 만 쓴다(양쪽 기기 동기화·옛 내역·통계와 충돌 없음).
+//  · 그룹 이름과 같은 소분류가 있으면 그것(보험·기타·급여·의류 등), 없으면 정렬 순서가 가장 앞선 활성 분류.
+//  · 활성 분류가 하나도 없으면 비활성 분류라도 대표로 쓴다(저장은 되게).
+export function groupRepCategory(cats, type, groupName) {
+  const list = (cats || []).filter(c => c && c.type === type && c.group_name === groupName);
+  const active = list.filter(c => c.is_active);
+  const pool = active.length ? active : list;
+  if (!pool.length) return null;
+  const same = pool.find(c => c.sub_name === groupName);
+  if (same) return same;
+  return pool.slice().sort((a, b) => ((a.sort_order == null ? 9999 : a.sort_order) - (b.sort_order == null ? 9999 : b.sort_order)) || String(a.id).localeCompare(String(b.id)))[0] || null;
+}

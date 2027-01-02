@@ -20,7 +20,7 @@ export function spendChartData(state, month, seg) {
     if (!t || t.kind !== seg) continue;
     const c = catById(state, t.category_id);
     const g = c ? c.group_name : '분류 미정';
-    const sub = c ? c.sub_name : '분류 미정';
+    const sub = t.group_only ? g : (c ? c.sub_name : '분류 미정'); // v1.2.40: 분류만 고른 내역은 세부 항목에도 분류(그룹) 이름으로
     const icon = c && c.icon ? c.icon : '🏷️';
     if (!map.has(g)) map.set(g, { name: g, icon, sum: 0, subs: new Map() });
     const it = map.get(g);

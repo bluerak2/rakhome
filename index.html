@@ -31,6 +31,8 @@
 <div id="sheet-root"></div>
 <div id="toast-root" class="toast-root"></div>
 <noscript><div style="padding:24px;text-align:center;font-weight:700">락홈은 JavaScript가 필요해요.</div></noscript>
+<!-- v1.2.40: iOS 홈 화면 앱(iOS standalone)에서만 보이는 상단 불투명 띠 — iOS 26 시스템 상단 블러(스크롤 엣지 효과)를 막는다 -->
+<div id="ios-edge-bar" class="ios-edge-bar" aria-hidden="true"></div>
 <script src="./lib/vendor/supabase.js"></script>
 <script type="module" src="./js/app.js"></script>
 </body>
